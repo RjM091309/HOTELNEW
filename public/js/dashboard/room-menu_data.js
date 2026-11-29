@@ -462,6 +462,15 @@ function setInfoText(elementId, value, fallback = '-') {
   el.textContent = text;
 }
 
+// May this booking be checked in now? On its booked date at ANY hour, and afterwards - never before that date.
+// (What is recorded for an arrival between 12:00 AM and 5:59 AM - Late, previous hotel day - is decided by the server.)
+function canCheckInNow(checkInDate, now = new Date()) {
+  const dayOf = (value) => { const d = new Date(value); d.setHours(0, 0, 0, 0); return d.getTime(); };
+  const booked = dayOf(checkInDate);
+  return !Number.isNaN(booked) && booked <= dayOf(now.getTime());
+}
+window.canCheckInNow = canCheckInNow;
+
 // CHECK_IN_STATUS: 1 = Regular, 0 = Late, 2 = Early
 function checkInTimeBadge(status) {
   const s = String(status == null ? 1 : status);
@@ -2886,13 +2895,9 @@ if (options?.isFromCalendar) {
 // check-in fee window (SecurityDepositCheckIn) records the check-in on the server.
 try {
     const stNow = String(bookingStatus || "").toLowerCase();
-    const ciDay = new Date(checkInDate);
-    const todayDay = new Date(Date.now() - 6 * 3600 * 1000); // hotel day rolls over at 6:00 AM (12 AM - 5:59 AM still belongs to yesterday)
-    ciDay.setHours(0, 0, 0, 0);
-    todayDay.setHours(0, 0, 0, 0);
     const hp = event && event.extendedProps ? event.extendedProps.holdPending : null;
     const onHold = hp === 1 || hp === "1" || hp === true; // a hold-pending booking is not checked in (same as the calendar popup)
-    const canArrive = !onHold && !isNaN(ciDay) && ciDay <= todayDay; // never before the booked day (a late arrival after midnight still counts)
+    const canArrive = !onHold && canCheckInNow(checkInDate); // never before the booked date (see canCheckInNow)
     const content = modal && modal.querySelector(".modal-content");
     // Grand Total / Paid / Balance: moved out of the scrolling body into the window's fixed bottom (above the Check in bar),
     // so they are always on screen. The elements keep their ids, so everything that fills them keeps working.

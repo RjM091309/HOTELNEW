@@ -119,12 +119,8 @@ function showLateCheckInModal(event) {
   const checkIn = ci.toLocaleDateString();
   const checkOut = co.toLocaleDateString();
 
-  // Check if check-in date is today or in the past
-  const today = new Date(Date.now() - 6 * 3600 * 1000); // hotel day rolls over at 6:00 AM
-  today.setHours(0, 0, 0, 0); // Reset time to start of day
-  const checkInDateOnly = new Date(ci);
-  checkInDateOnly.setHours(0, 0, 0, 0); // Reset time to start of day
-  const canCheckIn = checkInDateOnly <= today;
+  // Booked date reached (any hour of it): canCheckInNow in room-menu_data.js
+  const canCheckIn = window.canCheckInNow(ci);
 
   // Build composite status badges (CI/CO). CI: 1 regular, 0 late, 2 early
   const ciStatus = event.extendedProps?.checkInStatus;
@@ -373,12 +369,8 @@ function showPendingModal(event) {
   const checkIn = ciDate2.toLocaleDateString();
   const checkOut = coDate2.toLocaleDateString();
 
-  // Check if check-in date is today or in the past
-  const today = new Date(Date.now() - 6 * 3600 * 1000); // hotel day rolls over at 6:00 AM
-  today.setHours(0, 0, 0, 0); // Reset time to start of day
-  const checkInDateOnly = new Date(ciDate2);
-  checkInDateOnly.setHours(0, 0, 0, 0); // Reset time to start of day
-  const canCheckIn = checkInDateOnly <= today;
+  // Booked date reached (any hour of it): canCheckInNow in room-menu_data.js
+  const canCheckIn = window.canCheckInNow(ciDate2);
 
   // Build composite status badges (CI/CO). CI: 1 regular, 0 late, 2 early
   const ciStatus2 = event.extendedProps?.checkInStatus;
