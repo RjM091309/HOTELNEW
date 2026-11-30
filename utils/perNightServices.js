@@ -1,12 +1,15 @@
-// Services charged per night (the extra bed):
-//   TOTAL_COST = QTY (beds) x PER_NIGHT_PRICE x NIGHTS
+// Services charged per night (the extra bed and the extra breakfast):
+//   TOTAL_COST = QTY (beds / persons) x PER_NIGHT_PRICE x NIGHTS
 // NIGHTS follows the nights the room itself is charged (billing.QTY + extended nights), so an extension adds the bed
 // for the added nights and an early check-out takes off (refunds) the nights not used.
 // NIGHTS_OFFSET = nights that had already passed when the bed was added during the stay (0 when added at booking).
 // Lines saved before this rule have no PER_NIGHT_PRICE and stay a one-time charge.
 const db = require('../config/database');
 
-const isPerNightService = (name) => /extra\s*bed/i.test(String(name || ''));
+const isPerNightService = (name) => /extra\s*(bed|breakfast)/i.test(String(name || ''));
+
+// an extra bed saved without a price: recorded, nothing charged, no price shown
+const isUnpricedBed = (name, totalCost) => /extra\s*bed/i.test(String(name || '')) && !(Number(totalCost) > 0);
 
 const round2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
 
@@ -53,7 +56,7 @@ async function syncPerNightServices(bookingIds, connection = null) {
   return changed;
 }
 
-// Add beds to a booking that already exists (booking window "Extra Services"). A guest already checked in pays for the
+// Add beds / breakfasts to a booking that already exists (booking window "Extra Services"). A guest already checked in pays for the
 // nights that are left, counting tonight. The caller keeps billing.SERVICES_CHARGE in step.
 async function addPerNightService({ bookingId, serviceId, customName = null, qty, price, userId }, connection = null) {
   const run = runner(plain(connection));
@@ -89,4 +92,4 @@ async function addPerNightService({ bookingId, serviceId, customName = null, qty
   return { total: round2(beds * unit * nights), nights };
 }
 
-module.exports = { isPerNightService, syncPerNightServices, addPerNightService };
+module.exports = { isPerNightService, isUnpricedBed, syncPerNightServices, addPerNightService };

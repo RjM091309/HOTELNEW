@@ -2,7 +2,9 @@ const { queryDatabasePromise, pool } = require('../config/database');
 const CalendarModel = require('./calendarModel');
 const { loadPropertyLogoDataUri, loadPropertyInfo } = require('../helpers/propertyBranding');
 const { getMasterGroupMates } = require('../helpers/masterBilling');
-const { isPerNightService, syncPerNightServices, addPerNightService } = require('../utils/perNightServices');
+const { isPerNightService, isUnpricedBed, syncPerNightServices, addPerNightService } = require('../utils/perNightServices');
+const { nightRatesToSave } = require('../utils/bookedNightRates');
+const { countedRoom, syncMasterRoomCharge } = require('../utils/cancelledRooms');
 
 class BookingModel {
 
@@ -159,7 +161,7 @@ class BookingModel {
                         (
                           SELECT
                             COALESCE(SUM(
-                              (bill2.ROOM_PRICE * bill2.QTY) +
+                              IF(${countedRoom('b2')}, 1, 0) * ((bill2.ROOM_PRICE * bill2.QTY) +
                               COALESCE((
                                 SELECT SUM(bs.TOTAL_COST)
                                 FROM booking_service bs
@@ -169,7 +171,7 @@ class BookingModel {
                                 SELECT SUM(be.COST * be.QTY)
                                 FROM booking_extension be
                                 WHERE be.BOOKING_ID = b2.IDNo AND be.ACTIVE = 1
-                              ), 0) +
+                              ), 0) ) +
                               COALESCE(bill2.CANCELLATION_PENALTY, 0)
                             ), 0)
                             - COALESCE(gb.GROUP_DISCOUNT, 0)
@@ -188,7 +190,7 @@ class BookingModel {
                     (
                       SELECT 
                         COALESCE(SUM(
-                          (bill2.ROOM_PRICE * bill2.QTY) +
+                          IF(${countedRoom('b2')}, 1, 0) * ((bill2.ROOM_PRICE * bill2.QTY) +
                           COALESCE((
                             SELECT SUM(bs.TOTAL_COST) 
                             FROM booking_service bs 
@@ -198,7 +200,7 @@ class BookingModel {
                             SELECT SUM(be.COST * be.QTY) 
                             FROM booking_extension be 
                             WHERE be.BOOKING_ID = b2.IDNo AND be.ACTIVE = 1
-                          ), 0) +
+                          ), 0) ) +
                           COALESCE(bill2.CANCELLATION_PENALTY, 0)
                         ), 0)
                         - COALESCE(gb.GROUP_DISCOUNT, 0)
@@ -275,7 +277,7 @@ class BookingModel {
                             -- Group Grand Total
                             SELECT 
                             COALESCE(SUM(
-                                (bill2.ROOM_PRICE * bill2.QTY) +
+                                IF(${countedRoom('b2')}, 1, 0) * ((bill2.ROOM_PRICE * bill2.QTY) +
                                 COALESCE((
                                   SELECT SUM(bs.TOTAL_COST) 
                                   FROM booking_service bs 
@@ -285,7 +287,7 @@ class BookingModel {
                                   SELECT SUM(be.COST * be.QTY) 
                                   FROM booking_extension be 
                                   WHERE be.BOOKING_ID = b2.IDNo AND be.ACTIVE = 1
-                                ), 0) +
+                                ), 0) ) +
                                 COALESCE(bill2.CANCELLATION_PENALTY, 0)
                               ), 0)
                               - COALESCE(gb.GROUP_DISCOUNT, 0)
@@ -302,7 +304,7 @@ class BookingModel {
                             FROM payments p
                             JOIN booking b3 ON p.BOOKING_ID = b3.IDNo
                             WHERE b3.GROUP_BOOKING_ID = b.GROUP_BOOKING_ID
-                              AND p.PAYMENT_TYPE IN ('room','service','extended','cancellation_fee') AND NOT (p.PAYMENT_METHOD IN ('credit', 'marker') AND p.SETTLED_DATE IS NULL)
+                              AND p.PAYMENT_TYPE IN ('room','service','extended','cancellation_fee','refund') AND NOT (p.PAYMENT_METHOD IN ('credit', 'marker') AND p.SETTLED_DATE IS NULL)
                           )
                         )
                       ELSE
@@ -316,7 +318,7 @@ class BookingModel {
                         -- Group Grand Total
                         SELECT 
                         COALESCE(SUM(
-                            (bill2.ROOM_PRICE * bill2.QTY) +
+                            IF(${countedRoom('b2')}, 1, 0) * ((bill2.ROOM_PRICE * bill2.QTY) +
                             COALESCE((
                               SELECT SUM(bs.TOTAL_COST) 
                               FROM booking_service bs 
@@ -326,7 +328,7 @@ class BookingModel {
                               SELECT SUM(be.COST * be.QTY) 
                               FROM booking_extension be 
                               WHERE be.BOOKING_ID = b2.IDNo AND be.ACTIVE = 1
-                            ), 0) +
+                            ), 0) ) +
                             COALESCE(bill2.CANCELLATION_PENALTY, 0)
                           ), 0)
                           - COALESCE(gb.GROUP_DISCOUNT, 0)
@@ -343,7 +345,7 @@ class BookingModel {
                         FROM payments p
                         JOIN booking b3 ON p.BOOKING_ID = b3.IDNo
                         WHERE b3.GROUP_BOOKING_ID = b.GROUP_BOOKING_ID
-                          AND p.PAYMENT_TYPE IN ('room','service','extended','cancellation_fee') AND NOT (p.PAYMENT_METHOD IN ('credit', 'marker') AND p.SETTLED_DATE IS NULL)
+                          AND p.PAYMENT_TYPE IN ('room','service','extended','cancellation_fee','refund') AND NOT (p.PAYMENT_METHOD IN ('credit', 'marker') AND p.SETTLED_DATE IS NULL)
                       )
                     )
                 END
@@ -1773,6 +1775,7 @@ class BookingModel {
       extraBfAdultPrice,
       extraBfKidQty,
       extraBfKidPrice,
+      nightRates,
       // ✅ Additional for Direct Reservations
       bedCount,
       isDirectReservation,
@@ -1964,6 +1967,14 @@ class BookingModel {
         });
 
         // console.log('Billing inserted successfully');
+
+        // the price of each night, kept only when it adds up to the saved price per night
+        const savedNights = nightRatesToSave(nightRates, checkInDate, diffindays, numericRoomPrice);
+        if (savedNights) {
+          await new Promise((resolve, reject) => {
+            connection.query('UPDATE billing SET NIGHT_RATES = ? WHERE BOOKING_ID = ?', [savedNights, bookingId], (err) => (err ? reject(err) : resolve()));
+          });
+        }
         
         // Insert payment records for reservation fee and discount if they exist
         const additionalPayments = [];
@@ -2216,7 +2227,8 @@ class BookingModel {
           }
         }
 
-        // Extra breakfast: the people above the 2 that the rate includes, one custom line per type (adult / kid) with its own price.
+        // Extra breakfast: the people above the 2 that the rate includes, one custom line per type (adult / kid) with its own price,
+        // charged for every night (persons x price of one x nights).
         // The breakfast line above keeps QTY = guests (Breakfast List); these lines carry only the charge.
         if (parseInt(breakfastAdultQty, 10) > 2) {
           const bfLines = [
@@ -2225,12 +2237,13 @@ class BookingModel {
           ];
           for (const line of bfLines) {
             if (line.qty > 0 && line.price > 0) {
-              const bfCost = line.qty * line.price;
+              const bfNights = Math.max(1, parseInt(diffindays, 10) || 1);
+              const bfCost = Math.round(line.qty * line.price * bfNights * 100) / 100;
               const bfResult = await new Promise((resolve, reject) => {
                 connection.query(
-                  `INSERT INTO booking_service (BOOKING_ID, SERVICE_ID, QTY, TOTAL_COST, STATUS, ENCODED_BY, ENCODED_DT, ACTIVE, CUSTOM_NAME)
-                   VALUES (?, -1, ?, ?, ?, ?, ?, 1, ?)`,
-                  [bookingId, line.qty, bfCost, paymentStatus === 'paid' ? 'paid' : 'unpaid', encodedBy, date, line.name],
+                  `INSERT INTO booking_service (BOOKING_ID, SERVICE_ID, QTY, TOTAL_COST, STATUS, ENCODED_BY, ENCODED_DT, ACTIVE, CUSTOM_NAME, PER_NIGHT_PRICE, NIGHTS)
+                   VALUES (?, -1, ?, ?, ?, ?, ?, 1, ?, ?, ?)`,
+                  [bookingId, line.qty, bfCost, paymentStatus === 'paid' ? 'paid' : 'unpaid', encodedBy, date, line.name, line.price, bfNights],
                   (err, result) => (err ? reject(err) : resolve(result))
                 );
               });
@@ -2251,18 +2264,19 @@ class BookingModel {
         // Extra bed: one custom line (beds x price of one bed for one night x nights) on this booking's bill, shown in Extra Services
         const extraBedQtyNum = Math.max(0, Math.min(9, parseInt(extraBedQty, 10) || 0));
         const extraBedPriceNum = Math.max(0, parseFloat(extraBedPrice) || 0);
-        if (extraBedQtyNum > 0 && extraBedPriceNum > 0) {
+        // without a price the beds are still saved (for housekeeping and the voucher) with nothing to collect
+        if (extraBedQtyNum > 0) {
           const bedNights = Math.max(1, parseInt(diffindays, 10) || 1);
           const bedCost = Math.round(extraBedQtyNum * extraBedPriceNum * bedNights * 100) / 100;
           const bedResult = await new Promise((resolve, reject) => {
             connection.query(
               `INSERT INTO booking_service (BOOKING_ID, SERVICE_ID, QTY, TOTAL_COST, STATUS, ENCODED_BY, ENCODED_DT, ACTIVE, CUSTOM_NAME, PER_NIGHT_PRICE, NIGHTS)
                VALUES (?, -1, ?, ?, ?, ?, ?, 1, 'Extra Bed', ?, ?)`,
-              [bookingId, extraBedQtyNum, bedCost, paymentStatus === 'paid' ? 'paid' : 'unpaid', encodedBy, date, extraBedPriceNum, bedNights],
+              [bookingId, extraBedQtyNum, bedCost, (bedCost === 0 || paymentStatus === 'paid') ? 'paid' : 'unpaid', encodedBy, date, extraBedPriceNum, bedNights],
               (err, result) => (err ? reject(err) : resolve(result))
             );
           });
-          if (paymentStatus === 'paid') {
+          if (paymentStatus === 'paid' && bedCost > 0) {
             await new Promise((resolve, reject) => {
               connection.query(
                 `INSERT INTO payments (BOOKING_ID, BOOKING_SERVICE_ID, AMOUNT_PAID, PAYMENT_METHOD, PAYMENT_TYPE, PAYMENT_DATE, ENCODED_BY)
@@ -3160,10 +3174,10 @@ class BookingModel {
     const ids = [mainId];
     const own = await queryDatabasePromise('SELECT AMOUNT_PAID, PAYMENT_TYPE, PAYMENT_METHOD, SETTLED_DATE FROM payments WHERE BOOKING_ID = ?', [mainId]);
     let rows = own;
-    if (mainInfo.mates.length) {
+    if (mainInfo.allMates && mainInfo.allMates.length) {
       const matePaid = await queryDatabasePromise(
-        "SELECT AMOUNT_PAID, PAYMENT_TYPE, PAYMENT_METHOD, SETTLED_DATE FROM payments WHERE BOOKING_ID IN (?) AND PAYMENT_TYPE IN ('service', 'extended', 'cancellation_fee')",
-        [mainInfo.mates.map((x) => x.id)]
+        "SELECT AMOUNT_PAID, PAYMENT_TYPE, PAYMENT_METHOD, SETTLED_DATE FROM payments WHERE BOOKING_ID IN (?) AND PAYMENT_TYPE IN ('service', 'extended', 'cancellation_fee', 'refund')",
+        [mainInfo.allMates.map((x) => x.id)]
       );
       rows = own.concat(matePaid);
     }
@@ -3537,7 +3551,8 @@ class BookingModel {
           let refundProcessed = false;
 
           // Prevent deletion of paid services, except Late Checkout (SERVICE_ID = 72)
-          if (isPaid && !isLateCheckout) {
+          // (a bed saved with no charge counts as settled, but nobody paid it)
+          if (isPaid && !isLateCheckout && Number(totalCost) > 0) {
             throw new Error('Paid services cannot be removed. Only Late Checkout can be removed even when paid.');
           }
 
@@ -3758,7 +3773,7 @@ class BookingModel {
           const isMain = parseInt(mainRows[0]?.mainId, 10) === parseInt(bookingId, 10);
           if (isMain) {
             const groupTotalRows = await queryDatabasePromise(
-              `SELECT COALESCE(SUM(bill2.ROOM_PRICE * bill2.QTY), 0) AS groupRoomTotal
+              `SELECT COALESCE(SUM(IF(${countedRoom('b2')}, bill2.ROOM_PRICE * bill2.QTY, 0)), 0) AS groupRoomTotal
                  FROM booking b2
                  LEFT JOIN billing bill2 ON bill2.BOOKING_ID = b2.IDNo
                 WHERE b2.GROUP_BOOKING_ID = ? AND b2.ACTIVE = 1`,
@@ -3792,10 +3807,10 @@ class BookingModel {
       const paymentsData = await queryDatabasePromise(paymentsQuery, [bookingId]);
       // Master Billing: what was paid towards the other rooms' services counts on the main bill too.
       const masterMates = groupAwareRoomAmount !== null ? await getMasterGroupMates(bookingId) : { isMain: false, mates: [] };
-      if (masterMates.mates.length) {
+      if (masterMates.allMates && masterMates.allMates.length) {
         const matePaid = await queryDatabasePromise(
-          "SELECT AMOUNT_PAID, PAYMENT_TYPE FROM payments WHERE BOOKING_ID IN (?) AND PAYMENT_TYPE IN ('service', 'extended', 'cancellation_fee')",
-          [masterMates.mates.map((x) => x.id)]
+          "SELECT AMOUNT_PAID, PAYMENT_TYPE FROM payments WHERE BOOKING_ID IN (?) AND PAYMENT_TYPE IN ('service', 'extended', 'cancellation_fee', 'refund')",
+          [masterMates.allMates.map((x) => x.id)]
         );
         paymentsData.push(...matePaid);
       }
@@ -3916,6 +3931,11 @@ class BookingModel {
         });
       }
 
+      const mainDropped = masterMates.isMain && isCancelled && masterMates.mates.length > 0;
+      if (mainDropped) {
+        for (let i = serviceData.length - 1; i >= 0; i--) if (!serviceData[i].BOOKING_ID) serviceData.splice(i, 1);
+      }
+
       // Fetch extensions
       const extensionQuery = `
         SELECT EXTEND_DATE, QTY, COST, PAYMENT_STATUS
@@ -3947,6 +3967,7 @@ class BookingModel {
       }
 
       // Format extensions
+      if (mainDropped) extensionsToBill = [];
       extensionsToBill.forEach(ext => {
         roomItems.push({
           date: ext.EXTEND_DATE,
@@ -4017,7 +4038,7 @@ class BookingModel {
       const lateCheckoutChargeFromBilling = parseFloat(b.LATE_CHECKOUT_CHARGE) || 0;
 
       // Format services
-      const serviceItems = serviceData.map(service => {
+      const serviceItems = serviceData.filter(service => !isUnpricedBed(service.SERVICE_NAME, service.TOTAL_COST)).map(service => {
         const isLateCheckout = service.SERVICE_ID === 72;
         const isEarlyCheckIn = service.SERVICE_ID === 70;
         const isFlatFee = isLateCheckout || isEarlyCheckIn;
@@ -4049,7 +4070,7 @@ class BookingModel {
 
         return {
           date: b.CHECK_IN_DATE,
-          description: `${service.SERVICE_NAME}${perNightNote}`,
+          description: String(service.SERVICE_NAME).replace(/(\s*·\s*Room\s+\S+\s*)?$/i, (roomTag) => perNightNote + roomTag),
           basePrice,
           qty: isFlatFee ? '-' : service.QTY,
           subTotal,
@@ -4089,6 +4110,25 @@ class BookingModel {
             qty: 1,
             subTotal: amt,
             status: 'penalty'
+          });
+        });
+      }
+
+      if (masterMates.isMain) {
+        const cancelledFees = await queryDatabasePromise(
+          `SELECT r.ROOM_NUMBER AS roomNo, bill.CANCELLATION_PENALTY AS pen, mb.CHECK_OUT_DATE AS co
+             FROM booking mb
+             JOIN billing bill ON bill.BOOKING_ID = mb.IDNo AND bill.ACTIVE = 1
+             LEFT JOIN room r ON r.IDNo = mb.ROOM_ID
+            WHERE mb.GROUP_BOOKING_ID = ? AND mb.ACTIVE = 1 AND mb.IDNo <> ? AND COALESCE(mb.IS_CANCELLED, 0) = 1
+              AND COALESCE(bill.CANCELLATION_PENALTY, 0) > 0`,
+          [b.GROUP_BOOKING_ID, bookingId]
+        );
+        cancelledFees.forEach((fee) => {
+          const amt = parseFloat(fee.pen) || 0;
+          penaltyItems.push({
+            date: fee.co || b.CHECK_IN_DATE, description: `Cancellation Fee · Room ${fee.roomNo || ''}`,
+            basePrice: amt, qty: 1, subTotal: amt, status: 'penalty'
           });
         });
       }
@@ -4351,6 +4391,15 @@ class BookingModel {
           const netRoomCost = totalRoomCost - parseFloat(billing.RESERVATION_FEE) - parseFloat(billing.DISCOUNT_AMOUNT);
           fullRoomAmount = Math.max(0, netRoomCost - totalRoomPaid);
         }
+        // One-bill group with a cancelled room: its refund / kept fee / lines changed what the room payments still cover.
+        const group = await getMasterGroupMates(bookingId);
+        if (group.isMain) {
+          const ledger = await require('./groupRoomPaymentModel').getRoomLedger(bookingId);
+          const someCancelled = ledger && (group.allMates.length > group.mates.length || ledger.rooms.some((x) => x.cancelled));
+          if (someCancelled && ledger.rooms.every((x) => x.cancelled || x.share > 0)) {
+            fullRoomAmount = Math.round(ledger.rooms.reduce((sum, x) => sum + x.remaining, 0) * 100) / 100;
+          }
+        }
         
         // Get unpaid extensions total
         const extensionQuery = `
@@ -4378,7 +4427,7 @@ class BookingModel {
               (bs.TOTAL_COST - COALESCE(SUM(p.AMOUNT_PAID), 0)) as remainingAmount
             FROM booking_service bs
             LEFT JOIN payments p ON p.BOOKING_SERVICE_ID = bs.IDNo AND p.PAYMENT_TYPE = 'service'
-            WHERE bs.BOOKING_ID = ? AND bs.ACTIVE = 1
+            WHERE bs.BOOKING_ID = ? AND bs.ACTIVE = 1 AND COALESCE(bs.STATUS, '') <> 'cancelled'
             GROUP BY bs.IDNo, bs.SERVICE_ID, bs.TOTAL_COST
             HAVING remainingAmount > 0
         `;
@@ -4450,6 +4499,28 @@ class BookingModel {
              HAVING remainingAmount > 0`,
             [masterGroup.mates.map((x) => x.id)]
           );
+        }
+        // A fee kept from a cancelled room is usually covered by money already paid. What the group still owes beyond
+        // the lines above is that fee still to be collected.
+        if (masterGroup.isMain && masterGroup.allMates.length > masterGroup.mates.length) {
+          const fees = await queryDatabasePromise(
+            `SELECT bill.BOOKING_ID, bill.IDNo AS billingId, bill.CANCELLATION_PENALTY AS fee
+               FROM billing bill JOIN booking mb ON mb.IDNo = bill.BOOKING_ID
+              WHERE mb.GROUP_BOOKING_ID = ? AND mb.ACTIVE = 1 AND mb.IS_CANCELLED = 1 AND mb.IDNo <> ? AND bill.ACTIVE = 1 AND bill.CANCELLATION_PENALTY > 0`,
+            [masterGroup.groupId, bookingId]);
+          if (fees.length) {
+            const summary = await BookingModel.getMasterGroupSummary(bookingId);
+            const own = Math.max(0, (parseFloat(billing.CANCELLATION_PENALTY) || 0));
+            const listed = fullRoomAmount + totalExtensionAmount + totalMateExtAmount + totalServiceAmount + totalMateServiceAmount + own
+              + matePenRows.reduce((sum, e) => sum + parseFloat(e.remainingAmount), 0);
+            let uncovered = Math.round((summary.balance - listed) * 100) / 100;
+            for (const f of fees) {
+              if (uncovered < 0.5) break;
+              const take = Math.min(uncovered, parseFloat(f.fee) || 0);
+              matePenRows.push({ BOOKING_ID: f.BOOKING_ID, billingId: f.billingId, remainingAmount: take });
+              uncovered = Math.round((uncovered - take) * 100) / 100;
+            }
+          }
         }
         const totalMatePenAmount = matePenRows.reduce((sum, e) => sum + parseFloat(e.remainingAmount), 0);
 
@@ -5494,7 +5565,7 @@ class BookingModel {
           -- getBookingDataEnhanced's group TOTAL_COST/BALANCE above for why.
           (
             COALESCE(SUM(
-              (bill.ROOM_PRICE * bill.QTY) +
+              IF(${countedRoom('b')}, 1, 0) * ((bill.ROOM_PRICE * bill.QTY) +
               COALESCE((
                 SELECT SUM(bs.TOTAL_COST) 
                 FROM booking_service bs 
@@ -5504,7 +5575,7 @@ class BookingModel {
                 SELECT SUM(be.COST * be.QTY) 
                 FROM booking_extension be 
                 WHERE be.BOOKING_ID = b.IDNo AND be.ACTIVE = 1
-              ), 0) +
+              ), 0) ) +
               COALESCE(bill.CANCELLATION_PENALTY, 0)
             ), 0)
             - COALESCE(gb.GROUP_DISCOUNT, 0)
@@ -5516,7 +5587,7 @@ class BookingModel {
             FROM payments p
             JOIN booking b2 ON p.BOOKING_ID = b2.IDNo
             WHERE b2.GROUP_BOOKING_ID = gb.IDNo
-              AND p.PAYMENT_TYPE IN ('room','service','extended','cancellation_fee') AND NOT (p.PAYMENT_METHOD IN ('credit', 'marker') AND p.SETTLED_DATE IS NULL)
+              AND p.PAYMENT_TYPE IN ('room','service','extended','cancellation_fee','refund') AND NOT (p.PAYMENT_METHOD IN ('credit', 'marker') AND p.SETTLED_DATE IS NULL)
           ) AS TOTAL_PAID,
           -- Get all statuses in a group
           GROUP_CONCAT(DISTINCT b.BOOKING_STATUS ORDER BY b.BOOKING_STATUS SEPARATOR ', ') AS all_statuses,
@@ -5646,18 +5717,18 @@ class BookingModel {
       // in getBookingDataEnhanced's group TOTAL_COST/BALANCE.
       const summaryQuery = `
         SELECT
-          COALESCE(SUM(bill.ROOM_PRICE * bill.QTY), 0) AS room_total,
+          COALESCE(SUM(IF(${countedRoom('b')}, bill.ROOM_PRICE * bill.QTY, 0)), 0) AS room_total,
           COALESCE((
             SELECT SUM(bs.TOTAL_COST)
             FROM booking_service bs
             JOIN booking b2 ON bs.BOOKING_ID = b2.IDNo
-            WHERE b2.GROUP_BOOKING_ID = ? AND bs.ACTIVE = 1
+            WHERE b2.GROUP_BOOKING_ID = ? AND bs.ACTIVE = 1 AND ${countedRoom('b2')}
           ), 0) AS services_total,
           COALESCE((
             SELECT SUM(be.COST * be.QTY)
             FROM booking_extension be
             JOIN booking b3 ON be.BOOKING_ID = b3.IDNo
-            WHERE b3.GROUP_BOOKING_ID = ? AND be.ACTIVE = 1
+            WHERE b3.GROUP_BOOKING_ID = ? AND be.ACTIVE = 1 AND ${countedRoom('b3')}
           ), 0) AS extensions_total,
           COALESCE(gb.GROUP_DISCOUNT, 0) AS group_discount,
           COALESCE(gb.GROUP_RESERVATION_FEE, 0) AS reservation_fee
@@ -5682,7 +5753,7 @@ class BookingModel {
         FROM payments p
         JOIN booking b ON p.BOOKING_ID = b.IDNo
         WHERE b.GROUP_BOOKING_ID = ?
-          AND p.PAYMENT_TYPE IN ('room','service')
+          AND p.PAYMENT_TYPE IN ('room','service','extended','cancellation_fee','refund') AND NOT (p.PAYMENT_METHOD IN ('credit', 'marker') AND p.SETTLED_DATE IS NULL)
       `;
       const [paidRow] = await queryDatabasePromise(paidQuery, [groupId]);
 
@@ -5879,7 +5950,7 @@ class BookingModel {
         FROM payments p
         JOIN booking b ON p.BOOKING_ID = b.IDNo
         WHERE b.GROUP_BOOKING_ID = ?
-          AND p.PAYMENT_TYPE IN ('room','service','extended','cancellation_fee') AND NOT (p.PAYMENT_METHOD IN ('credit', 'marker') AND p.SETTLED_DATE IS NULL)
+          AND p.PAYMENT_TYPE IN ('room','service','extended','cancellation_fee','refund') AND NOT (p.PAYMENT_METHOD IN ('credit', 'marker') AND p.SETTLED_DATE IS NULL)
       `;
       const paidSumResult = await queryDatabasePromise(paidSumQuery, [groupBookingId]);
       const groupTotalPaid = parseFloat(paidSumResult?.[0]?.totalPaid || 0);
@@ -5899,7 +5970,11 @@ class BookingModel {
           END as SERVICE_NAME,
           bs.QTY,
           bs.TOTAL_COST,
-          bs.STATUS
+          bs.STATUS,
+          bs.ACTIVE,
+          bs.PER_NIGHT_PRICE,
+          bs.NIGHTS_OFFSET,
+          (SELECT COALESCE(SUM(be.QTY), 0) FROM booking_extension be WHERE be.BOOKING_ID = bs.BOOKING_ID AND be.ACTIVE = 1) AS EXT_NIGHTS
         FROM booking_service bs
         LEFT JOIN services s ON bs.SERVICE_ID = s.IDNo
         JOIN booking b ON bs.BOOKING_ID = b.IDNo
@@ -6011,16 +6086,20 @@ class BookingModel {
       const isBreakfastIndividual = uniqueBreakfastBookings.size > 1;
 
       // Extra breakfast already saved (above 2 per room): the price of one extra adult / kid, and how many each room has
-      const breakfastExtras = { adultPrice: 0, kidPrice: 0, byBooking: {} };
+      const breakfastExtras = { adultPrice: 0, kidPrice: 0, oneTime: false, byBooking: {} };
       servicesResult.forEach((s) => {
         const m = /^extra breakfast \((adult|kid)\)/i.exec(String(s.SERVICE_NAME || ''));
-        if (!m) return;
+        if (!m || Number(s.ACTIVE) === 0) return;
         const q = parseInt(s.QTY, 10) || 0;
         if (q <= 0) return;
+        const perNight = s.PER_NIGHT_PRICE === null || s.PER_NIGHT_PRICE === undefined ? null : parseFloat(s.PER_NIGHT_PRICE);
+        if (perNight === null) breakfastExtras.oneTime = true;
         const kind = m[1].toLowerCase() === 'adult' ? 'a' : 'k';
         const rec = (breakfastExtras.byBooking[s.BOOKING_ID] = breakfastExtras.byBooking[s.BOOKING_ID] || { a: 0, k: 0 });
         rec[kind] += q;
-        const unit = (parseFloat(s.TOTAL_COST) || 0) / q;
+        rec.ext = parseInt(s.EXT_NIGHTS, 10) || 0;
+        rec.offset = Math.max(rec.offset || 0, parseInt(s.NIGHTS_OFFSET, 10) || 0);
+        const unit = perNight !== null ? perNight : (parseFloat(s.TOTAL_COST) || 0) / q;   // price of one (for one night)
         if (unit > 0) { if (kind === 'a') breakfastExtras.adultPrice = unit; else breakfastExtras.kidPrice = unit; }
       });
 
@@ -6167,7 +6246,7 @@ class BookingModel {
       // under Master/Consolidated Billing) - see the matching fix in
       // getBookingDataEnhanced's group TOTAL_COST/BALANCE.
       const roomChargesQuery = `
-        SELECT COALESCE(SUM(bill.ROOM_PRICE * bill.QTY), 0) AS roomCharges
+        SELECT COALESCE(SUM(IF(${countedRoom('b')}, bill.ROOM_PRICE * bill.QTY, 0)), 0) AS roomCharges
         FROM booking b
         JOIN group_booking gb ON b.GROUP_BOOKING_ID = gb.IDNo
         LEFT JOIN billing bill ON b.IDNo = bill.BOOKING_ID
@@ -6182,9 +6261,10 @@ class BookingModel {
         SELECT COALESCE(SUM(bs.TOTAL_COST), 0) AS servicesTotal
         FROM booking_service bs
         JOIN booking b ON bs.BOOKING_ID = b.IDNo
-        WHERE b.GROUP_BOOKING_ID = ? 
+        WHERE b.GROUP_BOOKING_ID = ?
           AND bs.ACTIVE = 1
           AND bs.SERVICE_ID != 72
+          AND ${countedRoom('b')}
       `;
       const servicesTotalResult = await queryDatabasePromise(servicesTotalQuery, [groupId]);
       const servicesTotal = parseFloat(servicesTotalResult?.[0]?.servicesTotal || 0);
@@ -6198,7 +6278,7 @@ class BookingModel {
         FROM payments p
         JOIN booking b ON p.BOOKING_ID = b.IDNo
         WHERE b.GROUP_BOOKING_ID = ?
-          AND p.PAYMENT_TYPE IN ('room','service','extended','cancellation_fee') AND NOT (p.PAYMENT_METHOD IN ('credit', 'marker') AND p.SETTLED_DATE IS NULL)
+          AND p.PAYMENT_TYPE IN ('room','service','extended','cancellation_fee','refund') AND NOT (p.PAYMENT_METHOD IN ('credit', 'marker') AND p.SETTLED_DATE IS NULL)
       `;
       const paidResult = await queryDatabasePromise(paidQuery, [groupId]);
       const paidAmount = parseFloat(paidResult?.[0]?.totalPaid || 0);
@@ -6887,13 +6967,19 @@ class BookingModel {
       const bfBillingDelta = new Map();   // bookingId -> change of billing.SERVICES_CHARGE
       const bfAddDelta = (id, amount) => bfBillingDelta.set(id, (bfBillingDelta.get(id) || 0) + (Number(amount) || 0));
       const bfPaidQty = new Map();        // "bookingId|a" / "bookingId|k" -> quantity already paid (kept)
+      const bfOffsets = new Map();        // the same key -> nights that had passed when that extra was added
+      let bfOneTime = false;
       if (bfExtraProvided && targetBookingIds.length > 0) {
         const [oldExtras] = await connection.promise().query(
-          `SELECT IDNo, BOOKING_ID, QTY, TOTAL_COST, STATUS, CUSTOM_NAME FROM booking_service
+          `SELECT IDNo, BOOKING_ID, QTY, TOTAL_COST, STATUS, CUSTOM_NAME, PER_NIGHT_PRICE, NIGHTS_OFFSET FROM booking_service
             WHERE BOOKING_ID IN (?) AND SERVICE_ID = -1 AND ACTIVE = 1 AND CUSTOM_NAME LIKE 'Extra Breakfast (%'`,
           [targetBookingIds]
         );
+        // extras saved before the per-night rule stay a one-time charge when the group is saved again
+        bfOneTime = oldExtras.some((row) => row.PER_NIGHT_PRICE === null);
         for (const row of oldExtras) {
+          const key0 = row.BOOKING_ID + '|' + (/\(adult\)/i.test(row.CUSTOM_NAME) ? 'a' : 'k');
+          if (Number(row.NIGHTS_OFFSET) > 0) bfOffsets.set(key0, Number(row.NIGHTS_OFFSET));   // added during the stay
           if (String(row.STATUS || '').toLowerCase() === 'paid') {
             const key = row.BOOKING_ID + '|' + (/\(adult\)/i.test(row.CUSTOM_NAME) ? 'a' : 'k');
             bfPaidQty.set(key, (bfPaidQty.get(key) || 0) + (parseInt(row.QTY, 10) || 0));
@@ -7042,10 +7128,12 @@ class BookingModel {
                 const qty = line.qty - (bfPaidQty.get(owner + '|' + line.kind) || 0);   // what is already paid stays as it is
                 if (qty > 0) {
                   const cost = qty * line.price;
+                  // saved for one night first: syncPerNightServices (below) sets each room's own nights
                   await connection.promise().query(
-                    `INSERT INTO booking_service (BOOKING_ID, SERVICE_ID, QTY, TOTAL_COST, STATUS, ENCODED_BY, ENCODED_DT, ACTIVE, CUSTOM_NAME)
-                     VALUES (?, -1, ?, ?, 'unpaid', ?, ?, 1, ?)`,
-                    [owner, qty, cost, encodedBy, date, `${line.name} · Room ${label}`]
+                    `INSERT INTO booking_service (BOOKING_ID, SERVICE_ID, QTY, TOTAL_COST, STATUS, ENCODED_BY, ENCODED_DT, ACTIVE, CUSTOM_NAME, PER_NIGHT_PRICE, NIGHTS, NIGHTS_OFFSET)
+                     VALUES (?, -1, ?, ?, 'unpaid', ?, ?, 1, ?, ?, ?, ?)`,
+                    [owner, qty, cost, encodedBy, date, `${line.name} · Room ${label}`,
+                      bfOneTime ? null : line.price, bfOneTime ? null : 1, bfOffsets.get(owner + '|' + line.kind) || 0]
                   );
                   bfAddDelta(owner, cost);
                 }
@@ -7062,6 +7150,7 @@ class BookingModel {
             'UPDATE billing SET SERVICES_CHARGE = GREATEST(COALESCE(SERVICES_CHARGE, 0) + ?, 0) WHERE BOOKING_ID = ?', [delta, id]);
         }
       }
+      if (bfExtraProvided) await syncPerNightServices(targetBookingIds, connection);   // extra breakfast x nights
 
       // Handle payments for reservation fees and discounts
       if (firstBookingId) {
@@ -7740,7 +7829,11 @@ class BookingModel {
           gb.GROUP_NAME,
           r.ROOM_NUMBER,
           'Room Charge' AS description,
-          bill.ROOM_CHARGE AS charges,
+          /* one-bill group: each room it carries at its own price (the main booking's ROOM_CHARGE adds them up) */
+          IF(NOT ${countedRoom('b')}, 0,
+            IF(gb.BILLING_TYPE = 1 AND bill.ROOM_PRICE > 0 AND (bill.ROOM_CHARGE = 0
+                 OR b.IDNo = (SELECT MIN(bm.IDNo) FROM booking bm WHERE bm.GROUP_BOOKING_ID = gb.IDNo AND bm.ACTIVE = 1)),
+              bill.ROOM_PRICE, bill.ROOM_CHARGE)) AS charges,
           bill.QTY AS room_qty,
           bill.PAYMENT_STATUS,
           COALESCE(bill.CANCELLATION_PENALTY, 0) AS PENALTY_AMOUNT,
@@ -7751,7 +7844,7 @@ class BookingModel {
         JOIN group_booking gb ON b.GROUP_BOOKING_ID = gb.IDNo
         JOIN room r ON b.ROOM_ID = r.IDNo
         WHERE b.GROUP_BOOKING_ID = ? AND bill.ACTIVE = 1 ${propertyId ? 'AND b.PROPERTY_ID = ?' : ''}
-        GROUP BY bill.BOOKING_ID, gb.GROUP_NAME, r.ROOM_NUMBER, bill.ROOM_CHARGE, bill.QTY, bill.PAYMENT_STATUS, gb.BILLING_TYPE
+        GROUP BY bill.BOOKING_ID, gb.GROUP_NAME, r.ROOM_NUMBER, bill.ROOM_CHARGE, bill.ROOM_PRICE, bill.QTY, bill.PAYMENT_STATUS, gb.BILLING_TYPE
         ORDER BY r.ROOM_NUMBER ASC, bill.BOOKING_ID ASC
       `;
 
@@ -7765,14 +7858,8 @@ class BookingModel {
             THEN bs.CUSTOM_NAME
             ELSE s.SERVICE_NAME
           END AS description,
-          CASE 
-            WHEN bs.SERVICE_ID = -1
-            THEN bs.TOTAL_COST
-            WHEN LOWER(COALESCE(s.SERVICE_NAME, '')) LIKE '%breakfast%'
-              AND (LOWER(COALESCE(s.SERVICE_NAME, '')) LIKE '%adult%' OR LOWER(COALESCE(s.SERVICE_NAME, '')) LIKE '%kid%')
-            THEN (bs.TOTAL_COST / NULLIF(bs.QTY, 0))
-            ELSE bs.TOTAL_COST
-          END AS charges,
+          /* the price of ONE: the bill multiplies it by the quantity */
+          COALESCE(bs.TOTAL_COST / NULLIF(bs.QTY, 0), bs.TOTAL_COST) AS charges,
           bs.QTY AS service_qty,
           bs.STATUS
         FROM booking_service bs
@@ -7780,15 +7867,17 @@ class BookingModel {
         JOIN room r ON b.ROOM_ID = r.IDNo
         LEFT JOIN services s ON bs.SERVICE_ID = s.IDNo
         JOIN group_booking gb ON b.GROUP_BOOKING_ID = gb.IDNo 
-        WHERE b.GROUP_BOOKING_ID = ?
+        WHERE b.GROUP_BOOKING_ID = ? AND bs.ACTIVE = 1 AND ${countedRoom('b')}
         ORDER BY r.ROOM_NUMBER ASC, b.IDNo ASC
       `;
 
       // Execute both queries
-      const [roomResults, serviceResults] = await Promise.all([
+      const [roomResults, allServiceRows] = await Promise.all([
         queryDatabasePromise(roomBillingQuery, propertyId ? [groupId, propertyId] : [groupId]),
         queryDatabasePromise(serviceBillingQuery, [groupId])
       ]);
+      // an extra bed saved without a price is not a bill line
+      const serviceResults = allServiceRows.filter((row) => !isUnpricedBed(row.description, row.charges));
 
       // Extract unique values for invoice (use original results for invoice number and group name)
       const invoiceNumber = roomResults.length > 0 ? roomResults[0].invoiceNumber : "Not Assigned";
@@ -7915,11 +8004,8 @@ class BookingModel {
       // Calculate total paid (only room and service payments, excluding refunds)
       const totalPaid = paymentsData.reduce((sum, payment) => {
         const amount = parseFloat(payment.AMOUNT_PAID) || 0;
-        // Only count room and service payments, exclude refunds (negative), reservation_fee, and discount
-        if (payment.PAYMENT_TYPE === 'reservation_fee' || payment.PAYMENT_TYPE === 'discount' || payment.PAYMENT_TYPE === 'security_deposit' || payment.PAYMENT_TYPE === 'security_deposit_refund' || amount < 0) {
-          return sum;
-        }
-        if (payment.PAYMENT_TYPE === 'room' || payment.PAYMENT_TYPE === 'service') {
+        // the money held: room, extension, service and fee payments, less refunds (not the discount / deposit rows)
+        if (['room', 'service', 'extended', 'cancellation_fee', 'refund'].includes(payment.PAYMENT_TYPE)) {
           return sum + amount;
         }
         return sum;
@@ -8421,8 +8507,8 @@ class BookingModel {
         throw new Error('Billing not found.');
       }
 
-      const totalAmount = billRows[0].TOTAL_AMOUNT || 0;
-      
+      let totalAmount = parseFloat(billRows[0].TOTAL_AMOUNT) || 0;
+            
       // Get total payments made to determine if anything was paid
       const paymentsQuery = `
         SELECT COALESCE(SUM(AMOUNT_PAID), 0) AS TOTAL_PAID
@@ -8439,15 +8525,34 @@ class BookingModel {
         totalPaid = parseFloat(paidValue) || 0;
       }
       
+      // One-bill group: the money sits on the main booking, so the limits are this room's own share of the bill and of the
+      // payments (its room, extension and services), and its refund comes off the group's money.
+      const groupRoom = await require('./groupRoomPaymentModel').roomBill(bookingId);
+      const share = groupRoom.isMaster && groupRoom.own && !groupRoom.own.cancelled ? groupRoom : null;
+      if (share) {
+        // the fee cannot exceed what the room is worth, the refund cannot exceed the room's worth less the fee or the
+        // money the group has paid
+        const plan = await require('./groupRoomPaymentModel').cancelPlan([bookingId], cancellationFee);
+        if (cancellationFee > share.own.total + 0.01) throw new Error('Cancellation fee cannot exceed total amount.');
+        if (refundAmount > plan.group.maxRefund + 0.01) throw new Error('Refund cannot exceed the amount that was paid.');
+        if (refundAmount < plan.group.refund - 1) {
+          throw new Error(`Refund at least ${plan.group.refund.toFixed(2)} (paid above the new bill), or enter it as a cancellation fee.`);
+        }
+        totalAmount = share.own.total;
+        totalPaid = 0;
+      }
+
       // Ensure refund doesn't exceed what was paid
-      if (refundAmount > totalPaid) {
+      if (!share && refundAmount > totalPaid + 0.01) {
         connection.release();
         throw new Error('Refund cannot exceed the amount that was paid.');
       }
       
       // Validate amounts based on payment status
       // Use a small epsilon for floating point comparison
-      if (totalPaid < 0.01) {
+      if (share) {
+        // checked above
+      } else if (totalPaid < 0.01) {
         // If nothing was paid (or very close to 0), refund must be 0, fee can be any amount up to totalAmount
         if (Math.abs(refundAmount) > 0.01) {
           connection.release();
@@ -8544,14 +8649,15 @@ class BookingModel {
       if (refundAmount > 0.01) {
         const refundPaymentQuery = `
           INSERT INTO payments
-          (BOOKING_ID, BOOKING_SERVICE_ID, AMOUNT_PAID, PAYMENT_METHOD, PAYMENT_TYPE, PAYMENT_DATE, ENCODED_BY, REMARKS)
-          VALUES (?, NULL, ?, 'cash', 'refund', NOW(), ?, ?)
+          (BOOKING_ID, ROOM_BOOKING_ID, BOOKING_SERVICE_ID, AMOUNT_PAID, PAYMENT_METHOD, PAYMENT_TYPE, PAYMENT_DATE, ENCODED_BY, REMARKS)
+          VALUES (?, ?, NULL, ?, 'cash', 'refund', NOW(), ?, ?)
         `;
         const refundRemarks = reason && reason.trim() !== ''
           ? `Cancellation refund - ${reason.trim()}`
           : 'Cancellation refund';
         await queryDatabasePromise(refundPaymentQuery, [
-          bookingId,
+          share ? share.mainBookingId : bookingId,
+          share ? bookingId : null,   // whose room the refund is for (reopening takes it back)
           -refundAmount, // Negative to reflect the payout
           encodedBy,
           refundRemarks
@@ -8581,10 +8687,11 @@ class BookingModel {
         });
 
         connection.release();
-        
-        return { 
-          success: true, 
-          message: 'Booking cancelled successfully.' 
+        await syncMasterRoomCharge(bookingId).catch((error) => console.error('Group room charge not updated:', error.message));
+
+        return {
+          success: true,
+          message: 'Booking cancelled successfully.'
         };
 
       } catch (error) {
@@ -9140,6 +9247,12 @@ class BookingModel {
           throw new Error('Only pending bookings can be cancelled.');
         }
 
+        // What comes off the bill and what goes back (worked out before anything changes)
+        const plan = await require('./groupRoomPaymentModel').cancelPlan(selectedRows.map((row) => row.BOOKING_ID), cancellationFee);
+        if ((parseFloat(cancellationFee) || 0) > plan.worth + 0.01) {
+          throw new Error('Cancellation fee cannot exceed the amount of the selected rooms.');
+        }
+
         // Start transaction
         await new Promise((resolve, reject) => {
           connection.beginTransaction(err => {
@@ -9152,23 +9265,7 @@ class BookingModel {
         let totalRefundAmount = 0;
         let totalPenaltyAmount = 0;
         let totalSelectedAmount = 0;
-        const manualFee = parseFloat(cancellationFee) || 0;
-        const useManualFee = manualFee > 0;
         const isConsolidated = groupRows[0]?.BILLING_TYPE === 1;
-        // For consolidated billing, track total paid across the group to cap refunds
-        let consolidatedPaidRemaining = 0;
-        if (isConsolidated) {
-          const [groupPaidRows] = await connection.promise().query(
-            `SELECT COALESCE(SUM(p.AMOUNT_PAID),0) AS total_paid
-             FROM payments p
-             JOIN booking b ON p.BOOKING_ID = b.IDNo
-             WHERE b.GROUP_BOOKING_ID = ?
-               AND p.AMOUNT_PAID > 0
-               AND p.PAYMENT_TYPE IN ('room','service')`,
-            [groupId]
-          );
-          consolidatedPaidRemaining = parseFloat(groupPaidRows?.[0]?.total_paid || 0);
-        }
 
         // Identify main billing booking (first with ROOM_CHARGE > 0) for consolidated groups
         let mainBillingBookingId = null;
@@ -9222,54 +9319,18 @@ class BookingModel {
           const { CHECK_IN_DATE, CHECK_OUT_DATE } = booking;
           const checkIn = new Date(CHECK_IN_DATE);
           const checkOut = new Date(CHECK_OUT_DATE);
-          const today = new Date();
 
           // nights are counted by date only: a late check-out (11 PM) does not add a night
           const totalNights = Math.max(1, Math.round(
             (new Date(checkOut).setHours(0, 0, 0, 0) - new Date(checkIn).setHours(0, 0, 0, 0)) / (1000 * 60 * 60 * 24)
           ));
-          const dayDiff = Math.floor((checkIn - today) / (1000 * 60 * 60 * 24));
-
-          // Calculate penalty using either manual fee (distributed) or policy-based nights
-          let penaltyNights = 0;
-          let penaltyAmount = 0;
-
+          // No automatic penalty: the room comes off the bill, with a fee only when one was typed
+          const planned = plan.rooms.find((x) => x.id === Number(booking.BOOKING_ID)) || { fee: 0, refund: 0, oneBill: false };
+          const penaltyNights = 0;
+          const penaltyAmount = planned.fee;
+          const refundAmount = planned.refund;
+          const totalAmount = (bookingAmountMap.get(booking.BOOKING_ID) || {}).totalAmount || 0;
           const bookingPricing = bookingAmountMap.get(booking.BOOKING_ID) || { totalAmount: 0, roomPricePerNight: 0, roomQtyNights: 0 };
-          const totalAmount = bookingPricing.totalAmount || 0;
-
-          if (useManualFee && totalSelectedAmount > 0) {
-            // Distribute manual cancellation fee proportionally based on booking totals
-            const proportion = totalAmount / totalSelectedAmount;
-            penaltyAmount = manualFee * proportion;
-            penaltyNights = 0; // Not applicable in manual fee mode
-          } else {
-            // Policy-based penalty nights
-            if (dayDiff >= 20) penaltyNights = 1;
-            else if (dayDiff >= 10) penaltyNights = 2;
-            else if (dayDiff < 5) penaltyNights = totalNights;
-
-            const nightlyRate = totalNights > 0 ? totalAmount / totalNights : 0;
-            penaltyAmount = nightlyRate * penaltyNights;
-          }
-
-          // Payment-aware refund: cap by what has been paid
-          let paidAmount = 0;
-          if (isConsolidated) {
-            paidAmount = consolidatedPaidRemaining;
-          } else {
-            const [paidRows] = await connection.promise().query(
-              'SELECT COALESCE(SUM(AMOUNT_PAID), 0) AS TOTAL_PAID FROM payments WHERE BOOKING_ID = ?',
-              [booking.BOOKING_ID]
-            );
-            paidAmount = parseFloat(paidRows[0]?.TOTAL_PAID) || 0;
-          }
-
-          // Calculate refund amount for this booking (cannot exceed paidAmount, never negative)
-          const requestedRefund = Math.max(totalAmount - penaltyAmount, 0);
-          const refundAmount = Math.max(Math.min(requestedRefund, paidAmount), 0);
-          if (isConsolidated) {
-            consolidatedPaidRemaining = Math.max(0, consolidatedPaidRemaining - refundAmount);
-          }
 
           totalRefundAmount += refundAmount;
           totalPenaltyAmount += penaltyAmount;
@@ -9317,7 +9378,7 @@ class BookingModel {
           (BOOKING_ID, CANCELLATION_REASON, PENALTY_NIGHTS, REFUND_AMOUNT, FULL_PENALTY, ENCODED_BY)
           VALUES (?, ?, ?, ?, ?, ?)
         `;
-          const fullPenalty = penaltyNights >= totalNights ? 1 : 0;
+          const fullPenalty = penaltyAmount > 0 && penaltyAmount >= totalAmount - 0.005 && totalNights > 0 ? 1 : 0;
           const safeRefundAmount = Math.max(0, refundAmount);
           const logResult = await queryDatabasePromise(insertLogQuery, [
             booking.BOOKING_ID, 
@@ -9341,12 +9402,13 @@ class BookingModel {
           if (refundAmount > 0) {
             const refundQuery = `
               INSERT INTO payments
-              (BOOKING_ID, BOOKING_SERVICE_ID, AMOUNT_PAID, PAYMENT_METHOD, PAYMENT_TYPE, PAYMENT_DATE, ENCODED_BY, REMARKS)
-              VALUES (?, NULL, ?, 'cash', 'refund', NOW(), ?, ?)
+              (BOOKING_ID, ROOM_BOOKING_ID, BOOKING_SERVICE_ID, AMOUNT_PAID, PAYMENT_METHOD, PAYMENT_TYPE, PAYMENT_DATE, ENCODED_BY, REMARKS)
+              VALUES (?, ?, NULL, ?, 'cash', 'refund', NOW(), ?, ?)
             `;
             const refundRemarks = reason ? `Cancellation refund - ${reason}` : 'Cancellation refund';
             await queryDatabasePromise(refundQuery, [
-              isConsolidated && mainBillingBookingId ? mainBillingBookingId : booking.BOOKING_ID,
+              planned.oneBill ? planned.mainBookingId : booking.BOOKING_ID,
+              planned.oneBill ? booking.BOOKING_ID : null,   // whose room the refund is for (reopening takes it back)
               -refundAmount, // Negative to reflect payout/refund
               encodedBy,
               refundRemarks
@@ -9365,15 +9427,6 @@ class BookingModel {
                 [perNightReduction, mainBillingBookingId],
                 connection
               );
-            } else if (!isConsolidated) {
-              // Individual billing: reduce the same booking's charge
-              await queryDatabasePromise(
-                `UPDATE billing
-                 SET ROOM_CHARGE = GREATEST(ROOM_CHARGE - ?, 0)
-                 WHERE BOOKING_ID = ?`,
-                [perNightReduction, booking.BOOKING_ID],
-                connection
-              );
             }
           }
         }
@@ -9390,9 +9443,10 @@ class BookingModel {
         });
 
         connection.release();
-        
-        return { 
-          success: true, 
+        await syncMasterRoomCharge(selectedRows[0].BOOKING_ID).catch((error) => console.error('Group room charge not updated:', error.message));
+
+        return {
+          success: true,
           message: 'Group booking cancelled successfully.',
           totalRefundAmount,
           totalPenaltyAmount
@@ -9760,7 +9814,7 @@ class BookingModel {
         ORDER BY bs.ENCODED_DT ASC
       `;
       const servicesRows = await queryDatabasePromise(servicesQuery, [bookingId]);
-      data.SERVICES_LIST = servicesRows || [];
+      data.SERVICES_LIST = (servicesRows || []).filter((row) => !isUnpricedBed(row.SERVICE_NAME, row.TOTAL_COST));
 
       const paymentsDetailQuery = `
         SELECT
@@ -9854,8 +9908,8 @@ class BookingModel {
         reservationFee: data.reservationFee !== undefined ? data.reservationFee : 0,
         roomCharges: data.roomCharges !== undefined ? data.roomCharges : 0,
         servicesTotal: data.servicesTotal !== undefined ? data.servicesTotal : 0,
-        otherServices: (parseInt(data.extraBedQty, 10) > 0 && parseFloat(data.extraBedPrice) > 0)
-          ? [{ name: 'Extra Bed', qty: parseInt(data.extraBedQty, 10), price: parseInt(data.extraBedQty, 10) * parseFloat(data.extraBedPrice) * Math.max(1, parseInt(data.extraBedNights, 10) || 1) }]
+        otherServices: parseInt(data.extraBedQty, 10) > 0
+          ? [{ name: 'Extra Bed', qty: parseInt(data.extraBedQty, 10), price: parseInt(data.extraBedQty, 10) * (parseFloat(data.extraBedPrice) || 0) * Math.max(1, parseInt(data.extraBedNights, 10) || 1) }]
           : [],
         paidAmount: paidAmount,
         balance: balance
@@ -12105,8 +12159,8 @@ class BookingModel {
   }
 
   // Group breakfast: the room-rate tier already includes 2 breakfasts per room, so only the
-  // extras (per room, adult/kid) are charged - once per booking, at the typed prices.
-  static groupBreakfastExtras(perRoomRaw, adultPriceRaw, kidPriceRaw) {
+  // extras (per room, adult/kid) are charged - for every night, at the typed prices.
+  static groupBreakfastExtras(perRoomRaw, adultPriceRaw, kidPriceRaw, nightsRaw = 1) {
     let list = perRoomRaw;
     if (typeof list === 'string') {
       try { list = JSON.parse(list); } catch (_) { list = []; }
@@ -12118,9 +12172,11 @@ class BookingModel {
     }));
     const adultPrice = Math.max(0, parseFloat(adultPriceRaw) || 0);
     const kidPrice = Math.max(0, parseFloat(kidPriceRaw) || 0);
-    const adultTotal = perRoom.reduce((s, r) => s + r.a, 0) * adultPrice;
-    const kidTotal = perRoom.reduce((s, r) => s + r.k, 0) * kidPrice;
-    return { perRoom, adultPrice, kidPrice, adultTotal, kidTotal };
+    // the prices are of one person for one night
+    const nights = Math.max(1, parseInt(nightsRaw, 10) || 1);
+    const adultTotal = Math.round(perRoom.reduce((s, r) => s + r.a, 0) * adultPrice * nights * 100) / 100;
+    const kidTotal = Math.round(perRoom.reduce((s, r) => s + r.k, 0) * kidPrice * nights * 100) / 100;
+    return { perRoom, adultPrice, kidPrice, nights, adultTotal, kidTotal };
   }
 
   // Extra beds of a group: the beds of each room (same order as the rooms), the price of one bed for one night, and the nights.
@@ -12805,7 +12861,7 @@ class BookingModel {
         // Breakfast Adult
         // The rows keep QTY = guests (Breakfast List) and carry only the EXTRA charge as TOTAL_COST:
         // the 2 breakfasts per room are already inside the room-rate tier.
-        const bfExtras = BookingModel.groupBreakfastExtras(breakfastExtraPerRoom, breakfastExtraAdultPrice, breakfastExtraKidPrice);
+        const bfExtras = BookingModel.groupBreakfastExtras(breakfastExtraPerRoom, breakfastExtraAdultPrice, breakfastExtraKidPrice, qty);
         const bfPerRoomUsable = bfExtras.perRoom.length === targetBookingIds.length;
         const bedBeds = BookingModel.groupExtraBeds(extraBedPerRoom, extraBedPrice, qty);
         const bedPerRoomUsable = bedBeds.perRoom.length === targetBookingIds.length;
@@ -12873,11 +12929,11 @@ class BookingModel {
             ];
             for (const line of lines) {
               if (line.qty > 0) {
-                const cost = line.qty * line.price;
+                const cost = Math.round(line.qty * line.price * bfExtras.nights * 100) / 100;
                 await connection.promise().query(
-                  `INSERT INTO booking_service (BOOKING_ID, SERVICE_ID, QTY, TOTAL_COST, STATUS, ENCODED_BY, ENCODED_DT, ACTIVE, CUSTOM_NAME)
-                   VALUES (?, -1, ?, ?, 'unpaid', ?, ?, 1, ?)`,
-                  [owner, line.qty, cost, encodedBy, date, `${line.name} · Room ${label}`]
+                  `INSERT INTO booking_service (BOOKING_ID, SERVICE_ID, QTY, TOTAL_COST, STATUS, ENCODED_BY, ENCODED_DT, ACTIVE, CUSTOM_NAME, PER_NIGHT_PRICE, NIGHTS)
+                   VALUES (?, -1, ?, ?, 'unpaid', ?, ?, 1, ?, ?, ?)`,
+                  [owner, line.qty, cost, encodedBy, date, `${line.name} · Room ${label}`, line.price, bfExtras.nights]
                 );
                 addBilling(owner, cost);
               }
@@ -12886,7 +12942,7 @@ class BookingModel {
         }
 
         // Extra bed: one line per room that gets beds, on THAT room's own bill, like the extra breakfast.
-        if (bedPerRoomUsable && bedBeds.price > 0 && roomIds.length === targetBookingIds.length) {
+        if (bedPerRoomUsable && roomIds.length === targetBookingIds.length) {
           const [bedRoomRows] = await connection.promise().query('SELECT IDNo, ROOM_NUMBER FROM room WHERE IDNo IN (?)', [roomIds]);
           const bedRoomNo = new Map(bedRoomRows.map((r) => [String(r.IDNo), r.ROOM_NUMBER]));
           for (let i = 0; i < targetBookingIds.length; i++) {
@@ -12896,8 +12952,8 @@ class BookingModel {
               const cost = Math.round(beds * bedBeds.price * bedBeds.nights * 100) / 100;
               await connection.promise().query(
                 `INSERT INTO booking_service (BOOKING_ID, SERVICE_ID, QTY, TOTAL_COST, STATUS, ENCODED_BY, ENCODED_DT, ACTIVE, CUSTOM_NAME, PER_NIGHT_PRICE, NIGHTS)
-                 VALUES (?, -1, ?, ?, 'unpaid', ?, ?, 1, ?, ?, ?)`,
-                [owner, beds, cost, encodedBy, date, `Extra Bed · Room ${bedRoomNo.get(String(roomIds[i])) || roomIds[i]}`, bedBeds.price, bedBeds.nights]
+                 VALUES (?, -1, ?, ?, ?, ?, ?, 1, ?, ?, ?)`,
+                [owner, beds, cost, cost > 0 ? 'unpaid' : 'paid', encodedBy, date, `Extra Bed · Room ${bedRoomNo.get(String(roomIds[i])) || roomIds[i]}`, bedBeds.price, bedBeds.nights]
               );
               addBilling(owner, cost);
             }
@@ -12920,7 +12976,7 @@ class BookingModel {
       // If individual breakfast, multiply by number of rooms; otherwise, apply once
       const numRooms = targetBookingIds.length;
       // Only the extras beyond the 2 breakfasts per room (already in the rate tier) are charged.
-      const bfExtrasTotals = BookingModel.groupBreakfastExtras(breakfastExtraPerRoom, breakfastExtraAdultPrice, breakfastExtraKidPrice);
+      const bfExtrasTotals = BookingModel.groupBreakfastExtras(breakfastExtraPerRoom, breakfastExtraAdultPrice, breakfastExtraKidPrice, qty);
       const breakfastAdultTotal = (parseInt(breakfastAdultQty) > 0 && breakfastAdultId) ? bfExtrasTotals.adultTotal : 0;
       const breakfastKidTotal = (parseInt(breakfastKidQty) > 0 && breakfastKidId) ? bfExtrasTotals.kidTotal : 0;
       const pickupTotal = pickupPrice ? parseFloat(pickupPrice) : 0;

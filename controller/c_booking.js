@@ -814,6 +814,7 @@ class BookingController {
       extraBfAdultPrice,   // Extra breakfast - price of one adult
       extraBfKidQty,       // Extra breakfast - kids above the 2 included in the rate
       extraBfKidPrice,     // Extra breakfast - price of one kid
+      nightRates,          // price of each night of the stay (weekday / weekend)
 
       // ✅ Additional for Direct Reservations
       bedCount,
@@ -1023,6 +1024,7 @@ class BookingController {
         extraBfAdultPrice,
         extraBfKidQty,
         extraBfKidPrice,
+        nightRates,
         // ✅ Additional for Direct Reservations
         bedCount,
         isDirectReservation,
@@ -2740,6 +2742,10 @@ class BookingController {
         });
       }
       
+      if (/^(Refund|Cancellation fee) /.test(String(error.message))) {
+        return res.status(400).json({ success: false, message: error.message });
+      }
+
       if (error.message === 'Billing not found.') {
         return res.status(404).json({ 
           success: false, 
@@ -2923,6 +2929,10 @@ class BookingController {
         });
       }
       
+      if (String(error.message).startsWith('Cancellation fee cannot exceed')) {
+        return res.status(400).json({ success: false, message: error.message });
+      }
+
       if (error.message === 'Group has active bookings.') {
         return res.status(400).json({ 
           success: false, 
@@ -2934,6 +2944,22 @@ class BookingController {
         success: false, 
         message: 'Failed to cancel group booking.' 
       });
+    }
+  }
+
+  // POST /booking/cancel_preview - what cancelling these rooms of a group does to the bill and what is refunded
+  static async cancelPreview(req, res) {
+    try {
+      const ids = [].concat(req.body.bookingIds || []).map((x) => parseInt(x, 10)).filter((x) => x > 0);
+      if (!ids.length) return res.status(400).json({ success: false, message: 'No room selected.' });
+      const rows = await queryDb(
+        'SELECT IDNo FROM booking WHERE IDNo IN (?) AND PROPERTY_ID = ? AND ACTIVE = 1 AND GROUP_BOOKING_ID IS NOT NULL', [ids, req.propertyId]);
+      if (rows.length !== ids.length) return res.json({ success: true, isGroup: false });
+      const plan = await GroupRoomPayment.cancelPlan(ids, req.body.fee);
+      res.json({ success: true, isGroup: true, worth: plan.worth, fee: plan.fee, refund: plan.refund, oneBill: plan.group, rooms: plan.rooms });
+    } catch (error) {
+      console.error('Cancel preview error:', error);
+      res.status(500).json({ success: false, message: 'Could not work out the refund.' });
     }
   }
 
@@ -2954,6 +2980,11 @@ class BookingController {
       }
 
       const paidAmounts = await BookingModel.getBookingsPaidAmounts(parsedIds);
+      // one-bill group: the money sits on the main booking, so show each room its own share of it
+      for (const id of parsedIds) {
+        const bill = await GroupRoomPayment.roomBill(id);
+        if (bill.isMaster && bill.own && !bill.own.cancelled) paidAmounts[id] = bill.own.paid;
+      }
       return res.json({ paidAmounts });
     } catch (error) {
       console.error('Error getting paid amounts:', error);

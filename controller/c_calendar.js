@@ -1,5 +1,6 @@
 const CalendarModel = require('../models/calendarModel');
 const RoomMoveModel = require('../models/roomMoveModel');
+const ReduceStayModel = require('../models/reduceStayModel');
 const RoomModel = require('../models/roomModel');
 const ActivityLogModel = require('../models/activityLogModel');
 const { logActivity } = require('../utils/activityLogger');
@@ -639,6 +640,47 @@ class CalendarController {
         success: false,
         message: error.message || 'Server error'
       });
+    }
+  }
+
+  // Reduce stay: what shortening this booking would do (nothing is changed)
+  static async reduceStayPreview(req, res) {
+    try {
+      const { bookingId, checkOut } = req.query;
+      if (!bookingId) return res.status(400).json({ success: false, message: 'Missing bookingId parameter.' });
+      const plan = await ReduceStayModel.plan(bookingId, checkOut, req.propertyId);
+      res.json({ success: true, plan });
+    } catch (error) {
+      if (!error.refused) console.error('Error previewing reduced stay:', error);
+      res.status(error.refused ? 400 : 500).json({ success: false, message: error.refused ? error.message : 'Server error' });
+    }
+  }
+
+  static async reduceStay(req, res) {
+    const { bookingId, checkOut, mode } = req.body || {};
+    try {
+      if (!bookingId) return res.status(400).json({ success: false, message: 'Missing booking ID.' });
+      const beforeSnapshot = await snapshotBooking(bookingId);
+      const result = await ReduceStayModel.apply({ bookingId, newCheckOut: checkOut, mode, userId: req.user?.userId || null, propertyId: req.propertyId });
+      const peso = (n) => '₱' + Number(n || 0).toLocaleString('en-US', { minimumFractionDigits: 2 });
+      const moneyNote = result.mode === 'keep' ? 'no refund, same charges' : result.refunded > 0 ? `refund ${peso(result.refunded)}` : `charges reduced by ${peso(result.netChange)}`;
+      await logActivity(req, {
+        module: 'calendar',
+        action: 'BOOKING_REDUCE',
+        entityType: 'booking',
+        entityId: bookingId,
+        description: `Booking #${bookingId}${result.room ? ` (Room ${result.room})` : ''} stay reduced: check-out ${result.checkOut} → ${result.newCheckOut} (${result.removedNights} night(s) removed, ${moneyNote})`,
+        oldData: beforeSnapshot,
+        newData: { bookingId, checkOut: result.newCheckOut, removedNights: result.removedNights, mode: result.mode, refunded: result.refunded, total: result.newTotal }
+      });
+      res.json({ success: true, result });
+    } catch (error) {
+      if (!error.refused) console.error('Error reducing stay:', error);
+      await logActivity(req, {
+        module: 'calendar', action: 'BOOKING_REDUCE', entityType: 'booking', entityId: bookingId, status: 'FAILED',
+        description: `Failed to reduce the stay of booking #${bookingId}`, errorMessage: error.message, newData: { bookingId, checkOut, mode }
+      });
+      res.status(error.refused ? 400 : 500).json({ success: false, message: error.refused ? error.message : 'Server error' });
     }
   }
 

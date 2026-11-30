@@ -95,7 +95,8 @@ class StaffAppController {
     const user = await AuthModel.getUserByUsername(username);
     const ok = user && user.PASSWORD ? await AuthModel.verifyPassword(password, user.PASSWORD).catch(() => false) : false;
     if (!ok) {
-      ActivityLogModel.log(Object.assign({}, getRequestMeta(req), { module: 'auth', action: 'LOGIN_FAILED', status: 'FAILED', userName: username, description: `Failed sign-in to the ${APPS[app]} app` })).catch(() => {});
+      const where = user ? await StaffAppModel.pickProperty(user, req.params.propertyCode).catch(() => null) : null;   // whose log it goes to
+      ActivityLogModel.log(Object.assign({}, getRequestMeta(req), { propertyId: where && where.property ? where.property.IDNo : null, module: 'auth', action: 'LOGIN_FAILED', status: 'FAILED', userName: username, description: `Failed sign-in to the ${APPS[app]} app` })).catch(() => {});
       return fail(res, 401, 'Incorrect username or password.');
     }
     const picked = await StaffAppModel.pickProperty(user, req.params.propertyCode);

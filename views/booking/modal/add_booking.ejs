@@ -207,7 +207,22 @@
                                 <input class="form-control" type="text" id="price" name="price" inputmode="decimal" autocomplete="off" title="Default price from Room Rates. Type to change it.">
                                 <small class="text-muted d-block" id="priceRateNote" style="font-size: 11px; margin-top: 4px;">Auto from Room Rates</small>
                               </div>
-                              <!-- Manual price + weekend split removed - each night bills at its own room_rates amount -->
+                              <!-- Stays with weekend nights: one price for weekdays and one for weekends (see add_booking.js renderNightRates). -->
+                              <div id="nightRateBox" style="display: none;">
+                                <label class="form-label">Rate / Per Night</label>
+                                <div id="nightRateRows"></div>
+                                <div class="nr-total">Room total <b id="nightRateTotal"></b></div>
+                                <small class="text-muted d-block" id="nightRateNote" style="font-size: 11px;"></small>
+                                <a href="#" id="nightRateReset" style="font-size: 11px; display: none;">Use the Room Rates again</a>
+                              </div>
+                              <style>
+                                #divprice.has-night-rates #singleRateWrapper { display: none !important; }
+                                #nightRateBox .nr-row { margin-bottom: 6px; }
+                                #nightRateBox .nr-row label { display: block; font-size: 11px; margin-bottom: 2px; opacity: .85; }
+                                #nightRateBox .nr-row input { height: 34px; }
+                                #nightRateBox .nr-dates { font-size: 11px; font-weight: 600; color: #f96332; margin-bottom: 3px; line-height: 1.35; }
+                                #nightRateBox .nr-total { font-size: 12px; }
+                              </style>
                               <input type="hidden" id="weekdayRate">
                               <input type="hidden" id="weekendRate">
                               <!-- The OTHER season's rates (whichever of Lean/Peak isn't the check-in date's
@@ -298,13 +313,14 @@
                                           <span style="font-size: 12px;">Adult</span>
                                           <input type="number" class="form-control" id="extraBfSingleAdultQty" min="0" step="1" value="0" style="height: 32px; padding: 2px 6px; text-align: center;" title="How many of the extras are adults (the rest are kids)">
                                           <span style="font-size: 12px; white-space: nowrap;">x &#8369;</span>
-                                          <input type="number" class="form-control" id="extraBfSinglePrice" name="extraBfSinglePrice" min="0" step="1" value="600" style="height: 32px; padding: 2px 8px;" title="Price of one extra adult breakfast">
+                                          <input type="number" class="form-control" id="extraBfSinglePrice" name="extraBfSinglePrice" min="0" step="1" value="600" style="height: 32px; padding: 2px 8px;" title="Price of one extra adult breakfast for one night">
 
                                           <span style="font-size: 12px;">Kid</span>
                                           <input type="number" class="form-control" id="extraBfSingleKidQty" name="extraBfSingleKidQty" min="0" step="1" value="0" style="height: 32px; padding: 2px 6px; text-align: center;" title="How many of the extras are kids">
                                           <span style="font-size: 12px; white-space: nowrap;">x &#8369;</span>
-                                          <input type="number" class="form-control" id="extraBfSingleKidPrice" name="extraBfSingleKidPrice" min="0" step="1" value="300" style="height: 32px; padding: 2px 8px;" title="Price of one extra kid breakfast">
+                                          <input type="number" class="form-control" id="extraBfSingleKidPrice" name="extraBfSingleKidPrice" min="0" step="1" value="300" style="height: 32px; padding: 2px 8px;" title="Price of one extra kid breakfast for one night">
                                         </div>
+                                        <small id="extraBfSingleHint" class="text-muted d-block mt-1"></small>
                                       </div>
 
                                       <!-- Adult & kids breakfast are the same tier now - one pax count. Kids kept at 0 for the legacy service payload. -->
@@ -348,7 +364,7 @@
                                     <div id="extraBedWrapper" class="mt-1" style="display: none;">
                                       <div class="d-flex gap-2 align-items-center">
                                         <input type="number" class="form-control" id="extraBedQty" name="extraBedQty" min="1" max="9" step="1" value="1" placeholder="Qty" style="max-width: 80px;">
-                                        <input type="number" class="form-control" id="extraBedPrice" name="extraBedPrice" min="0" step="1" value="1500" placeholder="Price per bed / night" title="Price of one bed for one night">
+                                        <input type="number" class="form-control" id="extraBedPrice" name="extraBedPrice" min="0" step="1" value="" placeholder="Price / night (optional)" title="Price of one bed for one night. Leave empty to charge the room rate only.">
                                       </div>
                                       <small id="extraBedHint" class="text-muted d-block mt-1"></small>
                                     </div>
@@ -594,7 +610,7 @@
 		document.body.appendChild(bookingScript);
 		bookingScript.onload = function() {
 			var bookingBillingScript = document.createElement('script');
-			bookingBillingScript.src = '/js/booking/add_booking.js?v=bed-nights-1';
+			bookingBillingScript.src = '/js/booking/add_booking.js?v=night-rates-2';
 			document.body.appendChild(bookingBillingScript);
 		};
 
@@ -604,7 +620,7 @@
 		document.body.appendChild(maintenanceScript);
 		maintenanceScript.onload = function() {
 			var submitScript = document.createElement('script');
-			submitScript.src = '/js/booking/booking_submit.js?v=flight-optional-1';
+			submitScript.src = '/js/booking/booking_submit.js?v=night-rates-1';
 			document.body.appendChild(submitScript);
 		};
 
@@ -700,7 +716,7 @@
             $('#includeExtraBed').prop('checked', false);
             $('#extraBedWrapper').hide();
             $('#extraBedQty').val(1);
-            $('#extraBedPrice').val(1500);
+            $('#extraBedPrice').val('');
         });
     });
 })();

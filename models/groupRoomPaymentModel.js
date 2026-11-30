@@ -23,17 +23,19 @@ async function getRoomLedger(bookingId) {
   const mainId = info.main.id;
   const rows = await queryDatabasePromise(
     `SELECT b.IDNo AS id, r.ROOM_NUMBER AS roomNo, bill.IDNo AS billingId, bill.ROOM_PRICE AS price, bill.QTY AS qty, bill.ROOM_CHARGE AS charge,
-            bill.RESERVATION_FEE AS fee, bill.DISCOUNT_AMOUNT AS discount, b.BOOKING_STATUS AS status
+            bill.RESERVATION_FEE AS fee, bill.DISCOUNT_AMOUNT AS discount, b.BOOKING_STATUS AS status, COALESCE(b.IS_CANCELLED, 0) AS cancelled
        FROM booking b LEFT JOIN room r ON r.IDNo = b.ROOM_ID LEFT JOIN billing bill ON bill.BOOKING_ID = b.IDNo AND bill.ACTIVE = 1
-      WHERE b.GROUP_BOOKING_ID = ? AND b.ACTIVE = 1 AND COALESCE(b.IS_CANCELLED, 0) = 0
+      WHERE b.GROUP_BOOKING_ID = ? AND b.ACTIVE = 1 AND (COALESCE(b.IS_CANCELLED, 0) = 0 OR b.IDNo = ?)
       ORDER BY b.IDNo`,
-    [info.groupId]
+    [info.groupId, mainId]
   );
+  // the main booking holds the group's money, so it stays listed when only it was cancelled (it then owes no room)
+  if (rows.every((x) => Number(x.cancelled) === 1)) return null;
   const rooms = rows
     .filter((x) => x.id === mainId || num(x.charge) === 0)
     .map((x) => ({
-      id: x.id, roomNo: x.roomNo, billingId: x.billingId, isMain: x.id === mainId, status: x.status,
-      share: x.id === mainId ? Math.max(0, r2(num(x.price) * (num(x.qty) || 1) - num(x.fee) - num(x.discount))) : r2(num(x.price) * (num(x.qty) || 1))
+      id: x.id, roomNo: x.roomNo, billingId: x.billingId, isMain: x.id === mainId, status: x.status, cancelled: Number(x.cancelled) === 1,
+      share: Number(x.cancelled) === 1 ? 0 : x.id === mainId ? Math.max(0, r2(num(x.price) * (num(x.qty) || 1) - num(x.fee) - num(x.discount))) : r2(num(x.price) * (num(x.qty) || 1))
     }));
   if (!rooms.some((x) => x.id === parseInt(bookingId, 10))) return null;
   const mainRoom = rooms.find((x) => x.isMain);
@@ -44,6 +46,29 @@ async function getRoomLedger(bookingId) {
   );
   const att = {}; let pool_ = 0;
   pays.forEach((p) => { if (p.rb == null) pool_ += num(p.amt); else att[p.rb] = (att[p.rb] || 0) + num(p.amt); });
+  // Money of the group that no line holds any more - paid for nights or services that were later removed or lowered
+  // (e.g. "Reduce stay") - serves the rooms again, and what was refunded leaves it.
+  const [loose] = await queryDatabasePromise(
+    `SELECT COALESCE(SUM(CASE WHEN p.PAYMENT_TYPE = 'refund' THEN p.AMOUNT_PAID ELSE 0 END), 0) AS refunds,
+            COALESCE(SUM(CASE WHEN p.PAYMENT_TYPE IN ('service', 'extended') THEN p.AMOUNT_PAID ELSE 0 END), 0) AS onLines
+       FROM payments p JOIN booking b ON b.IDNo = p.BOOKING_ID
+      WHERE b.GROUP_BOOKING_ID = ? AND b.ACTIVE = 1`, [info.groupId]);
+  const [held] = await queryDatabasePromise(
+    `SELECT
+        (SELECT COALESCE(SUM(LEAST(bs.TOTAL_COST, (SELECT COALESCE(SUM(p.AMOUNT_PAID), 0) FROM payments p WHERE p.BOOKING_SERVICE_ID = bs.IDNo AND p.PAYMENT_TYPE = 'service'))), 0)
+           FROM booking_service bs JOIN booking b ON b.IDNo = bs.BOOKING_ID
+          WHERE b.GROUP_BOOKING_ID = ? AND b.ACTIVE = 1 AND COALESCE(b.IS_CANCELLED, 0) = 0 AND bs.ACTIVE = 1 AND COALESCE(bs.STATUS, '') <> 'cancelled')
+      + (SELECT COALESCE(SUM(LEAST(be.COST * be.QTY, (SELECT COALESCE(SUM(p.AMOUNT_PAID), 0) FROM payments p WHERE p.BOOKING_EXTENSION_ID = be.IDNo AND p.PAYMENT_TYPE = 'extended'))), 0)
+           FROM booking_extension be JOIN booking b ON b.IDNo = be.BOOKING_ID
+          WHERE b.GROUP_BOOKING_ID = ? AND b.ACTIVE = 1 AND COALESCE(b.IS_CANCELLED, 0) = 0 AND be.ACTIVE = 1) AS amt,
+        (SELECT COALESCE(SUM(GREATEST(0, bill.CANCELLATION_PENALTY - COALESCE((SELECT SUM(p.AMOUNT_PAID) FROM payments p
+                  WHERE p.BOOKING_ID = b.IDNo AND p.PAYMENT_TYPE = 'cancellation_fee'), 0))), 0) FROM billing bill JOIN booking b ON b.IDNo = bill.BOOKING_ID
+          WHERE b.GROUP_BOOKING_ID = ? AND b.ACTIVE = 1 AND b.IS_CANCELLED = 1 AND b.IDNo <> ? AND bill.ACTIVE = 1) AS keptFees,
+        (SELECT COUNT(*) FROM booking b WHERE b.GROUP_BOOKING_ID = ? AND b.ACTIVE = 1 AND b.IS_CANCELLED = 1) AS gone`, [info.groupId, info.groupId, info.groupId, mainId, info.groupId]);
+  const refunds = num(loose && loose.refunds);
+  if (refunds < 0 || num(held && held.keptFees) > 0 || num(held && held.gone) > 0) {
+    pool_ = Math.max(0, r2(pool_ + Math.max(0, num(loose.onLines) - num(held && held.amt)) + refunds - num(held && held.keptFees)));
+  }
   // what a room was paid beyond its share (or for a room that is not listed any more) goes back to the pool
   rooms.forEach((x) => { const a = att[x.id] || 0; x.own = Math.min(a, x.share); pool_ += Math.max(0, a - x.share); });
   Object.keys(att).forEach((k) => { if (!rooms.some((x) => String(x.id) === String(k))) pool_ += att[k]; });
@@ -75,18 +100,35 @@ async function otherCharges(bookingId) {
 }
 
 // The bill of ONE room of a shared-bill group (and, for the main room, the group's too).
+// A cancelled room of a one-bill group owes only its cancellation fee (not the group's total).
+async function cancelledRoomBill(bookingId) {
+  const info = await getMasterGroupMates(bookingId);
+  if (!info.isMateOfMaster) return null;
+  const [row] = await queryDatabasePromise(
+    `SELECT r.ROOM_NUMBER AS roomNo, COALESCE(b.IS_CANCELLED, 0) AS cancelled FROM booking b LEFT JOIN room r ON r.IDNo = b.ROOM_ID WHERE b.IDNo = ?`, [bookingId]);
+  if (!row || Number(row.cancelled) !== 1) return null;
+  const { penTotals } = await otherCharges(bookingId);
+  const none = { total: 0, paid: 0, remaining: 0 };
+  const own = {
+    id: parseInt(bookingId, 10), roomNo: row.roomNo, isMain: false, cancelled: true, room: none, extension: none, services: none,
+    penalty: { total: penTotals.total, paid: penTotals.paid, remaining: 0 }, total: penTotals.total, paid: penTotals.paid, balance: 0
+  };
+  return { isMaster: true, isMain: false, groupId: info.groupId, mainBookingId: info.main.id, mainRoomNo: info.main.roomNo, roomNo: row.roomNo, own, group: own, rooms: [own] };
+}
+
 async function roomBill(bookingId) {
   const ledger = await getRoomLedger(bookingId);
-  if (!ledger) return { isMaster: false };
+  if (!ledger) return (await cancelledRoomBill(bookingId)) || { isMaster: false };
   const id = parseInt(bookingId, 10);
   const group = await queryDatabasePromise('SELECT GROUP_NAME FROM group_booking WHERE IDNo = ?', [ledger.groupId]);
   const per = [];
   for (const room of ledger.rooms) {
     const o = await otherCharges(room.id);
+    if (room.cancelled) { o.extTotals = { total: 0, paid: 0 }; o.svcTotals = { total: 0, paid: 0 }; }
     const total = r2(room.share + o.extTotals.total + o.svcTotals.total + o.penTotals.total);
     const paid = r2(room.paid + o.extTotals.paid + o.svcTotals.paid + o.penTotals.paid);
     per.push({
-      id: room.id, roomNo: room.roomNo, isMain: room.isMain, status: room.status,
+      id: room.id, roomNo: room.roomNo, isMain: room.isMain, status: room.status, cancelled: room.cancelled,
       room: { total: room.share, paid: room.paid, remaining: room.remaining },
       extension: { total: o.extTotals.total, paid: o.extTotals.paid, remaining: Math.max(0, r2(o.extTotals.total - o.extTotals.paid)) },
       services: { total: o.svcTotals.total, paid: o.svcTotals.paid, remaining: Math.max(0, r2(o.svcTotals.total - o.svcTotals.paid)) },
@@ -202,6 +244,7 @@ async function syncRoomStatuses(bookingId) {
   const status = (paid, share) => (share <= 0.004 || paid >= share - 0.004 ? 'paid' : paid > 0.004 ? 'partial' : 'unpaid');
   const groupShare = ledger.rooms.reduce((s, x) => s + x.share, 0), groupPaid = ledger.rooms.reduce((s, x) => s + x.paid, 0);
   for (const room of ledger.rooms) {
+    if (room.cancelled) continue;   // keeps its "cancelled" status
     const st = room.isMain ? status(groupPaid, groupShare) : status(room.paid, room.share);
     await queryDatabasePromise(`UPDATE billing SET PAYMENT_STATUS = ? WHERE BOOKING_ID = ? AND ACTIVE = 1 AND COALESCE(PAYMENT_STATUS, '') <> ?`, [st, room.id, st]);
   }
@@ -215,7 +258,7 @@ async function applyPerRoomStatus(rows) {
   const gids = Object.keys(groups);
   if (!gids.length) return;
   const own = await queryDatabasePromise(
-    `SELECT DISTINCT b.GROUP_BOOKING_ID AS g FROM payments p JOIN booking b ON b.IDNo = p.BOOKING_ID WHERE p.ROOM_BOOKING_ID IS NOT NULL AND b.GROUP_BOOKING_ID IN (?)`, [gids]);
+    `SELECT DISTINCT b.GROUP_BOOKING_ID AS g FROM payments p JOIN booking b ON b.IDNo = p.BOOKING_ID WHERE p.ROOM_BOOKING_ID IS NOT NULL AND p.PAYMENT_TYPE <> 'refund' AND b.GROUP_BOOKING_ID IN (?)`, [gids]);
   for (const { g } of own) {
     const list = groups[g];
     if (!list || !list.length) continue;
@@ -239,4 +282,52 @@ async function applyPerRoomStatus(rows) {
   }
 }
 
-module.exports = { getRoomLedger, roomBill, payRoomOnly, syncRoomStatuses, applyPerRoomStatus };
+// Cancelling rooms of a group, kept simple: the bill goes down by what the rooms are worth (plus a fee only if one is
+// typed), and only the money paid above the new bill is given back. Nothing paid = nothing to give back.
+async function cancelPlan(bookingIds, fee = 0) {
+  const BookingModel = require('./bookingModel');   // loaded here: that model also uses this file
+  const rooms = []; let shared = null;
+  for (const raw of bookingIds) {
+    const id = parseInt(raw, 10);
+    const rb = await roomBill(id);
+    if (rb.isMaster && rb.own && !rb.own.cancelled) {
+      rooms.push({ id, roomNo: rb.roomNo, total: rb.own.total, paid: rb.own.paid, oneBill: true, mainBookingId: rb.mainBookingId });
+      if (!shared) shared = { mainBookingId: rb.mainBookingId, mainRoomNo: rb.mainRoomNo, groupName: rb.groupName };
+    } else {
+      // a room with a bill of its own
+      const bill = await BookingModel.getBilling(id);
+      const [money] = await queryDatabasePromise(
+        `SELECT COALESCE(SUM(AMOUNT_PAID), 0) AS amt FROM payments WHERE BOOKING_ID = ?
+            AND PAYMENT_TYPE NOT IN ('reservation_fee', 'discount', 'security_deposit', 'security_deposit_refund')
+            AND NOT (PAYMENT_METHOD IN ('credit', 'marker') AND SETTLED_DATE IS NULL)`, [id]);
+      const total = bill ? Math.max(0, r2(num(bill.subTotal) - num(bill.reservationFee) - num(bill.discountAmount))) : 0;
+      rooms.push({ id, roomNo: bill ? bill.roomNumber : '', total, paid: r2(num(money && money.amt)), oneBill: false });
+    }
+  }
+  const add = (list, key) => r2(list.reduce((s, x) => s + num(x[key]), 0));
+  const worth = add(rooms, 'total');
+  const charged = r2(Math.max(0, Math.min(num(fee), worth)));
+  // each room keeps its share of the fee (the last one takes the centavos)
+  let feeLeft = charged;
+  rooms.forEach((x, i) => {
+    x.fee = i === rooms.length - 1 ? feeLeft : r2(worth > 0 ? charged * x.total / worth : 0);
+    feeLeft = r2(feeLeft - x.fee);
+    x.refund = x.oneBill ? 0 : Math.max(0, r2(x.paid - x.fee));
+  });
+  const onBill = rooms.filter((x) => x.oneBill);
+  let group = null;
+  if (onBill.length) {
+    const summary = await BookingModel.getMasterGroupSummary(shared.mainBookingId);
+    const off = add(onBill, 'total'), kept = add(onBill, 'fee');
+    const maxRefund = Math.max(0, r2(Math.min(summary.paid, off - kept)));
+    const over = Math.max(0, Math.min(r2(summary.paid - (summary.net - off + kept)), maxRefund));
+    // within a peso of the whole amount = the whole amount (bills are paid in whole pesos)
+    const refund = maxRefund >= 1 && maxRefund - over < 1 ? maxRefund : over < 1 ? 0 : over;
+    group = { ...shared, net: summary.net, paid: summary.paid, worth: off, newNet: r2(summary.net - off + kept), maxRefund, refund };
+    let left = refund;
+    onBill.forEach((x) => { x.refund = r2(Math.min(left, Math.max(0, x.total - x.fee))); left = r2(left - x.refund); });
+  }
+  return { rooms, worth, fee: charged, refund: add(rooms, 'refund'), group };
+}
+
+module.exports = { getRoomLedger, roomBill, payRoomOnly, syncRoomStatuses, applyPerRoomStatus, cancelPlan };

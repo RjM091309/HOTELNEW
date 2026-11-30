@@ -1356,6 +1356,18 @@ window.editGroupAddedServicesMap = {};
   const EDIT_BF_INCLUDED_PER_ROOM = 2;
   let editExtraBfOverrides = {};   // roomId -> { a, k } (only when that room differs)
   let editExtraBfCountSig = '';    // extras-per-room signature; a change drops the overrides
+  let editExtraBfStay = {};        // roomId -> { ext, offset } of the saved extras
+  let editExtraBfOneTime = false;  // extras saved before the per-night rule stay a one-time charge
+
+  // Nights the extras of a room are charged for: the room's own dates (or the group's), extensions included.
+  function editExtraBfNights(id) {
+    if (editExtraBfOneTime) return 1;
+    const label = id === null ? null : String(editRoomLabelOf(id));
+    const own = $('.edit-individual-nights').filter(function () { return String($(this).data('room-number')) === label; }).val();
+    const stay = editExtraBfStay[id] || {};
+    const main = parseInt($('#editGroupNights').val(), 10) || 0;
+    return Math.max(1, (parseInt(own, 10) || main) + (stay.ext || 0) - (stay.offset || 0));
+  }
 
   function editExtraBfBase() {
     if (!$('#editGroupIncludeBreakfast').is(':checked')) return { a: 0, k: 0 };
@@ -1394,9 +1406,14 @@ window.editGroupAddedServicesMap = {};
     const kidPrice = Math.max(0, parseFloat($('#editGroupExtraBfKidPrice').val()) || 0);
     const rows = (ids.length ? ids : [null]).map(function (id) {
       const eff = editExtraBfEff(base, id !== null ? editExtraBfOverrides[id] : null);
-      return { id: id, a: eff.a, k: eff.k };
+      return { id: id, a: eff.a, k: eff.k, nights: editExtraBfNights(id) };
     });
-    const total = rows.reduce(function (s, r) { return s + r.a; }, 0) * adultPrice + rows.reduce(function (s, r) { return s + r.k; }, 0) * kidPrice;
+    const amountOf = function (r) { return (r.a * adultPrice + r.k * kidPrice) * r.nights; };
+    const total = rows.reduce(function (s, r) { return s + amountOf(r); }, 0);
+    const perNight = editExtraBfOneTime ? '' : ' per night';
+    const nightCounts = rows.map(function (r) { return r.nights; });
+    const nightsText = editExtraBfOneTime ? 'one-time'
+      : nightCounts.every(function (n) { return n === nightCounts[0]; }) ? nightCounts[0] + (nightCounts[0] === 1 ? ' night' : ' nights') : 'own nights';
 
     if (base.a + base.k === 0) {
       $box.hide();
@@ -1424,12 +1441,12 @@ window.editGroupAddedServicesMap = {};
           return '<tr><td>' + editRoomLabelOf(r.id) + '</td>' +
             '<td>' + step(r.id, 'a', r.a, r.a <= 0, r.a + r.k >= cap) + '</td>' +
             '<td>' + step(r.id, 'k', r.k, r.k <= 0, r.a + r.k >= cap) + '</td>' +
-            '<td>' + money(r.a * adultPrice + r.k * kidPrice) + '</td></tr>';
+            '<td>' + money(amountOf(r)) + '</td></tr>';
         }).join('');
         html = '<table class="gbx-table"><thead><tr><th>Room</th>' +
-          '<th>Adults <small>(\u20b1' + adultPrice.toLocaleString('en-US') + ')</small></th>' +
-          '<th>Kids <small>(\u20b1' + kidPrice.toLocaleString('en-US') + ')</small></th>' +
-          '<th>Amount</th></tr></thead><tbody>' + allRow + body + '</tbody></table>';
+          '<th>Adults <small>(\u20b1' + adultPrice.toLocaleString('en-US') + perNight + ')</small></th>' +
+          '<th>Kids <small>(\u20b1' + kidPrice.toLocaleString('en-US') + perNight + ')</small></th>' +
+          '<th>Amount <small>(' + nightsText + ')</small></th></tr></thead><tbody>' + allRow + body + '</tbody></table>';
       } else {
         html = '<div style="opacity:.7;padding:4px 0;">Pick the rooms to set the extras room by room.</div>';
       }
@@ -1444,7 +1461,10 @@ window.editGroupAddedServicesMap = {};
   window.getEditGroupExtraBreakfast = refreshEditGroupExtraBf;
 
   // The extras already saved on the group: their price and how many each room has (called when the group is loaded, after the breakfast guests are filled)
-  window.setEditGroupExtraBfState = function (adultPrice, kidPrice, byRoomId) {
+  window.setEditGroupExtraBfState = function (adultPrice, kidPrice, byRoomId, oneTime) {
+    editExtraBfOneTime = !!oneTime;
+    editExtraBfStay = {};
+    Object.keys(byRoomId || {}).forEach(function (id) { editExtraBfStay[id] = { ext: byRoomId[id].ext || 0, offset: byRoomId[id].offset || 0 }; });
     if (adultPrice > 0) $('#editGroupExtraBfAdultPrice').val(adultPrice);
     if (kidPrice > 0) $('#editGroupExtraBfKidPrice').val(kidPrice);
     const base = editExtraBfBase();
@@ -1454,6 +1474,8 @@ window.editGroupAddedServicesMap = {};
   };
   window.resetEditGroupExtraBf = function () {
     editExtraBfOverrides = {};
+    editExtraBfStay = {};
+    editExtraBfOneTime = false;
     editExtraBfCountSig = '';
     $('#editGroupExtraBfAdultPrice').val(600);
     $('#editGroupExtraBfKidPrice').val(300);
@@ -2987,7 +3009,7 @@ function updateEditGroupAddedServicesList(groupBookingId) {
                 const quantityDisplay = isUpgrade ? '-' : quantity;
                 const totalCost = serviceCost * quantity;
                 // the breakfast inside the room rate is not free and has no price of its own: no badge for it
-                const inRateBf = !totalCost && /^Breakfast \((Adult|Kids?)\)/i.test(service.SERVICE_NAME || '');
+                const inRateBf = (!totalCost && /^Breakfast \((Adult|Kids?)\)/i.test(service.SERVICE_NAME || '')) || (!totalCost && /extra\s*bed/i.test(service.SERVICE_NAME || ''));   // and an extra bed saved without a price
                 const costDisplay = inRateBf ? '' : (isNaN(totalCost) || totalCost === 0)
                     ? '<span class="badge bg-success">FREE</span>'
                     : `₱${totalCost.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -3035,7 +3057,7 @@ function updateEditGroupAddedServicesList(groupBookingId) {
             const quantityDisplay = isUpgrade ? '-' : quantity;
             const totalCost = serviceCost * quantity;
             // the breakfast inside the room rate is not free and has no price of its own: no badge for it
-            const inRateBf = !totalCost && /^Breakfast \((Adult|Kids?)\)/i.test(service.SERVICE_NAME || '');
+            const inRateBf = (!totalCost && /^Breakfast \((Adult|Kids?)\)/i.test(service.SERVICE_NAME || '')) || (!totalCost && /extra\s*bed/i.test(service.SERVICE_NAME || ''));   // and an extra bed saved without a price
             const costDisplay = inRateBf ? '' : (isNaN(totalCost) || totalCost === 0)
                 ? '<span class="badge bg-success">FREE</span>'
                 : `₱${totalCost.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;

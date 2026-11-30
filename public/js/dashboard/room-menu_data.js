@@ -707,6 +707,74 @@ window.attachNestedModalCleanup = attachNestedModalCleanup;
 window.fixNestedModalStack = fixNestedModalStack;
 window.resetSharedCancelModal = resetSharedCancelModal;
 
+// A room of a group: the cancel window starts with no fee and with the refund the rule gives (only the money paid above
+// the new bill). One-bill group: the figures are this room's own. Single bookings keep the window as it was.
+async function applyGroupCancelRules(bookingId) {
+  const note = document.getElementById('cancelGroupRoomNote');
+  if (note) { note.style.display = 'none'; note.textContent = ''; }
+  $('#manualRefund').data('one-bill', false);
+  const plan = await fetch('/booking/cancel_preview', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ bookingIds: [bookingId], fee: 0 })
+  }).then((x) => x.json()).catch(() => null);
+  if (!plan || !plan.success || !plan.isGroup || String($('#cancelBookingId').val()) !== String(bookingId)) return;
+  const money = (n) => '₱' + Number(n || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const room = plan.rooms[0];
+  const shared = plan.oneBill;
+  const say = (text) => { if (note) { note.textContent = text; note.style.display = 'block'; } };
+  // refund and its limit for a fee (one-bill group): the same rule the server uses
+  const figure = (fee) => {
+    const max = Math.max(0, Math.min(shared.paid, plan.worth - fee));
+    const over = Math.max(0, Math.min(shared.paid - (shared.net - plan.worth + fee), max));
+    const round = (n) => Math.round(n * 100) / 100;
+    return { max: round(max), refund: round(max >= 1 && max - over < 1 ? max : over < 1 ? 0 : over) };
+  };
+  const show = (max, refund, fee) => {
+    if (shared) $('#manualRefund').data('min-refund', refund);
+    $('#cancelMaxRefund').text(money(max));
+    $('#manualRefund').attr('max', max).data('max-refund', max).data('paid-amount', max).val(refund.toFixed(2)).prop('readonly', max <= 0);
+    $('#noPaymentNote').hide();
+    $('#refundHelpText').text(max > 0 ? 'Money paid above the new bill. You can change it.' : 'No payment to give back.');
+    $('#feeHelpText').text('Leave 0.00 to just take the room off the bill.');
+    if (shared) {
+      say(`Room ${room.roomNo} of group ${shared.groupName}: the group's bill goes down by ${money(plan.worth - fee)}, to ${money(shared.net - plan.worth + fee)}. Refund: ${money(refund)}.`);
+    }
+  };
+
+  $('#cancelTotalAmount').text(money(plan.worth));
+  $('#cancelPaidAmount').text(money(room.paid));
+  $('#cancelBalance').text(money(Math.max(0, plan.worth - room.paid)));
+  $('#manualRefund').data('total-amount', plan.worth);
+  $('#manualCancellationFee').data('total-amount', plan.worth).val('0.00');
+
+  if (!shared) {
+    // a room with a bill of its own: the refund and the fee still add up to what it paid
+    const paid = Math.max(0, room.paid);
+    $('#manualCancellationFee').attr('max', paid > 0 ? paid : plan.worth).data('paid-amount', paid).data('max-refund', paid);
+    show(paid, plan.refund, 0);
+    return;
+  }
+
+  $('#manualRefund').data('one-bill', true);
+  $('#manualCancellationFee').attr('max', plan.worth);
+  const start = figure(0);
+  show(start.max, start.refund, 0);
+  $('#manualCancellationFee').off('input change').on('input change', function () {
+    let fee = Math.max(0, parseFloat($(this).val()) || 0);
+    if (fee > plan.worth) { fee = plan.worth; $(this).val(fee.toFixed(2)); }
+    const next = figure(fee);
+    show(next.max, next.refund, fee);
+  });
+  $('#manualRefund').off('input change').on('input change', function (e) {
+    const max = parseFloat($(this).attr('max')) || 0;
+    const min = parseFloat($(this).data('min-refund')) || 0;
+    const typed = parseFloat($(this).val()) || 0;
+    if (typed > max) $(this).val(max.toFixed(2));
+    // (checked when done typing) money above the new bill is refunded; to keep it, type it as a fee
+    else if (e.type === 'change' && typed < min) $(this).val(min.toFixed(2));
+  });
+}
+window.applyGroupCancelRules = applyGroupCancelRules;
+
 async function openCancelBookingFromRoomMenu(bookingId) {
   const modalEl = document.getElementById('modal-cancel-booking');
   if (!modalEl) {
@@ -771,12 +839,12 @@ async function openCancelBookingFromRoomMenu(bookingId) {
     const reservationFee = parseFloat(data.reservationFee || 0);
     const discountAmount = parseFloat(data.discountAmount || 0);
     const totalAmount = effectiveSubTotal - reservationFee - discountAmount;
-    const balance = Math.max(0, totalAmount - totalPaymentsMade);
     const maxRefund = totalPaymentsMade;
+    const balance = Math.max(0, totalAmount - maxRefund);
     const money = (n) => '₱' + Number(n || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
     $('#cancelTotalAmount').text(money(totalAmount));
-    $('#cancelPaidAmount').text(money(totalPaymentsMade));
+    $('#cancelPaidAmount').text(money(maxRefund));
     $('#cancelBalance').text(money(balance));
     $('#cancelMaxRefund').text(money(maxRefund));
     $('#manualRefund').attr('max', maxRefund);
@@ -844,6 +912,7 @@ async function openCancelBookingFromRoomMenu(bookingId) {
       }
       isUpdating = false;
     });
+    await applyGroupCancelRules(bookingId);
   } catch (err) {
     console.error('Failed to fetch cancel billing data:', err);
     $('#cancelBookingDetails').hide();
@@ -1605,6 +1674,9 @@ async function createDynamicRoomModal(bookingId, event, options) {
                         </button>
                         <button type="button" class="btn btn-sm room-toolbar-btn" id="btnExtend" ${actionButtonAttributes} onclick="openExtendModal('${roomId}', '${checkOutDate}', '${bookingId}', '${roomNumber}')" style="${actionButtonStyle}" title="Extend the stay">
                             <i class="fas fa-calendar-plus"></i> Extend stay
+                        </button>
+                        <button type="button" class="btn btn-sm room-toolbar-btn" id="btnReduce" ${actionButtonAttributes} onclick="openReduceStayDialog('${bookingId}')" style="${actionButtonStyle}" title="Shorten the stay">
+                            <i class="fas fa-calendar-minus"></i> Reduce stay
                         </button>
                         ${canCancelBooking ? `
                         <button type="button" class="btn btn-sm room-toolbar-btn room-cancel-btn" id="btnCancelBooking-${bookingId}" onclick="openCancelBookingFromRoomMenu('${bookingId}')" title="Cancel Booking">
@@ -3188,7 +3260,7 @@ if (!bookingIdValue) {
 
 fetch(`/booking/booking_details/${bookingIdValue}`)
     .then(response => response.json())
-    .then(data => {
+    .then(async data => {
 
         
         if (!data) {
@@ -3249,8 +3321,14 @@ fetch(`/booking/booking_details/${bookingIdValue}`)
 
         // Update Room Rate
         let roomRate = parseFloat(data.ROOM_RATE) || 0;
+        // a room of a one-bill group shows its own rate and cost (its saved row says ₱0, or the whole group)
+        const group = await fetchGroupWindow(bookingId).catch(() => null);
+        const ownRoom = group && group.own && !group.own.cancelled ? group.own : null;
         const roomRateElement = document.getElementById(`room-rate-${bookingId}`);
         if (roomRateElement) roomRateElement.textContent = `₱${roomRate.toLocaleString('en-US', { minimumFractionDigits: 2 })}`;
+        if (ownRoom && roomRateElement && Number(group.details && group.details.ROOM_NIGHT_RATE) > 0) {
+            roomRateElement.textContent = `₱${Number(group.details.ROOM_NIGHT_RATE).toLocaleString('en-US', { minimumFractionDigits: 2 })}`;
+        }
         appendStayTimeBadge(`room-rate-${bookingId}`, contractedRateBadge(data.IS_CONTRACTED_RATE));
         // Rate per night of THIS room (the Room Rate above is the room charge on the bill, which for a group's main room covers every room).
         const nightRate = parseFloat(data.ROOM_NIGHT_RATE);
@@ -3281,7 +3359,8 @@ fetch(`/booking/booking_details/${bookingIdValue}`)
         let formattedPaidAmount = totalPaid.toLocaleString('en-US', { minimumFractionDigits: 2 });
 
         // Payment Status Badge (+ payment remark when fully paid)
-        updateRoomCostPaymentDisplay(bookingId, data.PAYMENT_STATUS, formattedRoomCost);
+        if (ownRoom) showOwnRoomInfo(bookingId, ownRoom, group.details);
+        else updateRoomCostPaymentDisplay(bookingId, data.PAYMENT_STATUS, formattedRoomCost);
         
         // Add hidden field for room cost calculation
         const hiddenRoomCostField = document.getElementById(`hidden-room-cost-${bookingId}`);
@@ -3303,20 +3382,8 @@ fetch(`/booking/booking_details/${bookingIdValue}`)
     
         }
 
-        // Grand Total, Paid, and Balance
-        const grandTotalElement = document.getElementById(`grand-total-${bookingId}`);
-        if (grandTotalElement) grandTotalElement.innerHTML = `<span class="text-primary"><strong>₱${formattedTotalRoomCost}</strong></span>`;
-
-        const paidElement = document.getElementById(`Paid-${bookingId}`);
-        if (paidElement) {
-            paidElement.innerHTML = `<span class="text-success"><strong>₱${formattedPaidAmount}</strong></span>`;
-        }
-
-        const balanceElement = document.getElementById(`Balance-${bookingId}`);
-        if (balanceElement) {
-            balanceElement.textContent = `₱${(totalRoomCost - totalPaid).toLocaleString('en-US', { minimumFractionDigits: 2 })}`;
-            balanceElement.style.color = (totalRoomCost - totalPaid) > 0 ? 'white' : 'green';
-        }
+        // Grand Total, Paid and Balance are written by calculateBalance (below) from the whole bill: a room-only
+        // stand-in here showed for a moment and then changed.
 
         // Delay to ensure UI elements are ready, then calculate totals
         setTimeout(() => {
@@ -3625,7 +3692,9 @@ if (roomServices.length === 0) {
         
         // Check if calculation is valid
         // (the breakfast inside the room rate is not free and has no price of its own: nothing is shown for it)
-        const costDisplay = freeBfShown.has(service) ? ''
+        // an extra bed saved without a price shows no price
+        const unpricedBed = !totalCost && /extra\s*bed/i.test(service.SERVICE_NAME || '');
+        const costDisplay = (freeBfShown.has(service) || unpricedBed) ? ''
             : (isNaN(totalCost) || totalCost === 0)
             ? '<span class="badge bg-success">FREE</span>'
             : `₱${totalCost.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -3643,7 +3712,7 @@ if (roomServices.length === 0) {
 
         // Allow deletion if unpaid OR if it's Late Checkout (SERVICE_ID = 72) even if paid
         const isLateCheckout = service.SERVICE_ID === 72;
-        const isDeletable = service.STATUS !== 'paid' || isLateCheckout;
+        const isDeletable = service.STATUS !== 'paid' || isLateCheckout || unpricedBed;
         const deleteButtonTitle = isLateCheckout && service.STATUS === 'paid' 
             ? 'Remove Late Checkout (refund will be processed)' 
             : isDeletable 
@@ -4116,8 +4185,8 @@ if (isCustomService) {
         const sameId = s.SERVICE_ID === service.SERVICE_ID;
         const sameStatus = s.STATUS !== 'paid';
         const sameCost = Math.abs(parseFloat(s.SERVICE_COST) - serviceCost) < 0.01;
-        // a saved extra bed line is charged per night on the server: newly added beds are sent on their own
-        if (s.ALREADY_SAVED && /extra\s*bed/i.test(s.SERVICE_NAME || '')) return false;
+        // a saved per-night line (extra bed / breakfast) is handled by the server: newly added ones are sent on their own
+        if (s.ALREADY_SAVED && /extra\s*(bed|breakfast)/i.test(s.SERVICE_NAME || '')) return false;
 
         // For custom services (SERVICE_ID = -1), also check by name
         if (service.SERVICE_ID === -1) {
@@ -4196,8 +4265,8 @@ const ignoredServiceIds = [-999, -101, -102];
 roomServices.forEach(service => {
     if (service.STATUS === 'paid') return;
     if (ignoredServiceIds.includes(parseInt(service.SERVICE_ID))) return;
-    // the server adds every extra bed it receives (price x nights), so a saved one is not sent again
-    if (service.ALREADY_SAVED && /extra\s*bed/i.test(service.SERVICE_NAME || '')) return;
+    // the server adds every extra bed / breakfast it receives (price x nights), so a saved one is not sent again
+    if (service.ALREADY_SAVED && /extra\s*(bed|breakfast)/i.test(service.SERVICE_NAME || '')) return;
 
     // Skip custom services - they will be processed separately
     if (service.SERVICE_ID === -1 || service.IS_CUSTOM) return;
@@ -4492,7 +4561,7 @@ async function bdPayRun(bookingId) {
             </label>
             <label style="display:flex;gap:10px;align-items:flex-start;padding:10px;border:1px solid #dee2e6;border-radius:8px;cursor:pointer;">
                 <input type="radio" name="bdPayScope" value="group" style="margin-top:4px;">
-                <span><b>The whole group</b> (${bill.rooms.length} rooms)<br><small style="color:#6c757d;">Every room of ${esc(bill.groupName)}</small></span>
+                <span><b>The whole group</b> (${bill.rooms.filter((x) => !x.cancelled).length} rooms)<br><small style="color:#6c757d;">Every room of ${esc(bill.groupName)}</small></span>
                 <b style="margin-left:auto;white-space:nowrap;">${money(bill.group.balance)}</b>
             </label>
         </div>`,
@@ -5111,6 +5180,11 @@ async function calculateTotalCost(bookingId) {
         maximumFractionDigits: 2
     });
 
+    // a room of a one-bill group that is not the main one gets its total from calculateBalance only
+    const idField = document.getElementById(`bookingID-${bookingId}`);
+    const groupInfo = await fetch(`/booking/group-summary/${idField && idField.value ? idField.value : bookingId}?_=${Date.now()}`).then((x) => x.json()).catch(() => null);
+    if (isGroupMate({ d: groupInfo })) return;
+
     // Update Grand Total Display
     const grandTotalElement = document.getElementById(`grand-total-${bookingId}`);
     if (grandTotalElement) {
@@ -5154,7 +5228,7 @@ function renderGuestBill(bookingId, d) {
             const room = t ? t[1] : own;
             extraBfByRoom.set(room, (extraBfByRoom.get(room) || 0) + (Number(it.qty) || 0));
         });
-        const inclRe = /^Breakfast \((Adult|Kids?)\)$/i, extraRe = /^Extra Breakfast \((Adult|Kids?)\)$/i;
+        const inclRe = /^Breakfast \((Adult|Kids?)\)$/i, extraRe = /^Extra Breakfast \((Adult|Kids?)\)( \(₱[\d,.]+ × \d+ nights?\))?$/i;
         const slot = new Map();
         const out = [];
         items.forEach((it, i) => {
@@ -5176,6 +5250,8 @@ function renderGuestBill(bookingId, d) {
             const who = /adult/i.test(clean) ? '_a' : '_k';
             syn[who] += Number(it.qty) || 0;
             syn.subTotal += sub;
+            const perNight = /× (\d+) nights?\)/.exec(desc0);
+            if (perNight) syn._nights = Math.max(syn._nights || 0, Number(perNight[1]));
             if (String(it.status || '').toLowerCase() !== 'paid') syn._paid = false;
         });
         items = out;
@@ -5205,6 +5281,7 @@ function renderGuestBill(bookingId, d) {
             const parts = [];
             if (it._a) parts.push(`${it._a} adult${it._a === 1 ? '' : 's'}`);
             if (it._k) parts.push(`${it._k} kid${it._k === 1 ? '' : 's'}`);
+            if (it._nights) parts.push(`× ${it._nights} night${it._nights === 1 ? '' : 's'}`);
             return line(`Extra breakfast <small>· ${parts.join(', ')}</small>${stat(it._paid ? 'paid' : 'unpaid')}`, money(it.subTotal), cls, attr);
         }
         if (it._roomRow) return line(`Room (${n} × ${money(base)}) <small>· ${esc(it.roomType || '')}</small>`, money(sub), indent ? 'gb-child' : '', indent ? `data-gb-room="${esc(indent)}"` : '');
@@ -5527,10 +5604,11 @@ window.isUnsettledCredit = isUnsettledCredit;
 async function calculateBalance(bookingId, currentBookingId) {
     try {
         // Fetch billing, room payments, and security deposit separately
-        const [billingResponse, paymentsResponse, depositResponse] = await Promise.all([
+        const [billingResponse, paymentsResponse, depositResponse, group] = await Promise.all([
             fetch(`/booking/get-billing/${bookingId}?_=${Date.now()}`),
             fetch(`/payments/get-payments/${bookingId}?_=${Date.now()}`),
-            fetch(`/dashboard/booking/security-deposit/${bookingId}?_=${Date.now()}`)
+            fetch(`/dashboard/booking/security-deposit/${bookingId}?_=${Date.now()}`),
+            fetchGroupWindow(bookingId).catch(() => null)
         ]);
         const billingData = await billingResponse.json();
         const paymentsResponseData = await paymentsResponse.json();
@@ -5741,6 +5819,7 @@ async function calculateBalance(bookingId, currentBookingId) {
             console.error(`❌ Balance element not found: Balance-${bookingId}`);
         }
 
+        prepareGroupWindow(bookingId, group);
         try {
             renderGuestBill(bookingId, {
                 bookingId, billingData, paymentsData, grossTotal, netBalance,
@@ -5763,39 +5842,53 @@ async function calculateBalance(bookingId, currentBookingId) {
             }
         }
         
-        applyMasterGroupSummary(bookingId);
+        applyGroupWindow(bookingId, group);   // same step as above: nothing is shown in between
     } catch (error) {
         console.error('❌ Error calculating balance:', error);
     }
 }
 
 // Master Billing (like KGrand): a room that is NOT the main booking has no bill of its own - its window shows the
-// group's single Total / Paid / Balance and says where the payments are recorded (the main booking).
-// (one run at a time per window: the bill is redrawn after every change, and two runs at once would write the note and the lines twice)
-async function applyMasterGroupSummary(bookingId) {
-    window.__mgsBusy = window.__mgsBusy || {};
-    if (window.__mgsBusy[bookingId]) { window.__mgsBusy[bookingId] = 2; return; }
-    window.__mgsBusy[bookingId] = 1;
-    try { await applyMasterGroupSummaryRun(bookingId); } finally {
-        const again = window.__mgsBusy[bookingId] === 2;
-        window.__mgsBusy[bookingId] = 0;
-        if (again) applyMasterGroupSummary(bookingId);
-    }
+// room's own figures and says where the group's payments are recorded (the main booking).
+// Everything it needs is fetched together with the bill, so the window is drawn once with the final figures: drawing the
+// bill first and correcting it a moment later made it flicker.
+async function fetchGroupWindow(bookingKey) {
+    const idInput = document.getElementById(`bookingID-${bookingKey}`);
+    const realId = idInput && idInput.value ? idInput.value : bookingKey;
+    const get = (path) => fetch(`/booking/${path}/${realId}?_=${Date.now()}`).then((x) => x.json()).catch(() => null);
+    const d = await get('group-summary');
+    if (!d || !d.success || !d.isMaster) return { d, own: null, details: null };
+    const [rb, details] = await Promise.all([get('room-bill'), get('booking_details')]);
+    return { d, own: rb && rb.success && rb.isMaster && rb.own ? rb.own : null, details };
 }
-async function applyMasterGroupSummaryRun(bookingId) {
+const isGroupMate = (group) => !!(group && group.d && group.d.success && group.d.isMaster && !group.d.isMain);
+// (before the Guest Bill is drawn: its room line of a room that is not the main one uses these)
+function prepareGroupWindow(bookingId, group) {
+    window.__gbMate = window.__gbMate || {};
+    const bd = group && group.details;
+    if (isGroupMate(group) && bd) window.__gbMate[bookingId] = { rate: parseFloat(bd.ROOM_NIGHT_RATE) || 0, nights: parseInt(bd.ORIGINAL_DAYS, 10) || 1, type: bd.ROOM_TYPE || '' };
+    else delete window.__gbMate[bookingId];
+}
+// Room Info of a room in a one-bill group: its own rate and room cost (the saved row of the main room adds up the
+// whole group, the other rows carry ₱0). Only what is shown changes.
+function showOwnRoomInfo(bookingId, own, details) {
+    if (!own || own.cancelled) return;
+    const money = (n) => Number(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const rateEl = document.getElementById(`room-rate-${bookingId}`);
+    if (rateEl && Number(details && details.ROOM_NIGHT_RATE) > 0) rateEl.textContent = `₱${money(details.ROOM_NIGHT_RATE)}`;
+    const paidState = own.room.remaining <= 0.004 ? 'paid' : (own.room.paid > 0.004 ? 'partial' : 'unpaid');
+    if (typeof updateRoomCostPaymentDisplay === 'function') updateRoomCostPaymentDisplay(bookingId, paidState, money(own.room.total));
+}
+function applyGroupWindow(bookingId, group) {
     try {
-        const idInput = document.getElementById(`bookingID-${bookingId}`);
-        const realId = idInput && idInput.value ? idInput.value : bookingId;
-        const r = await fetch(`/booking/group-summary/${realId}?_=${Date.now()}`);
-        const d = await r.json();
+        const d = group && group.d;
         const old = document.getElementById(`group-note-${bookingId}`);
         if (d && d.success && d.isMaster) markGuestBillGroup(bookingId);
+        if (d && d.success && d.isMaster && d.isMain) showOwnRoomInfo(bookingId, group.own, group.details);
         if (!d || !d.success || !d.isMaster || d.isMain) { if (old) old.remove(); return; }
         const money = (n) => Number(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
         // This room's OWN bill (its room, extension, services, penalty) - every room of the group can be paid on its own. Falls back to the group's numbers.
-        let rb = null;
-        try { rb = await (await fetch(`/booking/room-bill/${realId}?_=${Date.now()}`)).json(); } catch (e) { rb = null; }
-        const own = rb && rb.success && rb.isMaster && rb.own ? rb.own : null;
+        const own = group.own;
         const T = own ? { total: own.total, paid: own.paid, balance: own.balance } : { total: d.total, paid: d.paid, balance: d.balance };
         const grand = document.getElementById(`grand-total-${bookingId}`);
         if (grand) grand.innerHTML = `<span class="text-primary"><strong>₱${money(T.total)}</strong></span>`;
@@ -5804,7 +5897,9 @@ async function applyMasterGroupSummaryRun(bookingId) {
         const bal = document.getElementById(`Balance-${bookingId}`);
         if (bal) bal.innerHTML = T.balance > 0 ? `<span class="text-danger"><strong>₱${money(T.balance)}</strong></span>` : '<span class="text-success"><strong>₱0.00</strong></span>';
         const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-        const html = own
+        const html = own && own.cancelled
+            ? `This room of group <b>${esc(d.groupName)}</b> is cancelled: it is not charged on the group's bill (only a cancellation fee, if any). <a href="#" data-open-main="${d.mainBookingId}" style="font-weight:600;">Open main booking</a>`
+            : own
             ? `Part of group <b>${esc(d.groupName)}</b>. This room's own bill is shown and it is paid on its own here. The whole group's bill is on the main booking (Room ${esc(d.mainRoomNo || '')}). <a href="#" data-open-main="${d.mainBookingId}" style="font-weight:600;">Open main booking</a>`
             : `Part of group <b>${esc(d.groupName)}</b>. The group's bill, payments and refunds are on the main booking (Room ${esc(d.mainRoomNo || '')}). <a href="#" data-open-main="${d.mainBookingId}" style="font-weight:600;">Open main booking</a>`;
         let note = old;
@@ -5822,12 +5917,8 @@ async function applyMasterGroupSummaryRun(bookingId) {
             gbLines.querySelectorAll('.gb-state, .gb-group').forEach((el) => el.remove());
             // Only this room's own bill is listed here (its night(s), extension, services). The group's totals, payments and
             // balance live on the main booking, so just point there.
-            try {
-                const bd = await fetch(`/booking/booking_details/${realId}?_=${Date.now()}`).then((x) => x.json());
-                window.__gbMate = window.__gbMate || {};
-                window.__gbMate[bookingId] = { rate: parseFloat(bd.ROOM_NIGHT_RATE) || 0, nights: parseInt(bd.ORIGINAL_DAYS, 10) || 1, type: bd.ROOM_TYPE || '' };
-                applyMateRoomLine(bookingId);
-            } catch (e) { /* the bill simply keeps its lines */ }
+            applyMateRoomLine(bookingId);
+            showOwnRoomInfo(bookingId, own, group.details);
             // This room's own bill is shown open (a main booking's group bill starts collapsed).
             const gbCard = document.getElementById(`guest-bill-${bookingId}`);
             if (gbCard) {
@@ -5846,7 +5937,7 @@ async function applyMasterGroupSummaryRun(bookingId) {
                 }
                 gbLines.insertAdjacentHTML('beforeend',
                     `<div class="gb-line gb-state"><span class="gb-label">Paid</span><span class="gb-amt">₱${money(own.paid)}</span></div>` +
-                    `<div class="gb-line gb-state"><span class="gb-label">${own.balance > 0 ? 'Balance still owed' : 'Fully paid'}</span><span class="gb-amt">₱${money(own.balance)}</span></div>`);
+                    `<div class="gb-line gb-state"><span class="gb-label">${own.cancelled ? 'Cancelled: owed' : own.balance > 0 ? 'Balance still owed' : 'Fully paid'}</span><span class="gb-amt">₱${money(own.balance)}</span></div>`);
             }
             const gbLink = gbLines.querySelector('[data-gb-main]');
             if (gbLink) gbLink.addEventListener('click', (e) => { e.preventDefault(); const l = document.querySelector(`#group-note-${bookingId} [data-open-main]`); if (l) l.click(); });
@@ -5974,7 +6065,7 @@ async function computeCheckoutContext(bookingId) {
             billedExtensionAmount = extensionRate * billedExtensionDays;
         }
 
-        // Extra bed (per night): the nights not stayed come off too, the same way the server saves it at check-out.
+        // Extra bed / extra breakfast (per night): the nights not stayed come off too, the same way the server saves it at check-out.
         let extraBedReduction = 0;
         if (isEarlyCheckout) {
             const nightsStayed = billedRoomDays + billedExtensionDays;
@@ -6079,7 +6170,7 @@ function buildCheckoutEarlyCheckoutBanner(checkoutContext) {
         detail += `Extension adjusted to <strong>${billedExtensionDays}</strong> of <strong>${extensionDays}</strong> extended day(s). `;
     }
     if (extraBedReduction > 0) {
-        detail += `Extra bed for the unused night(s): <strong>${formatCheckoutCurrency(extraBedReduction)}</strong> taken off. `;
+        detail += `Extra bed / breakfast for the unused night(s): <strong>${formatCheckoutCurrency(extraBedReduction)}</strong> taken off. `;
     }
     if (earlyCheckoutAdjustment > 0) {
         detail += `Charges reduced by <strong>${formatCheckoutCurrency(earlyCheckoutAdjustment)}</strong>.`;
@@ -12664,3 +12755,167 @@ window.bdEditBooking = function (bookingId) {
         })
         .catch(() => setTimeout(editOne, 250));
 };
+
+// ---- Reduce stay: shorten a pending / checked-in booking; the staff says whether the removed nights are refunded ----
+async function openReduceStayDialog(bookingKey, options = {}) {
+    const idInput = document.getElementById(`bookingID-${bookingKey}`);
+    const bookingId = idInput && idInput.value ? idInput.value : bookingKey;
+    const peso = (n) => '₱' + Number(n || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const day = (s) => new Date(s + 'T00:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+    const esc = (t) => String(t == null ? '' : t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    const preview = async (checkOut) => {
+        const query = new URLSearchParams({ bookingId: bookingId, checkOut: checkOut || '', _: Date.now() });
+        const data = await (await fetch(`/calendar/reduce-stay/preview?${query}`)).json();
+        if (!data.success) throw new Error(data.message || 'The stay cannot be shortened.');
+        return data.plan;
+    };
+
+    let plan;
+    try {
+        // a date dragged on the calendar is used when it is allowed, otherwise one night less
+        plan = await preview(options.newCheckOut).catch((e) => (options.newCheckOut ? preview() : Promise.reject(e)));
+    } catch (error) {
+        return Swal.fire({ icon: 'warning', title: 'Reduce stay', text: error.message });
+    }
+
+    // what each choice is called, for the card and for the button
+    const wording = (p) => (p.refundable > 0
+        ? {
+            refund: { title: `Refund ${peso(p.refundable)}`, note: `The guest gets money back (cash). New total: ${peso(p.newTotal)}.`, button: `Reduce stay and refund ${peso(p.refundable)}` },
+            keep: { title: 'No refund', note: `Nothing is returned. The guest still pays ${peso(p.total)}.`, button: 'Reduce stay, no refund' }
+        }
+        : {
+            refund: { title: 'Lower the bill', note: `New total: ${peso(p.newTotal)}. Balance to pay: ${peso(Math.max(0, p.newTotal - p.paid))}.`, button: `Reduce stay, new total ${peso(p.newTotal)}` },
+            keep: { title: 'Keep the same bill', note: `The guest still pays ${peso(p.total)}.`, button: 'Reduce stay, same bill' }
+        });
+    let chosen = '';   // stays picked when the date is changed
+
+    const details = (p) => {
+        const row = (name, value, strong) => `<tr><td>${name}</td><td class="${strong ? 'rs-strong' : ''}">${value}</td></tr>`;
+        const words = wording(p);
+        const choice = (value) => `<label class="rs-choice${chosen === value ? ' rs-on' : ''}">
+              <input type="radio" name="reduceStayMode" value="${value}"${chosen === value ? ' checked' : ''}>
+              <span class="rs-mark" aria-hidden="true">✓</span>
+              <span class="rs-text"><b>${words[value].title}</b><small>${words[value].note}</small></span>
+              <span class="rs-tag">YOUR CHOICE</span></label>`;
+        return `<table class="rs-table">
+              ${row('Nights', `${p.nights} → ${p.newNights} <small>(${p.removedNights} removed)</small>`, true)}
+              ${(p.removedList || []).length
+                  ? p.removedList.map((n) => row(`${new Date(n.date + 'T00:00:00').toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })} <small>${n.extended ? 'extended night' : n.weekend ? 'weekend night' : 'weekday night'}</small>`,
+                      // the nights of a price that Room Rates cannot split are shown at the saved price
+                      '− ' + peso(n.amount))).join('')
+                  : row('Room' + (p.extensionAmount ? ' and extension' : ''), '− ' + peso(p.roomAmount + p.extensionAmount))}
+              ${p.exactRates === false ? `<tr><td colspan="2" class="rs-note">This booking's price does not match the Room Rates (for example an edited price), so its saved price of ${peso(p.rate)} per night is used.</td></tr>` : ''}
+              ${p.servicesAmount ? row('Extra bed / breakfast', '− ' + peso(p.servicesAmount)) : ''}
+              ${p.discountDrop ? row('Senior / PWD discount on those nights', '+ ' + peso(p.discountDrop)) : ''}
+              ${row('Current total' + (p.isGroup && p.billBookingId !== p.bookingId ? ' (group bill)' : ''), peso(p.total))}
+              ${row('Paid', peso(p.paid))}
+            </table>
+            <div class="rs-question">Choose one:</div>
+            ${choice('refund')}${choice('keep')}`;
+    };
+    // the button names the choice and works only after one is made
+    const showChoice = () => {
+        document.querySelectorAll('.rs-choice').forEach((card) => card.classList.toggle('rs-on', card.querySelector('input').value === chosen));
+        const button = Swal.getConfirmButton();
+        button.disabled = !plan || !chosen;
+        button.textContent = plan && chosen ? wording(plan)[chosen].button : 'Choose an option first';
+    };
+    const styles = `<style>
+        .rs-guest { font-size:.9rem; margin-bottom:8px; }
+        .rs-guest small { opacity:.7; }
+        .rs-label { display:block; text-align:left; font-size:.85rem; font-weight:600; }
+        .rs-table { width:100%; font-size:.88rem; margin-top:10px; }
+        .rs-table td:first-child { text-align:left; }
+        .rs-table td:last-child { text-align:right; }
+        .rs-strong { font-weight:700; }
+        .rs-table .rs-note { text-align:left; font-size:.76rem; opacity:.75; }
+        .rs-table small { opacity:.7; }
+        .rs-question { text-align:left; font-weight:700; font-size:.9rem; margin-top:12px; }
+        .rs-choice { display:flex; gap:10px; align-items:center; text-align:left; border:2px solid rgba(128,128,128,.4); border-radius:8px; padding:10px 12px; margin:8px 0 0; cursor:pointer; position:relative; }
+        .rs-choice input { position:absolute; opacity:0; width:1px; height:1px; }
+        .rs-mark { flex:none; width:24px; height:24px; border-radius:50%; border:2px solid rgba(128,128,128,.7); display:flex; align-items:center; justify-content:center; font-size:14px; font-weight:700; line-height:1; }
+        .rs-mark { text-indent:-999px; overflow:hidden; }
+        .rs-text { flex:1; font-size:.92rem; }
+        .rs-text b, .rs-text small { display:block; }
+        .rs-text small { opacity:.75; font-size:.8rem; }
+        .rs-tag { visibility:hidden; flex:none; font-size:.68rem; font-weight:700; border-radius:10px; padding:3px 8px; background:#f96332; }
+        .rs-choice.rs-on { border-color:#f96332; box-shadow:0 0 0 2px rgba(249,99,50,.35); background:rgba(249,99,50,.14); }
+        .rs-choice.rs-on .rs-mark { background:#f96332; border-color:#f96332; text-indent:0; }
+        .rs-choice.rs-on .rs-mark, .rs-choice.rs-on .rs-tag { -webkit-text-fill-color:#fff; }
+        .rs-choice.rs-on .rs-tag { visibility:visible; }
+        .rs-choice:focus-within { outline:2px solid #f96332; outline-offset:2px; }
+        .swal2-confirm:disabled { opacity:.45; cursor:not-allowed; }
+    </style>`;
+
+    const focus = typeof suspendBsFocusTrap === 'function' ? suspendBsFocusTrap() : null;
+    const answer = await Swal.fire({
+        title: 'Reduce stay',
+        width: 520,
+        html: `${styles}<div class="rs-guest">${plan.room ? 'Room ' + esc(plan.room) + ' · ' : ''}${esc(plan.guest || '')}<br>
+                 <small>${day(plan.checkIn)} to ${day(plan.checkOut)}${plan.isGroup ? ' · only this room is changed' : ''}</small></div>
+               <label class="rs-label" for="reduceStayDate">New check-out date</label>
+               <input type="date" id="reduceStayDate" class="form-control" value="${plan.newCheckOut}" min="${plan.minCheckOut}" max="${plan.maxCheckOut}">
+               <div id="reduceStayDetails">${details(plan)}</div>`,
+        showCancelButton: true,
+        confirmButtonText: 'Reduce stay',
+        cancelButtonText: 'Cancel',
+        showLoaderOnConfirm: true,
+        allowOutsideClick: () => !Swal.isLoading(),
+        didOpen: () => {
+            const input = document.getElementById('reduceStayDate');
+            showChoice();
+            document.getElementById('reduceStayDetails').addEventListener('change', (event) => {
+                if (event.target.name !== 'reduceStayMode') return;
+                chosen = event.target.value;
+                Swal.resetValidationMessage();
+                showChoice();
+            });
+            input.addEventListener('change', async () => {
+                const box = document.getElementById('reduceStayDetails');
+                Swal.resetValidationMessage();
+                try {
+                    const next = await preview(input.value);
+                    if (next.newCheckOut !== input.value) return;   // a newer date was picked meanwhile
+                    plan = next;
+                    box.innerHTML = details(plan);
+                    showChoice();
+                } catch (error) {
+                    box.innerHTML = '';
+                    plan = null;
+                    showChoice();
+                    Swal.showValidationMessage(error.message);
+                }
+            });
+        },
+        preConfirm: async () => {
+            const picked = document.querySelector('input[name="reduceStayMode"]:checked');
+            const date = document.getElementById('reduceStayDate').value;
+            if (!plan || plan.newCheckOut !== date) return Swal.showValidationMessage('Pick a check-out date inside the allowed range.');
+            if (!picked) return Swal.showValidationMessage('Choose: refund or no refund.');
+            try {
+                const response = await fetch('/calendar/reduce-stay', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ bookingId: bookingId, checkOut: date, mode: picked.value })
+                });
+                const data = await response.json();
+                if (!data.success) throw new Error(data.message || 'The stay was not changed.');
+                return data.result;
+            } catch (error) {
+                return Swal.showValidationMessage(error.message);
+            }
+        }
+    });
+    if (focus && typeof restoreCheckoutModalFocus === 'function') restoreCheckoutModalFocus(focus);
+    if (!answer.isConfirmed || !answer.value) return;
+    const done = answer.value;
+    await Swal.fire({
+        icon: 'success',
+        title: 'Stay reduced',
+        text: `New check-out: ${day(done.newCheckOut)}.` + (done.mode === 'keep' ? ' The total stays the same (no refund).'
+            : done.refunded > 0 ? ` Return ${peso(done.refunded)} to the guest.` : ` New total: ${peso(done.newTotal)}.`)
+    });
+    location.reload();
+}
+window.openReduceStayDialog = openReduceStayDialog;

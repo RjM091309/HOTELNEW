@@ -1,5 +1,53 @@
 const { queryDatabasePromise, pool } = require('../config/database');
 const { getMasterGroupMates } = require('../helpers/masterBilling');
+const { countedRoom } = require('../utils/cancelledRooms');
+
+// One row per PAYMENT: the lines saved together for one bill (same moment, method and cashier; refunds apart) are one
+// payment, e.g. a one-bill group paying room, extension and services at once. HOLDER = the booking that carries the bill.
+// Named "p" with the payment column names, so the date / method filters read it like the payments table. Takes the
+// property id as its only parameter.
+const PAYMENT_ROWS = `(
+  SELECT MIN(pm.IDNo) AS IDNo, SUM(pm.AMOUNT_PAID) AS AMOUNT_PAID, pm.PAYMENT_DATE, pm.PAYMENT_METHOD, pm.ENCODED_BY,
+         k.HOLDER, MAX(k.IS_MASTER) AS IS_MASTER,
+         IF(COUNT(DISTINCT COALESCE(pm.ROOM_BOOKING_ID, pm.BOOKING_ID)) = 1, MIN(COALESCE(pm.ROOM_BOOKING_ID, pm.BOOKING_ID)), k.HOLDER) AS BOOKING_ID,
+         GROUP_CONCAT(DISTINCT rr.ROOM_NUMBER ORDER BY rr.ROOM_NUMBER SEPARATOR ', ') AS ROOM_LIST,
+         GROUP_CONCAT(DISTINCT cc.NAME SEPARATOR ', ') AS GUEST_LIST
+    FROM payments pm
+    JOIN (SELECT bk.IDNo, bk.ROOM_ID, bk.CUSTOMER_ID, COALESCE(m.MAIN_ID, bk.IDNo) AS HOLDER, IF(m.MAIN_ID IS NULL, 0, 1) AS IS_MASTER
+            FROM booking bk
+            LEFT JOIN (SELECT g.IDNo AS GID, MIN(x.IDNo) AS MAIN_ID FROM group_booking g JOIN booking x ON x.GROUP_BOOKING_ID = g.IDNo AND x.ACTIVE = 1
+                        WHERE g.BILLING_TYPE = 1 GROUP BY g.IDNo) m ON m.GID = bk.GROUP_BOOKING_ID
+           WHERE bk.ACTIVE = 1 AND bk.PROPERTY_ID = ?) k ON k.IDNo = pm.BOOKING_ID
+    LEFT JOIN booking rb ON rb.IDNo = COALESCE(pm.ROOM_BOOKING_ID, pm.BOOKING_ID)
+    LEFT JOIN room rr ON rr.IDNo = rb.ROOM_ID
+    LEFT JOIN customer cc ON cc.IDNo = rb.CUSTOMER_ID
+   WHERE pm.PAYMENT_TYPE NOT IN ('reservation_fee', 'discount', 'security_deposit')
+   GROUP BY k.HOLDER, pm.PAYMENT_DATE, pm.PAYMENT_METHOD, pm.ENCODED_BY, (pm.PAYMENT_TYPE = 'refund')
+) p`;
+
+// The bill a payment row belongs to: the whole group for a one-bill group, otherwise the booking itself.
+const ON_BILL = (alias) => `(${alias}.IDNo = p.HOLDER OR (p.IS_MASTER = 1 AND ${alias}.GROUP_BOOKING_ID = hb.GROUP_BOOKING_ID AND ${alias}.ACTIVE = 1))`;
+const BILL_TOTAL = `(SELECT COALESCE(SUM(
+    IF(s.GROUP_BOOKING_ID IS NULL OR ${countedRoom('s')},
+       COALESCE(sb.ROOM_CHARGE * sb.QTY, 0) + COALESCE(sb.AMENITIES_CHARGE, 0) + COALESCE(sb.LATE_CHECKOUT_CHARGE, 0)
+       + COALESCE((SELECT SUM(bs.TOTAL_COST) FROM booking_service bs WHERE bs.BOOKING_ID = s.IDNo AND bs.ACTIVE = 1), 0)
+       + COALESCE((SELECT SUM(be.COST * be.QTY) FROM booking_extension be WHERE be.BOOKING_ID = s.IDNo AND be.ACTIVE = 1), 0), 0)
+    + COALESCE(sb.CANCELLATION_PENALTY, 0)), 0)
+  FROM booking s JOIN billing sb ON sb.BOOKING_ID = s.IDNo AND sb.ACTIVE = 1 WHERE ${ON_BILL('s')})`;
+const BILL_LESS = `(SELECT COALESCE(SUM(COALESCE(sb.DISCOUNT_AMOUNT, 0) + COALESCE(sb.RESERVATION_FEE, 0)), 0)
+  FROM booking s JOIN billing sb ON sb.BOOKING_ID = s.IDNo AND sb.ACTIVE = 1 WHERE ${ON_BILL('s')})`;
+const BILL_PAID = `(SELECT COALESCE(SUM(p2.AMOUNT_PAID), 0) FROM payments p2 JOIN booking s ON s.IDNo = p2.BOOKING_ID
+  WHERE ${ON_BILL('s')} AND p2.PAYMENT_TYPE NOT IN ('reservation_fee', 'discount', 'security_deposit', 'security_deposit_refund')
+    AND NOT (p2.PAYMENT_METHOD IN ('credit', 'marker') AND p2.SETTLED_DATE IS NULL))`;
+const ROW_FROM = `FROM ${PAYMENT_ROWS}
+      JOIN booking b ON b.IDNo = p.BOOKING_ID
+      JOIN booking hb ON hb.IDNo = p.HOLDER
+      LEFT JOIN customer c ON c.IDNo = b.CUSTOMER_ID
+      LEFT JOIN room r ON r.IDNo = b.ROOM_ID
+      LEFT JOIN billing bill ON bill.BOOKING_ID = hb.IDNo AND bill.ACTIVE = 1
+      LEFT JOIN user_info u ON u.IDNo = p.ENCODED_BY`;
+// shown to the peso: a group's average room price can leave a stray centavo
+const PESOS = (expr) => `IF(ABS((${expr}) - ROUND(${expr})) < 0.05, ROUND(${expr}), (${expr}))`;
 
 const PAYMENTS_TABLE_ORDER_MAP = {
   BOOKING_ID: 'b.IDNo',
@@ -28,10 +76,11 @@ const paymentsModel = {
     if (propertyId) { clauses.push('b.PROPERTY_ID = ?'); params.push(propertyId); }
     if (bookingId) {
       // Master Billing: the main room's list also shows what was paid for the other rooms' services.
-      const master = filters.includeMates ? await getMasterGroupMates(bookingId) : { mates: [] };
-      if (master.mates.length) {
-        clauses.push("(p.BOOKING_ID = ? OR (p.BOOKING_ID IN (?) AND p.PAYMENT_TYPE IN ('service', 'extended', 'cancellation_fee')))");
-        params.push(bookingId, master.mates.map((x) => x.id));
+      // (cancelled rooms too: what was paid on them stays on the group's bill, less what was refunded)
+      const master = filters.includeMates ? await getMasterGroupMates(bookingId) : {};
+      if (master.allMates && master.allMates.length) {
+        clauses.push("(p.BOOKING_ID = ? OR (p.BOOKING_ID IN (?) AND p.PAYMENT_TYPE IN ('service', 'extended', 'cancellation_fee', 'refund')))");
+        params.push(bookingId, master.allMates.map((x) => x.id));
       } else {
         clauses.push('p.BOOKING_ID = ?'); params.push(bookingId);
       }
@@ -72,42 +121,16 @@ const paymentsModel = {
     return rows;
   },
 
-  // NOTE: one row per PAYMENT TRANSACTION (not per booking) - a booking with
-  // multiple payments (e.g. part card, part cash) shows one line per payment,
-  // each with its own method/date/processor. TOTAL_AMOUNT/TOTAL_PAID/BALANCE/
-  // PAYMENT_STATUS are booking-level and repeat identically across every row
-  // for that booking - only AMOUNT_PAID/PAYMENT_METHOD/PAYMENT_DATE/
-  // PROCESSED_BY_NAME are specific to the one payment on that row.
+  // The Payments menu: one row per payment (see PAYMENT_ROWS). TOTAL_AMOUNT / TOTAL_PAID / BALANCE are those of the
+  // bill the payment is on and repeat on every row of that bill.
   countDatatable: async (searchCondition, searchParams, propertyId) => {
-    const countQuery = `
-      SELECT COUNT(*) as total
-      FROM payments p
-      JOIN booking b ON b.IDNo = p.BOOKING_ID
-      LEFT JOIN customer c ON c.IDNo = b.CUSTOMER_ID
-      LEFT JOIN room r ON r.IDNo = b.ROOM_ID
-      LEFT JOIN billing bill ON bill.BOOKING_ID = b.IDNo
-      WHERE b.ACTIVE = 1
-        AND b.PROPERTY_ID = ?
-        AND p.PAYMENT_TYPE NOT IN ('reservation_fee', 'discount', 'security_deposit')
-      ${searchCondition}
-    `;
+    const countQuery = `SELECT COUNT(*) as total ${ROW_FROM} WHERE 1 = 1 ${searchCondition}`;
     const [countResult] = await pool.promise().query(countQuery, [propertyId, ...searchParams]);
     return countResult[0].total;
   },
 
   sumFilteredAmount: async (searchCondition, searchParams, propertyId) => {
-    const sumQuery = `
-      SELECT COALESCE(SUM(p.AMOUNT_PAID), 0) as total
-      FROM payments p
-      JOIN booking b ON b.IDNo = p.BOOKING_ID
-      LEFT JOIN customer c ON c.IDNo = b.CUSTOMER_ID
-      LEFT JOIN room r ON r.IDNo = b.ROOM_ID
-      LEFT JOIN billing bill ON bill.BOOKING_ID = b.IDNo
-      WHERE b.ACTIVE = 1
-        AND b.PROPERTY_ID = ?
-        AND p.PAYMENT_TYPE NOT IN ('reservation_fee', 'discount', 'security_deposit')
-      ${searchCondition}
-    `;
+    const sumQuery = `SELECT COALESCE(SUM(p.AMOUNT_PAID), 0) as total ${ROW_FROM} WHERE 1 = 1 ${searchCondition}`;
     const [sumResult] = await pool.promise().query(sumQuery, [propertyId, ...searchParams]);
     return sumResult[0].total;
   },
@@ -115,53 +138,32 @@ const paymentsModel = {
   fetchDatatable: async (searchCondition, searchParams, orderBy, orderDir, length, start, propertyId) => {
     const sortDir = String(orderDir).toUpperCase() === 'ASC' ? 'ASC' : 'DESC';
     const sortColumn = PAYMENTS_TABLE_ORDER_MAP[orderBy] || 'p.IDNo';
+    const owed = `${BILL_TOTAL} - ${BILL_LESS} - ${BILL_PAID}`;
     const dataQuery = `
       SELECT
-        b.IDNo AS BOOKING_ID,
+        p.BOOKING_ID,
         p.IDNo AS PAYMENT_ID,
         b.CONFIRMATION_NUMBER,
         c.NAME AS GUEST_NAME,
-        r.ROOM_NUMBER,
+        p.ROOM_LIST AS ROOM_NUMBER,
         bill.PAYMENT_STATUS,
         p.PAYMENT_METHOD AS PAYMENT_METHOD,
         EXISTS (
-          SELECT 1 FROM payments p_credit
-          WHERE p_credit.BOOKING_ID = b.IDNo
+          SELECT 1 FROM payments p_credit JOIN booking s ON s.IDNo = p_credit.BOOKING_ID
+          WHERE ${ON_BILL('s')}
             AND p_credit.PAYMENT_METHOD IN ('credit', 'marker')
             AND p_credit.SETTLED_DATE IS NULL
         ) AS HAS_UNSETTLED_CREDIT,
         p.PAYMENT_DATE AS LAST_PAYMENT_DATE,
-        p.AMOUNT_PAID AS LAST_PAYMENT_AMOUNT,
+        ${PESOS('p.AMOUNT_PAID')} AS LAST_PAYMENT_AMOUNT,
         u.FULLNAME AS PROCESSED_BY_NAME,
-        (
-          COALESCE(bill.ROOM_CHARGE * bill.QTY, 0) +
-          COALESCE(bill.AMENITIES_CHARGE, 0) +
-          COALESCE(bill.LATE_CHECKOUT_CHARGE, 0) +
-          COALESCE(bill.CANCELLATION_PENALTY, 0) +
-          COALESCE((SELECT SUM(bs.TOTAL_COST) FROM booking_service bs WHERE bs.BOOKING_ID = b.IDNo AND bs.ACTIVE = 1), 0) +
-          COALESCE((SELECT SUM(be.COST * be.QTY) FROM booking_extension be WHERE be.BOOKING_ID = b.IDNo AND be.ACTIVE = 1), 0)
-        ) AS TOTAL_AMOUNT,
+        ${PESOS(BILL_TOTAL)} AS TOTAL_AMOUNT,
         COALESCE(bill.DISCOUNT_AMOUNT, 0) AS DISCOUNT_AMOUNT,
-        COALESCE((SELECT SUM(p2.AMOUNT_PAID) FROM payments p2 WHERE p2.BOOKING_ID = b.IDNo AND p2.PAYMENT_TYPE NOT IN ('reservation_fee', 'discount', 'security_deposit') AND NOT (p2.PAYMENT_METHOD IN ('credit', 'marker') AND p2.SETTLED_DATE IS NULL)), 0) AS TOTAL_PAID,
-        (
-          COALESCE(bill.ROOM_CHARGE * bill.QTY, 0) +
-          COALESCE(bill.AMENITIES_CHARGE, 0) +
-          COALESCE(bill.LATE_CHECKOUT_CHARGE, 0) +
-          COALESCE(bill.CANCELLATION_PENALTY, 0) +
-          COALESCE((SELECT SUM(bs.TOTAL_COST) FROM booking_service bs WHERE bs.BOOKING_ID = b.IDNo AND bs.ACTIVE = 1), 0) +
-          COALESCE((SELECT SUM(be.COST * be.QTY) FROM booking_extension be WHERE be.BOOKING_ID = b.IDNo AND be.ACTIVE = 1), 0)
-        ) - COALESCE((SELECT SUM(p2.AMOUNT_PAID) FROM payments p2 WHERE p2.BOOKING_ID = b.IDNo AND p2.PAYMENT_TYPE NOT IN ('reservation_fee', 'discount', 'security_deposit') AND NOT (p2.PAYMENT_METHOD IN ('credit', 'marker') AND p2.SETTLED_DATE IS NULL)), 0) - COALESCE(bill.DISCOUNT_AMOUNT, 0) AS BALANCE,
+        ${BILL_PAID} AS TOTAL_PAID,
+        IF(ABS(${owed}) < 1, 0, ${owed}) AS BALANCE,
         b.ENCODED_DT AS BOOKING_DATE
-      FROM payments p
-      JOIN booking b ON b.IDNo = p.BOOKING_ID
-      LEFT JOIN customer c ON c.IDNo = b.CUSTOMER_ID
-      LEFT JOIN room r ON r.IDNo = b.ROOM_ID
-      LEFT JOIN billing bill ON bill.BOOKING_ID = b.IDNo
-      LEFT JOIN user_info u ON u.IDNo = p.ENCODED_BY
-      WHERE b.ACTIVE = 1
-        AND b.PROPERTY_ID = ?
-        AND p.PAYMENT_TYPE NOT IN ('reservation_fee', 'discount', 'security_deposit')
-      ${searchCondition}
+      ${ROW_FROM}
+      WHERE 1 = 1 ${searchCondition}
       ORDER BY ${sortColumn} ${sortDir}, p.IDNo ${sortDir}
       LIMIT ? OFFSET ?
     `;
@@ -431,8 +433,19 @@ const paymentsModel = {
     // Master Billing (one bill per group): the main booking's breakdown is the GROUP's - the other rooms' services, extended
     // nights, penalties and the payments made for them are part of it (labelled with the room).
     const master = await getMasterGroupMates(bookingId);
-    if (master.mates.length) {
-      const mateIds = master.mates.map((x) => x.id);
+    if (master.allMates && master.allMates.length) {
+      // charges: of the rooms that stay (a cancelled room: only its fee); money: of every room
+      const allIds = master.allMates.map((x) => x.id);
+      const mateIds = master.mates.length ? master.mates.map((x) => x.id) : [0];
+      // a cancelled MAIN room while other rooms stay: its own services and extended nights are not charged
+      const [[mainRow]] = await pool.promise().query('SELECT COALESCE(IS_CANCELLED, 0) AS cancelled FROM booking WHERE IDNo = ?', [bookingId]);
+      if (master.mates.length && Number(mainRow && mainRow.cancelled) === 1) {
+        booking.TOTAL_AMOUNT = (parseFloat(booking.TOTAL_AMOUNT) || 0) - (parseFloat(booking.SERVICES_TOTAL) || 0) - (parseFloat(booking.EXTENSIONS_TOTAL) || 0);
+        booking.SERVICES_TOTAL = 0;
+        booking.EXTENSIONS_TOTAL = 0;
+        services.length = 0;
+        extensions.length = 0;
+      }
       const [mateSvc] = await pool.promise().query(
         `SELECT CASE WHEN bs.SERVICE_ID = -1 AND bs.CUSTOM_NAME IS NOT NULL THEN bs.CUSTOM_NAME ELSE s.SERVICE_NAME END AS SERVICE_NAME,
                 bs.QTY, bs.TOTAL_COST, bs.STATUS, bs.ACTIVE, bs.EDITED_DT, bs.EDITED_BY, bs.REMARKS, bs.IDNo AS BOOKING_SERVICE_ID, r.ROOM_NUMBER
@@ -448,15 +461,15 @@ const paymentsModel = {
            LEFT JOIN room r ON r.IDNo = mb.ROOM_ID
           WHERE be.BOOKING_ID IN (?) AND be.ACTIVE = 1 AND be.QTY > 0 ORDER BY be.BOOKING_ID, be.EXTEND_DATE`, [mateIds]);
       const [matePen] = await pool.promise().query(
-        `SELECT COALESCE(SUM(bill.CANCELLATION_PENALTY), 0) AS pen FROM billing bill WHERE bill.BOOKING_ID IN (?) AND bill.ACTIVE = 1`, [mateIds]);
+        `SELECT COALESCE(SUM(bill.CANCELLATION_PENALTY), 0) AS pen FROM billing bill WHERE bill.BOOKING_ID IN (?) AND bill.ACTIVE = 1`, [allIds]);
       const [matePay] = await pool.promise().query(
         `SELECT p.IDNo, p.AMOUNT_PAID, p.PAYMENT_METHOD, p.PAYMENT_TYPE, p.PAYMENT_DATE, p.REMARKS, p.BILLING_ID, p.BOOKING_SERVICE_ID, p.SETTLED_DATE, u.FULLNAME AS NAME, r.ROOM_NUMBER
            FROM payments p
            LEFT JOIN user_info u ON u.IDNo = p.ENCODED_BY
            JOIN booking mb ON mb.IDNo = p.BOOKING_ID
            LEFT JOIN room r ON r.IDNo = mb.ROOM_ID
-          WHERE p.BOOKING_ID IN (?) AND p.PAYMENT_TYPE IN ('service', 'extended', 'cancellation_fee')
-          ORDER BY p.PAYMENT_DATE DESC, p.IDNo DESC`, [mateIds]);
+          WHERE p.BOOKING_ID IN (?) AND p.PAYMENT_TYPE IN ('service', 'extended', 'cancellation_fee', 'refund')
+          ORDER BY p.PAYMENT_DATE DESC, p.IDNo DESC`, [allIds]);
 
       let extraTotal = 0;
       mateSvc.forEach((m) => { extraTotal += parseFloat(m.TOTAL_COST) || 0; services.push(Object.assign({}, m, { SERVICE_NAME: `${m.SERVICE_NAME || 'Service'} · Room ${m.ROOM_NUMBER || ''}` })); });
@@ -664,7 +677,7 @@ const paymentsModel = {
   getShiftWindow: async (shiftNumber, businessDate, propertyId) => {
     const [rows] = await pool.promise().query(
       `SELECT STARTED_AT, ENDED_AT FROM payment_shifts
-       WHERE SHIFT_NUMBER = ? AND BUSINESS_DATE = ? AND PROPERTY_ID = ?
+       WHERE SHIFT_NUMBER = ? AND BUSINESS_DATE = ? AND PROPERTY_ID = ? AND (ENDED_AT IS NULL OR ENDED_AT > STARTED_AT)
        ORDER BY IDNo DESC LIMIT 1`,
       [shiftNumber, businessDate, propertyId]
     );
@@ -726,11 +739,29 @@ const paymentsModel = {
   // without PROPERTY_ID here, ending one property's shift would end
   // whichever shift happened to be globally "current", including another
   // property's.
-  getCurrentShift: async (propertyId) => {
+  // Shift changes of one property happen one at a time: while one request was closing a shift and opening the next,
+  // another saw no open shift and started a second "Shift 1", which counted the same money again.
+  _shiftTurns: {},
+  _inTurn: (propertyId, work) => {
+    const turn = (paymentsModel._shiftTurns[propertyId] || Promise.resolve()).catch(() => {}).then(work);
+    paymentsModel._shiftTurns[propertyId] = turn;
+    return turn;
+  },
+
+  getCurrentShift: (propertyId) => paymentsModel._inTurn(propertyId, () => paymentsModel._openShift(propertyId)),
+
+  _openShift: async (propertyId) => {
     const [openRows] = await pool.promise().query(
-      `SELECT * FROM payment_shifts WHERE ENDED_AT IS NULL AND PROPERTY_ID = ? ORDER BY IDNo DESC LIMIT 1`,
+      `SELECT * FROM payment_shifts WHERE ENDED_AT IS NULL AND PROPERTY_ID = ? ORDER BY IDNo DESC`,
       [propertyId]
     );
+    // only one shift is open: an extra one (left by the problem above) is emptied, so it counts nothing
+    if (openRows.length > 1) {
+      await pool.promise().query(
+        `UPDATE payment_shifts SET ENDED_AT = STARTED_AT WHERE ENDED_AT IS NULL AND PROPERTY_ID = ? AND IDNo < ?`,
+        [propertyId, openRows[0].IDNo]
+      );
+    }
     if (openRows.length > 0) return paymentsModel._autoAdvanceShifts(openRows[0], propertyId);
 
     const now = new Date();
@@ -760,8 +791,8 @@ const paymentsModel = {
   // next day's Shift 1). One click, both steps, no separate "start shift"
   // action for the FO to remember. Scoped to one property's shift
   // timeline - ending Pool Villa's shift never touches the Main Hotel's.
-  endCurrentShiftAndOpenNext: async (endedByUserId, propertyId) => {
-    const current = await paymentsModel.getCurrentShift(propertyId);
+  endCurrentShiftAndOpenNext: (endedByUserId, propertyId) => paymentsModel._inTurn(propertyId, async () => {
+    const current = await paymentsModel._openShift(propertyId);
 
     await pool.promise().query(
       `UPDATE payment_shifts SET ENDED_AT = NOW(), ENDED_BY = ? WHERE IDNo = ? AND ENDED_AT IS NULL`,
@@ -777,7 +808,7 @@ const paymentsModel = {
     );
     const [rows] = await pool.promise().query(`SELECT * FROM payment_shifts WHERE IDNo = ?`, [result.insertId]);
     return { closed: current, opened: rows[0] };
-  },
+  }),
 
   // Totals collected during a given shift window (Total / Cash / Non-cash),
   // combining booking payments (`payments`) and standalone receipts
@@ -854,7 +885,8 @@ const paymentsModel = {
   // isn't the currently-open one, e.g. Shift 1 after Shift 2 has opened).
   getShiftsForBusinessDate: async (businessDate, propertyId) => {
     const [rows] = await pool.promise().query(
-      `SELECT * FROM payment_shifts WHERE BUSINESS_DATE = ? AND PROPERTY_ID = ? ORDER BY IDNo DESC`,
+      `SELECT * FROM payment_shifts WHERE BUSINESS_DATE = ? AND PROPERTY_ID = ? AND (ENDED_AT IS NULL OR ENDED_AT > STARTED_AT)
+        ORDER BY IDNo DESC`,
       [businessDate, propertyId]
     );
     const withTotals = [];

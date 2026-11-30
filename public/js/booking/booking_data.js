@@ -839,12 +839,12 @@ function openCancelBookingModal(bookingId) {
             const discountAmount = parseFloat(data.discountAmount || 0);
             
             const totalAmount = effectiveSubTotal - reservationFee - discountAmount;
-            const balance = Math.max(0, totalAmount - totalPaymentsMade);
             const maxRefund = totalPaymentsMade; // Maximum refund is what was paid
+            const balance = Math.max(0, totalAmount - maxRefund);
             
             // Display booking details
             $('#cancelTotalAmount').text('₱' + totalAmount.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
-            $('#cancelPaidAmount').text('₱' + totalPaymentsMade.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
+            $('#cancelPaidAmount').text('₱' + maxRefund.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
             $('#cancelBalance').text('₱' + balance.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
             $('#cancelMaxRefund').text('₱' + maxRefund.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
             
@@ -940,9 +940,10 @@ function openCancelBookingModal(bookingId) {
                     }
                     $('#manualRefund').val(refundAmount.toFixed(2));
                 }
-                
+
                 isUpdating = false;
             });
+            if (typeof applyGroupCancelRules === 'function') await applyGroupCancelRules(bookingId);
         },
         error: function (err) {
             console.error('Failed to fetch billing data:', err);

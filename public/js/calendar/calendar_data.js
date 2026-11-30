@@ -3392,6 +3392,7 @@ const findHeader = setInterval(() => {
 
     eventClick: handleEventClick,
     eventDidMount: handleEventDidMount,
+    eventWillUnmount: (info) => { if (window.handleEventWillUnmount) window.handleEventWillUnmount(info); },
     datesSet: function(info) {
       handleDatesSet(info);
       try { updateCleaningRoomsButton(); } catch (e) { console.warn(e); } // the toolbar is redrawn on view changes

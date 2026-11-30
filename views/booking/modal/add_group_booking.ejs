@@ -298,11 +298,11 @@
                       <div class="gbx-sub">Above 2 per room &middot; once per booking</div>
                       <div class="gbx-prices">
                         <div id="gbxAdultPriceWrap">
-                          <label for="groupExtraBfAdultPrice">Extra adult</label>
+                          <label for="groupExtraBfAdultPrice">Extra adult / night</label>
                           <input type="number" class="form-control" id="groupExtraBfAdultPrice" value="600" min="0" step="1">
                         </div>
                         <div id="gbxKidPriceWrap">
-                          <label for="groupExtraBfKidPrice">Extra kid</label>
+                          <label for="groupExtraBfKidPrice">Extra kid / night</label>
                           <input type="number" class="form-control" id="groupExtraBfKidPrice" value="300" min="0" step="1">
                         </div>
                       </div>
@@ -351,7 +351,7 @@
                   <div class="gbx-prices">
                     <div>
                       <label for="groupExtraBedPrice">Price per bed / night</label>
-                      <input type="number" class="form-control" id="groupExtraBedPrice" name="groupExtraBedPrice" value="1500" min="0" step="1">
+                      <input type="number" class="form-control" id="groupExtraBedPrice" name="groupExtraBedPrice" value="" min="0" step="1" placeholder="Optional">
                     </div>
                   </div>
                   <div id="groupExtraBedRooms" class="gbx-rooms"></div>
@@ -505,6 +505,8 @@
               </div>
             </div>
 
+            <!-- Individual Room Rates -->
+            <div id="groupRateDates" class="group-rate-dates" style="display: none;"></div>
             <!-- Individual Room Rates -->
             <div id="individualRateSection">
               <div id="groupManualRateList" class="manual-rate-list"></div>
@@ -1299,6 +1301,26 @@
   color: #adb5bd;
   min-width: 58px;
   text-align: right;
+}
+
+/* ...but with separate weekend rates the two boxes must say which is which */
+#modal-add-group-booking .manual-rate-item .rate-fields--split .rate-field-row label {
+  display: block;
+  font-weight: 600;
+}
+#modal-add-group-booking .manual-rate-item .rate-fields--split .rate-field-row:nth-child(2) label {
+  color: #f9a23b;
+}
+#modal-add-group-booking .is-split .manual-rate-list {
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+}
+#modal-add-group-booking .group-rate-dates {
+  font-size: 12px;
+  line-height: 1.5;
+  margin-bottom: 10px;
+}
+#modal-add-group-booking .group-rate-dates div:nth-child(2) b {
+  color: #f9a23b;
 }
 
 #modal-add-group-booking #groupRoomPricingPanel .form-check-label {
@@ -2228,8 +2250,10 @@
       const eff = groupExtraBfEff(base, ov);
       return { id, a: eff.a, k: eff.k };
     });
-    const adultTotal = rows.reduce((s, r) => s + r.a, 0) * adultPrice;
-    const kidTotal = rows.reduce((s, r) => s + r.k, 0) * kidPrice;
+    const nights = Math.max(1, parseInt($('#groupNights').val(), 10) || 0);   // charged every night
+    const nightsText = nights + (nights === 1 ? ' night' : ' nights');
+    const adultTotal = rows.reduce((s, r) => s + r.a, 0) * adultPrice * nights;
+    const kidTotal = rows.reduce((s, r) => s + r.k, 0) * kidPrice * nights;
     const total = adultTotal + kidTotal;
 
     if (base.a + base.k === 0) {
@@ -2261,12 +2285,12 @@
           return '<tr><td>' + label + '</td>' +
             '<td>' + step(r.id, 'a', r.a, r.a <= 0, r.a + r.k >= cap) + '</td>' +
             '<td>' + step(r.id, 'k', r.k, r.k <= 0, r.a + r.k >= cap) + '</td>' +
-            '<td>' + money(r.a * adultPrice + r.k * kidPrice) + '</td></tr>';
+            '<td>' + money((r.a * adultPrice + r.k * kidPrice) * nights) + '</td></tr>';
         }).join('');
         html = '<table class="gbx-table"><thead><tr><th>Room</th>' +
-          '<th>Adults <small>(₱' + adultPrice.toLocaleString('en-US') + ')</small></th>' +
-          '<th>Kids <small>(₱' + kidPrice.toLocaleString('en-US') + ')</small></th>' +
-          '<th>Amount</th></tr></thead><tbody>' + allRow + body + '</tbody></table>';
+          '<th>Adults <small>(₱' + adultPrice.toLocaleString('en-US') + ' per night)</small></th>' +
+          '<th>Kids <small>(₱' + kidPrice.toLocaleString('en-US') + ' per night)</small></th>' +
+          '<th>Amount <small>(' + nightsText + ')</small></th></tr></thead><tbody>' + allRow + body + '</tbody></table>';
       } else {
         html = '<div style="opacity:.7;padding:4px 0;">Pick the rooms to set the extras room by room.</div>';
       }
@@ -2324,20 +2348,24 @@
     } else {
       const same = rows.every((r) => r.q === rows[0].q);
       const allRow = rows.length > 1
-        ? '<tr class="gbx-all"><td>All rooms</td><td>' + step('all', same ? rows[0].q : '–', rows.every((r) => r.q <= 0), rows.every((r) => r.q >= GROUP_EXTRA_BED_MAX_PER_ROOM)) + '</td><td>' + money(total) + '</td></tr>'
+        ? '<tr class="gbx-all"><td>All rooms</td><td>' + step('all', same ? rows[0].q : '–', rows.every((r) => r.q <= 0), rows.every((r) => r.q >= GROUP_EXTRA_BED_MAX_PER_ROOM)) + '</td><td>' + (price > 0 ? money(total) : '') + '</td></tr>'
         : '';
       const body = rows.map((r) => {
         const room = groupAvailableRooms.find((x) => normalizeRoomId(x.IDNo) === normalizeRoomId(r.id));
         const label = room && room.ROOM_NUMBER ? room.ROOM_NUMBER : r.id;
-        return '<tr><td>' + label + '</td><td>' + step(r.id, r.q, r.q <= 0, r.q >= GROUP_EXTRA_BED_MAX_PER_ROOM) + '</td><td>' + money(r.q * price * nights) + '</td></tr>';
+        return '<tr><td>' + label + '</td><td>' + step(r.id, r.q, r.q <= 0, r.q >= GROUP_EXTRA_BED_MAX_PER_ROOM) + '</td><td>' + (price > 0 ? money(r.q * price * nights) : '') + '</td></tr>';
       }).join('');
-      html = '<table class="gbx-table"><thead><tr><th>Room</th><th>Beds <small>(' + money(price) + ' per night)</small></th><th>Amount <small>(' + nightsText + ')</small></th></tr></thead><tbody>' + allRow + body + '</tbody></table>';
+      // no price typed: only the beds are picked, nothing priced is shown
+      const head = price > 0
+        ? '<th>Beds <small>(' + money(price) + ' per night)</small></th><th>Amount <small>(' + nightsText + ')</small></th>'
+        : '<th>Beds <small>(no extra charge)</small></th><th></th>';
+      html = '<table class="gbx-table"><thead><tr><th>Room</th>' + head + '</tr></thead><tbody>' + allRow + body + '</tbody></table>';
     }
     const $list = $('#groupExtraBedRooms');
     const keep = $list.scrollTop();
     $list.html(html);
     $list.scrollTop(keep);
-    $('#groupExtraBedTotal').text(money(total));
+    $('#groupExtraBedTotal').text(money(total)).parent().toggle(price > 0);
     $('#groupExtraBedQty').val(totalQty);
     return { total: total, price: price, totalQty: totalQty, perRoom: rows.map((r) => r.q) };
   }
@@ -2477,11 +2505,20 @@
     groupRateOverrideSig = sig;
   }
 
+  // The Room Rates price of a room for one kind of night ('weekday' / 'weekend'), taken from the first such night of
+  // the stay (so its season is right). Without such a night it is the check-in night's price.
+  function groupDefaultRate(room, dates, type) {
+    if (!dates) return 0;
+    const night = getGroupNightBreakdown().nights.find((n) => n.type === type);
+    return resolveGroupRoomPrice(room, night ? night.date : dates.start);
+  }
+
   function resolveGroupManualWeekdayRate(room, dates) {
     const typed = $('input[name="rateType"]:checked').val() === 'bed-based'
       ? groupBedBasedRates[parseInt(room.ROOM_BED, 10)]
       : getManualRateForRoom(room.IDNo);
     if (typed !== undefined) return typed;
+    if (isGroupWeekendPricingEnabled()) return groupDefaultRate(room, dates, 'weekday');
     return dates ? resolveGroupRoomPrice(room, dates.start) : 0;
   }
 
@@ -2489,7 +2526,8 @@
     const typed = $('input[name="rateType"]:checked').val() === 'bed-based'
       ? groupBedBasedWeekendRates[parseInt(room.ROOM_BED, 10)]
       : getWeekendRateForRoom(room.IDNo);
-    return typed !== undefined ? typed : weekdayRate;
+    if (typed !== undefined) return typed;
+    return groupDefaultRate(room, dates, 'weekend') || weekdayRate;
   }
 
   function resolveGroupRoomStayPricing(room, dates) {
@@ -2759,7 +2797,7 @@
     groupExtraBfRenderSig = '';
     groupExtraBedByRoom = {};
     groupExtraBedSeeded = false;
-    $('#groupExtraBedPrice').val(1500);
+    $('#groupExtraBedPrice').val('');
     $('#groupJoinExistingGroup').val('false'); // Reset join flag
     groupBlocks = [];
     groupNonConsecutiveBlocks = [];
@@ -3377,13 +3415,13 @@
         : '';
       
       const dates = getSelectedDateRange();
-      const defaultRate = dates ? resolveGroupRoomPrice(room, dates.start) : 0;
+      const defaultRate = weekendEnabled ? groupDefaultRate(room, dates, 'weekday') : (dates ? resolveGroupRoomPrice(room, dates.start) : 0);
       const weekdayRate = getManualRateForRoom(roomId) !== undefined
         ? getManualRateForRoom(roomId)
         : defaultRate;
       const weekendRate = getWeekendRateForRoom(roomId) !== undefined
         ? getWeekendRateForRoom(roomId)
-        : weekdayRate;
+        : (groupDefaultRate(room, dates, 'weekend') || weekdayRate);
 
       // Pool Villa: this room's own guest count, which is what actually
       // drives defaultRate above via resolveGroupRoomPriceBase. Staff can
@@ -3401,7 +3439,7 @@
 
       let rateFields = `
         ${guestCountField}
-        <div class="rate-fields">
+        <div class="rate-fields${weekendEnabled ? ' rate-fields--split' : ''}">
           <div class="rate-field-row">
             <label>${weekendEnabled ? 'Weekday' : 'Rate'}</label>
             <input type="number"
@@ -3473,13 +3511,13 @@
       const rooms = roomsByBed[bedCount];
       const firstRoom = rooms[0];
       const dates = getSelectedDateRange();
-      const defaultRate = dates ? resolveGroupRoomPrice(firstRoom, dates.start) : 0;
+      const defaultRate = weekendEnabled ? groupDefaultRate(firstRoom, dates, 'weekday') : (dates ? resolveGroupRoomPrice(firstRoom, dates.start) : 0);
       const bedBasedRate = groupBedBasedRates[bedCount] !== undefined
         ? groupBedBasedRates[bedCount]
         : defaultRate;
       const bedWeekendRate = groupBedBasedWeekendRates[bedCount] !== undefined
         ? groupBedBasedWeekendRates[bedCount]
-        : bedBasedRate;
+        : (groupDefaultRate(firstRoom, dates, 'weekend') || bedBasedRate);
 
       let rateFields = `
         <div class="rate-fields">
@@ -3527,9 +3565,28 @@
     section.show();
   }
 
+  // With separate weekend rates: which dates take the weekday box and which the weekend box.
+  function updateGroupRateDates() {
+    const $line = $('#groupRateDates');
+    const split = isGroupWeekendPricingEnabled();
+    $('#groupManualRateSection').toggleClass('is-split', split);
+    if (!split) { $line.hide().empty(); return; }
+    const nights = getGroupNightBreakdown().nights;
+    const list = (type) => {
+      const days = nights.filter((n) => n.type === type)
+        .map((n) => n.date.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' }).replace(',', ''));
+      return days.length > 8 ? days.slice(0, 7).concat(`+${days.length - 7} more`).join(', ') : (days.join(', ') || 'none');
+    };
+    $line.empty().append(
+      $('<div>').append($('<b>').text('Weekday: '), document.createTextNode(list('weekday'))),
+      $('<div>').append($('<b>').text('Weekend: '), document.createTextNode(list('weekend')))
+    ).show();
+  }
+
   function refreshGroupRateEditorUI() {
     const selectedRooms = getGroupSelectedRoomsForPricing();
     updateGroupWeekendToggleVisibility();
+    updateGroupRateDates();
 
     if (!selectedRooms.length) {
       $('#groupManualRateSection').hide();
@@ -4161,7 +4218,7 @@
     $('#groupBreakfastAdultQty, #groupBreakfastKidQty, #groupPickupPrice, #groupDropoffPrice, #groupExtraBedPrice').on('input', function() {
       computeGroupTotal();
       // Validate that price is not empty if service is checked
-      if ($(this).val() === '' && $(this).closest('.row').find('input[type="checkbox"]:checked').length > 0) {
+      if (this.id !== 'groupExtraBedPrice' && $(this).val() === '' && $(this).closest('.row').find('input[type="checkbox"]:checked').length > 0) {
         $(this).addClass('is-invalid');
       } else {
         $(this).removeClass('is-invalid');
@@ -4562,6 +4619,7 @@
 
   function updateManualSelectedRoomValuesWithoutRecreating() {
     syncGroupLongTermRateDropdown();
+    updateGroupRateDates();   // the dates can change without the boxes being re-drawn
     const selectedRooms = getGroupSelectedRoomsForPricing();
     const { prices, pricing } = syncGroupSelectedRoomPrices();
 

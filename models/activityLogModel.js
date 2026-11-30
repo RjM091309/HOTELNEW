@@ -126,7 +126,7 @@ class ActivityLogModel {
    * Room number + current guest for a room-centric action (no booking id).
    * roomKey may be a room IDNo or a room number. Never throws.
    */
-  static async roomContext(roomKey) {
+  static async roomContext(roomKey, propertyId = null) {
     if (roomKey === null || roomKey === undefined || roomKey === '') return null;
     try {
       const key = String(roomKey);
@@ -148,9 +148,11 @@ class ActivityLogModel {
                AND CURDATE() <  DATE(b2.CHECK_OUT_DATE)
              ORDER BY b2.IDNo DESC LIMIT 1) AS bookingId
          FROM room r
-         WHERE r.IDNo = ? OR r.ROOM_NUMBER = ?
+         WHERE (r.IDNo = ? OR r.ROOM_NUMBER = ?)
+           AND (? IS NULL OR r.PROPERTY_ID = ?)
+         ORDER BY (r.IDNo = ?) DESC
          LIMIT 1`,
-        [key, key]
+        [key, key, propertyId || null, propertyId || null, key]
       );
       return rows && rows[0] ? rows[0] : null;
     } catch (err) {
@@ -161,7 +163,7 @@ class ActivityLogModel {
 
   // Numeric room-status code -> readable name.
   static roomStatusName(code) {
-    const map = { 1: 'Available', 2: 'Occupied', 3: 'Under Maintenance', 4: 'Cleaning' };
+    const map = { 1: 'Available', 2: 'Occupied', 3: 'Out of order', 4: 'Cleaning', 5: 'Tenant' };
     return map[Number(code)] || (code != null ? String(code) : null);
   }
 
@@ -321,7 +323,9 @@ class ActivityLogModel {
       const params = [];
 
       const propertyIdNum = this._toId(propertyId);
-      if (propertyIdNum) { where.push('(al.PROPERTY_ID = ? OR al.PROPERTY_ID IS NULL)'); params.push(propertyIdNum); }
+      // each property sees only its own rows (0 = no property: nothing)
+      where.push('al.PROPERTY_ID = ?');
+      params.push(propertyIdNum || 0);
       if (module) { where.push('al.MODULE = ?'); params.push(module); }
       if (action) { where.push('al.ACTION = ?'); params.push(action); }
       const bookingIdNum = this._toId(bookingId);

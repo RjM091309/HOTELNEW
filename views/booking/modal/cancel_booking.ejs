@@ -32,6 +32,7 @@
                   <span class="float-end text-info" id="cancelMaxRefund">₱0.00</span>
                 </div>
               </div>
+              <div id="cancelGroupRoomNote" class="small text-muted mt-1" style="display: none;"></div>
             </div>
           </div>
           
@@ -70,9 +71,9 @@
 <script>
 	(function() {
 		function loadCancelBookingScript() {
-			if (document.querySelector('script[src="/js/booking/cancel_booking.js"]')) return;
+			if (document.querySelector('script[src^="/js/booking/cancel_booking.js"]')) return;
 			var cancelBookingScript = document.createElement('script');
-			cancelBookingScript.src = '/js/booking/cancel_booking.js';
+			cancelBookingScript.src = '/js/booking/cancel_booking.js?v=simple-2';
 			document.body.appendChild(cancelBookingScript);
 		}
 		if (document.readyState === 'loading') {

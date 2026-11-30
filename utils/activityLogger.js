@@ -34,7 +34,8 @@ function getRequestMeta(req) {
  * Always resolves (never rejects) so it is safe to `await` or fire-and-forget.
  */
 async function logActivity(req, entry = {}) {
-  return ActivityLogModel.log({ ...getRequestMeta(req), ...entry });
+  // the row belongs to the property the person is working in (a booking's own property still wins, see the model)
+  return ActivityLogModel.log({ ...getRequestMeta(req), propertyId: (req && req.propertyId) || null, ...entry });
 }
 
 /**

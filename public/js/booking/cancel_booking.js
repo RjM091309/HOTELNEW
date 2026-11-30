@@ -104,7 +104,8 @@ function confirmCancelBooking() {
             Swal.fire('Invalid Amount', `Cancellation fee cannot exceed Total Amount (₱${totalAmount.toFixed(2)}).`, 'warning');
             return;
         }
-    } else if (difference > 0.01) {
+    } else if ($('#manualRefund').data('one-bill') !== true && difference > 0.01) {
+        // (one-bill group: the money that is not refunded stays on the group's bill)
         Swal.fire('Invalid Amounts', `Refund amount (₱${manualRefund.toFixed(2)}) + Cancellation Fee (₱${manualCancellationFee.toFixed(2)}) must equal Paid Amount (₱${paidAmount.toFixed(2)}).`, 'warning');
         return;
     }
@@ -140,9 +141,9 @@ function confirmCancelBooking() {
                 Swal.fire('Error', res.message, 'error');
             }
         },
-        error: function () {
+        error: function (xhr) {
             $confirmBtn.prop('disabled', false);
-            Swal.fire('Error', 'Something went wrong.', 'error');
+            Swal.fire('Error', (xhr && xhr.responseJSON && xhr.responseJSON.message) || 'Something went wrong.', 'error');
         }
     });
 }

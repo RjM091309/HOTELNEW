@@ -827,7 +827,7 @@ function recomputeRateSummaryTotals() {
   // since it's moving out of Total Room Rate and into this sum) plus
   // whatever's on top of that tier from the "+" toggle.
   const bakedInBreakfastTotal = (kingQty * kingBakedInBreakfast) + (queenQty * queenBakedInBreakfast);
-  const extraBreakfastTotal = extraBreakfastQty * extraBreakfastRate;
+  const extraBreakfastTotal = extraBreakfastQty * extraBreakfastRate * nights;   // per person, per night
   const breakfastTotal = bakedInBreakfastTotal + extraBreakfastTotal;
   const extraBedTotal = extraBedQty * extraBedRate * nights;   // per bed, per night
 
@@ -1396,7 +1396,7 @@ function openRoomCheckerGroupBooking(dateRangeStr, nights, start, checkoutDate, 
           groupIncludeExtraBed.dispatchEvent(new Event('change', { bubbles: true }));
         }
         if (groupExtraBedQty) groupExtraBedQty.value = extraBedQty;
-        if (groupExtraBedPrice) groupExtraBedPrice.value = extraBedPrice;
+        if (groupExtraBedPrice) groupExtraBedPrice.value = extraBedPrice > 0 ? extraBedPrice : '';
       }
 
       // The group form recomputes its total on any 'change'/'input' event within it

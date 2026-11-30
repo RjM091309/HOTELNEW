@@ -137,6 +137,7 @@ router.post('/set-maintenance', BookingController.setBookingMaintenance);
 router.post('/reopen-maintenance', BookingController.reopenMaintenanceBooking);
 router.post('/complete-maintenance', BookingController.completeMaintenanceBooking);
 router.post('/cancel_group', BookingController.cancelGroupBooking);
+router.post('/cancel_preview', BookingController.cancelPreview);
 router.post('/get_bookings_paid_amounts', BookingController.getBookingsPaidAmounts);
 
 

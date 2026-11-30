@@ -92,7 +92,7 @@ class PropertyDashboardModel {
          LEFT JOIN booking b ON b.IDNo = al.BOOKING_ID
          LEFT JOIN customer c ON c.IDNo = b.CUSTOMER_ID
          LEFT JOIN room r ON r.IDNo = b.ROOM_ID
-        WHERE (al.PROPERTY_ID = ? OR al.PROPERTY_ID IS NULL) AND al.STATUS = 'SUCCESS' AND al.MODULE <> 'calendar'
+        WHERE al.PROPERTY_ID = ? AND al.STATUS = 'SUCCESS' AND al.MODULE <> 'calendar'
           AND al.ACTION IN ('BOOKING_CREATE', 'BOOKING_UPDATE', 'CHECKOUT', 'CHECK_IN_WITH_DEPOSIT', 'PAYMENT_ADD', 'BOOKING_EXTEND', 'BOOKING_CANCEL', 'BOOKING_STATUS_UPDATE')
         ORDER BY al.IDNo DESC LIMIT 7`, [propertyId]);
 

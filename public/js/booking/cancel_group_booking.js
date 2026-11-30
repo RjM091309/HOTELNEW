@@ -113,7 +113,7 @@ function loadGroupCancelList(groupId) {
                             if (paidData && paidData.paidAmounts) {
                                 data.bookingDetails.forEach(booking => {
                                     const bid = booking.booking_id || booking.bookingId || booking.IDNo;
-                                    if (paidData.paidAmounts[bid]) {
+                                    if (paidData.paidAmounts[bid] !== undefined) {
                                         booking.TOTAL_PAID = paidData.paidAmounts[bid];
                                     }
                                 });
@@ -153,24 +153,9 @@ function confirmGroupCancelBooking() {
         return;
     }
 
-    // Get total paid from selected bookings
-    let totalPaid = 0;
-    $('.group-cancel-checkbox:checked').each(function() {
-        const paid = parseFloat($(this).data('paid-amount')) || 0;
-        totalPaid += paid;
-    });
-
     // Validate cancellation fee
     if (cancellationFee < 0) {
         Swal.fire('Invalid Amount', 'Cancellation fee cannot be negative.', 'error');
-        return;
-    }
-
-    // If cancellation fee is provided, validate it doesn't exceed total paid
-    if (cancellationFeeInput && cancellationFeeInput.trim() !== '' && cancellationFee > totalPaid && totalPaid > 0) {
-        Swal.fire('Invalid Amount', 
-            `Cancellation fee (${formatCurrency(cancellationFee)}) cannot exceed total paid amount (${formatCurrency(totalPaid)}).`, 
-            'error');
         return;
     }
 
@@ -234,17 +219,40 @@ function updateGroupCancelSelectionTotals() {
     $('#groupCancelSelectedCount').text(selected.length);
     $('#groupCancelTotalPaid').text(formatCurrency(totalPaid)).val(formatCurrency(totalPaid));
     
-    // Calculate and display refund
-    const cancellationFee = parseFloat($('#groupCancellationFee').val()) || 0;
-    const refund = Math.max(0, totalPaid - cancellationFee);
-    $('#groupTotalRefund').val(formatCurrency(refund));
-    
-    // Show warning if cancellation fee exceeds total paid
-    if (cancellationFee > totalPaid && totalPaid > 0) {
-        $('#groupCancelFeeWarning').show();
-    } else {
-        $('#groupCancelFeeWarning').hide();
+    showGroupCancelPreview(selected.map(function () { return $(this).val(); }).get());
+}
+
+// What the cancellation does: the bill goes down by the rooms' amount (a fee only if typed); only the money paid above
+// the new bill is refunded. Worked out by the server.
+let groupCancelAsked = 0;
+function showGroupCancelPreview(bookingIds) {
+    const asked = ++groupCancelAsked;
+    const summary = $('#groupCancelSummary');
+    if (!bookingIds.length) {
+        $('#groupTotalRefund').val(formatCurrency(0));
+        summary.hide().text('');
+        return;
     }
+    $('#groupTotalRefund').val('…');
+    $.ajax({
+        url: '/booking/cancel_preview',
+        type: 'POST',
+        contentType: 'application/json',
+        data: JSON.stringify({ bookingIds: bookingIds, fee: parseFloat($('#groupCancellationFee').val()) || 0 }),
+        success: function (res) {
+            if (asked !== groupCancelAsked) return;   // an older answer
+            if (!res || !res.success || !res.isGroup) { $('#groupTotalRefund').val('—'); summary.hide(); return; }
+            $('#groupTotalRefund').val(formatCurrency(res.refund));
+            let text = `The bill goes down by ${formatCurrency(res.worth - res.fee)}`;
+            if (res.oneBill) text += ` (new group bill ${formatCurrency(res.oneBill.newNet)})`;
+            summary.text(`${text}. Refund: ${formatCurrency(res.refund)}.`).show();
+        },
+        error: function () {
+            if (asked !== groupCancelAsked) return;
+            $('#groupTotalRefund').val('—');
+            summary.hide();
+        }
+    });
 }
 
 $(document).ready(function () {

@@ -159,7 +159,8 @@
             if (extraBfQty > 0) lines.push(priced(evenPerRoom(extraBfQty) ? `${extraBfQty / roomCount} Extra Breakfast per room` : `${extraBfQty} Extra Breakfast`, extraBfTotal));
             const bedQty = (typeof extraBedQty !== 'undefined' ? parseInt(extraBedQty) : 0) || 0;
             const bedTotal = (typeof extraBedTotal !== 'undefined' ? parseFloat(extraBedTotal) : 0) || 0;
-            if (bedQty > 0 || bedTotal > 0) lines.push(priced(bedQty > 1 ? `${bedQty}x Extra Bed` : 'Extra Bed', bedTotal));
+            const bedLabel = bedQty > 1 ? `${bedQty}x Extra Bed` : 'Extra Bed';
+            if (bedQty > 0 || bedTotal > 0) lines.push(bedTotal > 0 ? priced(bedLabel, bedTotal) : bedLabel);
             if (pickup && parseFloat(pickup) > 0) lines.push(priced('With Pick-Up', pickup));
             if (dropoff && parseFloat(dropoff) > 0) lines.push(priced('With Drop-off', dropoff));
           %>

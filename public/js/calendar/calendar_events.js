@@ -973,6 +973,9 @@ function attachEventTooltip(event, el) {
       content: '',
       onShow(instance) {
         if (window.calendarMoveRooms && window.calendarMoveRooms.active()) return false;   // it would cover the bookings being moved
+        if (document.querySelector('.fc-event-dragging, .fc-event-resizing, .fc-event-mirror')) return false;
+        // only one card on screen: also close one left behind by a bar the calendar has since re-drawn
+        if (window.tippy.hideAll) window.tippy.hideAll({ exclude: instance, duration: 0 });
         const live = (window.calendar && typeof window.calendar.getEventById === 'function')
           ? (window.calendar.getEventById(event.id) || event)
           : event;
@@ -991,6 +994,11 @@ function attachEventTooltip(event, el) {
   } catch (e) {
     // ignore
   }
+}
+
+// A bar that is taken off the calendar takes its hover card with it.
+function handleEventWillUnmount(info) {
+  if (info && info.el && info.el._tippy) info.el._tippy.destroy();
 }
 
 function handleEventDidMount(info) {
@@ -1047,7 +1055,7 @@ function handleEventDidMount(info) {
   applyEarlyCheckInStartMarker(info.event, info.el);
   applyReservationFeeStartMarker(info.event, info.el);
   syncEventNameOverlay(info.event, info.el);
-  attachEventTooltip(info.event, info.el);
+  if (!info.isMirror) attachEventTooltip(info.event, info.el);   // the copy that follows the mouse gets none
 
   // Control visual overlay: allow only if either event is checkout
   try {
@@ -1330,6 +1338,7 @@ window.applyCompositeStatusStyles = applyCompositeStatusStyles;
 window.applySideIndicatorAccents = applySideIndicatorAccents;
 window.applyChannelStripeAccent = applyChannelStripeAccent;
 window.handleEventDidMount = handleEventDidMount;
+window.handleEventWillUnmount = handleEventWillUnmount;
 window.handleDatesSet = handleDatesSet;
 window.updateEventStatusInstantly = updateEventStatusInstantly;
 window.updateEventStatus = updateEventStatus;

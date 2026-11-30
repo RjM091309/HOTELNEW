@@ -393,8 +393,100 @@ $(document)
         computeTotal();
     });
 document.addEventListener('hidden.bs.modal', (e) => {
-    if (e.target && e.target.id === 'modal-addbooking') singlePriceOverride = null;   // never carried into the next booking
+    if (e.target && e.target.id === 'modal-addbooking') { singlePriceOverride = null; nightPriceOverride = null; }   // never carried into the next booking
 });
+
+// Prices staff typed in the weekday / weekend box: { key, prices: { 'peak|weekend': 7600 } }. Like the single price,
+// they are dropped when something that sets the price changes; changing only the dates keeps them.
+let nightPriceOverride = null;
+
+function activeNightPrices() {
+    if (nightPriceOverride && nightPriceOverride.key !== singlePriceKey()) nightPriceOverride = null;
+    return nightPriceOverride ? nightPriceOverride.prices : null;
+}
+
+// The price of every night of the stay, and one row per kind of night (weekday / weekend, and season when it changes).
+function priceEachNight(breakdown, fromRates, typed) {
+    const edited = typed === null ? activeNightPrices() : null;
+    const less = $('#includeContractedRate').is(':checked') ? CONTRACTED_RATE_PER_NIGHT : 0;
+    const rows = new Map();
+    const prices = (breakdown.nights || []).map((night) => {
+        const key = night.season + '|' + night.type;
+        const rate = fromRates(night);
+        const price = typed !== null ? typed
+            : edited && edited[key] !== undefined ? edited[key]
+            : Math.max(0, rate - less);
+        const row = rows.get(key) || { key, season: night.season, type: night.type, price, nights: 0, dates: [] };
+        row.nights += 1;
+        row.dates.push(night.date.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' }).replace(',', ''));
+        rows.set(key, row);
+        return price;
+    });
+    // weekdays first, the check-in season before the other one
+    const order = (row) => (row.season === breakdown.refSeason ? 0 : 2) + (row.type === 'weekend' ? 1 : 0);
+    return { prices, rows: Array.from(rows.values()).sort((a, b) => order(a) - order(b)), edited: !!edited && Object.keys(edited).length > 0 };
+}
+
+// The box shows only when the stay has a weekend night; a weekday-only stay keeps the one Rate / Per Night.
+function renderNightRates(details) {
+    const $box = $('#nightRateBox');
+    if (!$box.length) return false;
+    const show = !!(details.breakdown && details.breakdown.weekend > 0 && details.nightRows && details.nightRows.length);
+    $('#divprice').toggleClass('has-night-rates', show);
+    $box.toggle(show);
+    if (!show) return false;
+    const crossing = new Set(details.nightRows.map((row) => row.season)).size > 1;
+    const $rows = $('#nightRateRows');
+    const shape = details.nightRows.map((row) => row.key).join(',');
+    if ($rows.data('shape') !== shape) {
+        $rows.data('shape', shape).html(details.nightRows.map((row) => `<div class="nr-row" data-key="${row.key}">
+              <label></label>
+              <div class="nr-dates"></div>
+              <input type="text" class="form-control" inputmode="decimal" autocomplete="off" title="Default price from Room Rates. Type to change it.">
+            </div>`).join(''));
+    }
+    details.nightRows.forEach((row) => {
+        const $row = $rows.find(`.nr-row[data-key="${row.key}"]`);
+        const season = crossing ? (row.season === 'peak' ? ' · Peak' : ' · Lean') : '';
+        $row.find('label').text(`${row.type === 'weekend' ? 'Weekend (Fri–Sun)' : 'Weekday (Mon–Thu)'}${season} × ${row.nights} night${row.nights === 1 ? '' : 's'}`);
+        // which dates these are (a long stay lists the first ones; hovering shows them all)
+        const shown = row.dates.length > 8 ? row.dates.slice(0, 7).concat(`+${row.dates.length - 7} more`) : row.dates;
+        $row.find('.nr-dates').text(shown.join(', ')).attr('title', row.dates.join(', '));
+        const input = $row.find('input')[0];
+        if (document.activeElement !== input) input.value = Math.round(row.price * 100) / 100 ? (Math.round(row.price * 100) / 100).toLocaleString('en-US') : '';
+    });
+    $('#nightRateTotal').text('₱' + details.roomCharges.toLocaleString('en-US', { maximumFractionDigits: 2 }));
+    $('#nightRateNote').text(details.edited ? 'Edited price. The total uses what is typed here.' : $('#priceRateNote').text());
+    $('#nightRateReset').toggle(!!details.edited);
+    return true;
+}
+
+// typing in the weekday / weekend box
+$(document)
+    .off('.nightRates')
+    .on('input.nightRates', '#nightRateRows input', function () {
+        const key = $(this).closest('.nr-row').data('key');
+        const value = parseFloat(String($(this).val() || '').replace(/[^\d.]/g, ''));
+        // a single typed price becomes the starting price of every row
+        if (singlePriceOverride) {
+            const prices = {};
+            $('#nightRateRows .nr-row').each(function () { prices[$(this).data('key')] = singlePriceOverride.value; });
+            nightPriceOverride = { key: singlePriceKey(), prices };
+            singlePriceOverride = null;
+        }
+        const prices = Object.assign({}, activeNightPrices());
+        if (Number.isFinite(value)) prices[key] = value; else delete prices[key];
+        nightPriceOverride = { key: singlePriceKey(), prices };
+        computeTotal();
+    })
+    .on('change.nightRates', '#nightRateRows input', function () { computeTotal(); })
+    .on('click.nightRates', '#nightRateReset', function (event) {
+        event.preventDefault();
+        nightPriceOverride = null;
+        singlePriceOverride = null;
+        if (typeof window._updateSeasonalPrice === 'function') window._updateSeasonalPrice();
+        computeTotal();
+    });
 
 function getRoomRateDetails() {
     const nights = getStayNights();
@@ -402,7 +494,10 @@ function getRoomRateDetails() {
 
     const typed = activeSinglePrice();
     if (typed !== null) {
+        const same = priceEachNight(breakdown, () => typed, typed);
         return {
+            nightPrices: same.prices,
+            nightRows: same.rows,
             roomRate: typed,
             roomCharges: typed * nights,
             nights,
@@ -434,11 +529,20 @@ function getRoomRateDetails() {
     const otherWeekdayNights = refIsPeak ? breakdown.leanWeekday : breakdown.peakWeekday;
     const otherWeekendNights = refIsPeak ? breakdown.leanWeekend : breakdown.peakWeekend;
 
-    const roomCharges = (weekdayRate * refWeekdayNights) + (weekendRate * refWeekendNights)
+    let roomCharges = (weekdayRate * refWeekdayNights) + (weekendRate * refWeekendNights)
         + (otherWeekdayRate * otherWeekdayNights) + (otherWeekendRate * otherWeekendNights);
+
+    const each = priceEachNight(breakdown, (night) => (night.season === breakdown.refSeason
+        ? (night.type === 'weekend' ? weekendRate : weekdayRate)
+        : (night.type === 'weekend' ? otherWeekendRate : otherWeekdayRate)), null);
+    // typed in the box: the total is exactly those prices (the contracted deduction is already in them)
+    if (each.edited) roomCharges = each.prices.reduce((sum, price) => sum + price, 0);
     const avgRate = nights > 0 ? roomCharges / nights : weekdayRate;
 
     return {
+        nightPrices: each.prices,
+        nightRows: each.rows,
+        edited: each.edited,
         roomRate: avgRate,
         roomCharges,
         nights,
@@ -889,11 +993,19 @@ function getSingleExtraBreakfast() {
         $ad.attr('max', qty);
         $('#extraBfSingleKidQty').attr('max', qty);
     }
+    // charged every night: persons x price of one x nights
+    const nights = getStayNights();
+    const adultTotal = adultQty * adultPrice * nights, kidTotal = kidQty * kidPrice * nights;
+    const peso = (n) => '₱' + n.toLocaleString('en-US');
+    const parts = [[adultQty, adultPrice, 'adult'], [kidQty, kidPrice, 'kid']].filter((p) => p[0] > 0)
+        .map((p) => `${p[0]} ${p[2]} × ${peso(p[1])}`);
+    $('#extraBfSingleHint').text(qty > 0
+        ? `${parts.join(' + ')}, × ${nights} night${nights === 1 ? '' : 's'} = ${peso(adultTotal + kidTotal)}` : '');
     return {
-        pax: pax, qty: qty,
+        pax: pax, qty: qty, nights: nights,
         adultQty: adultQty, adultPrice: adultPrice, kidQty: kidQty, kidPrice: kidPrice,
-        adultTotal: adultQty * adultPrice, kidTotal: kidQty * kidPrice,
-        total: adultQty * adultPrice + kidQty * kidPrice
+        adultTotal: adultTotal, kidTotal: kidTotal,
+        total: adultTotal + kidTotal
     };
 }
 
@@ -921,12 +1033,13 @@ function computeTotal() {
     const typingPrice = document.activeElement && document.activeElement.id === 'price';   // never rewrite the box while staff type in it
     if (!typingPrice) $('#price').val(Math.round(roomRate).toLocaleString('en-US'));
 
+    const boxShown = renderNightRates(rateDetails);
     const bd = rateDetails.breakdown || { weekday: 0, weekend: 0 };
     const peso = (n) => '₱' + Math.round(n).toLocaleString('en-US');
     const $rbc = $('#rateBreakdownNote');
     const totalNights = bd.weekday + bd.weekend;
 
-    if (totalNights > 0 && (rateDetails.roomCharges > 0)) {
+    if (totalNights > 0 && (rateDetails.roomCharges > 0) && !(boxShown && (rateDetails.edited || !currentDiscountCat()))) {
         if (rateDetails.weekendEnabled) {
             // Different amounts per night - store the blended average so the
             // server's price x nights matches this breakdown.
@@ -1011,9 +1124,9 @@ function computeTotal() {
     const extraBedRate = parseMoney($('#extraBedPrice').val());
     const extraBedNights = getStayNights();
     const extraBedTotal = extraBedBeds * extraBedRate * extraBedNights;
-    $('#extraBedHint').text(extraBedBeds
-        ? `${extraBedBeds} bed${extraBedBeds === 1 ? '' : 's'} × ₱${extraBedRate.toLocaleString('en-US')} × ${extraBedNights} night${extraBedNights === 1 ? '' : 's'} = ₱${extraBedTotal.toLocaleString('en-US')}`
-        : '');
+    // nothing priced is shown until staff type a price: the room rate alone applies
+    $('#extraBedHint').text(!extraBedBeds ? '' : !extraBedRate ? 'No price entered: only the room rate is charged.'
+        : `${extraBedBeds} bed${extraBedBeds === 1 ? '' : 's'} × ₱${extraBedRate.toLocaleString('en-US')} × ${extraBedNights} night${extraBedNights === 1 ? '' : 's'} = ₱${extraBedTotal.toLocaleString('en-US')}`);
 
     // Reservation Fee and Discount
     const reservationFeeChecked = $('#includeReservationFee').prop('checked');
@@ -1434,7 +1547,6 @@ $(document).ready(function () {
         $('#extraBedWrapper').toggle(this.checked);
         if (this.checked) {
             if (!(parseInt($('#extraBedQty').val(), 10) > 0)) $('#extraBedQty').val(1);
-            if ($('#extraBedPrice').val() === '') $('#extraBedPrice').val(1500);
         }
     });
 

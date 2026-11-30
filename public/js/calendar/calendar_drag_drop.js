@@ -249,6 +249,17 @@ function handleEventDragStop(info) {
 // RESIZE EVENT HANDLERS (EXTEND CHECKOUT)
 // =============================================================================
 
+// The day of the calendar box under the pointer. A day has two half-day boxes and both mean that day.
+function calendarDayUnderPointer(jsEvent) {
+  const point = jsEvent && (jsEvent.changedTouches ? jsEvent.changedTouches[0] : jsEvent);
+  if (!point || typeof point.clientX !== 'number') return '';
+  const box = Array.from(document.querySelectorAll('.fc-timeline-slot-lane[data-date]')).find((el) => {
+    const r = el.getBoundingClientRect();
+    return point.clientX >= r.left && point.clientX < r.right;
+  });
+  return box ? box.getAttribute('data-date').slice(0, 10) : '';
+}
+
 async function handleEventResize(info) {
   // no stay is lengthened while rooms are being moved
   if (window.calendarMoveRooms && window.calendarMoveRooms.active()) { info.revert(); return; }
@@ -275,27 +286,27 @@ async function handleEventResize(info) {
   }
   
   const originalEnd = originalData.end;
-  
-  // Check if this is actually an extension (end date increased)
-  const isExtension = newEnd > originalEnd;
-  
-  // Only allow extensions (increasing checkout date), not reductions
-  if (!isExtension) {
-    Swal.fire({
-      title: '⚠️ Invalid Resize',
-      text: 'You can only extend checkout dates, not reduce them.',
-      icon: 'warning',
-      confirmButtonText: 'OK'
-    });
+
+  // The new check-out day is the day of the box the end was dropped on (first or second box alike). Without a pointer
+  // position: an end at midnight belongs to the day before it.
+  const localDay = (d) => formatMySQLDateTime(d).slice(0, 10);
+  const droppedDay = window.__calendarResizeDropDay;
+  window.__calendarResizeDropDay = '';
+  if (!newEnd) { info.revert(); return; }
+  const newCheckOut = droppedDay || localDay(new Date(newEnd.getTime() - 1));
+  const oldCheckOut = localDay(originalEnd);
+  if (newCheckOut === oldCheckOut) { info.revert(); return; }
+
+  // Dragged to the left: the stay is shortened. The bar goes back until the change is confirmed and saved.
+  if (newCheckOut < oldCheckOut) {
     info.revert();
+    if (typeof openReduceStayDialog === 'function') openReduceStayDialog(bookingId, { newCheckOut });
     return;
   }
-  
-  // Auto-snap checkout time to 12 noon
-  if (newEnd) {
-    newEnd.setHours(12, 0, 0, 0);
-  }
-  
+
+  // Dragged to the right: extension, checking out at 12 noon of that day
+  newEnd.setTime(new Date(newCheckOut + 'T12:00:00').getTime());
+
   // Check for overlapping events BEFORE showing confirmation
   const overlappingEvents = await checkForOverlaps(info.event.start, newEnd, roomResource.id, bookingId);
   if (overlappingEvents.length > 0) {
@@ -361,7 +372,8 @@ async function handleEventResize(info) {
   
   // Calculate the extension days (difference between new and original end)
   const originalEndDate = originalData.end;
-  const extensionDays = Math.ceil((newEnd.getTime() - originalEndDate.getTime()) / (1000 * 3600 * 24));
+  const dayNumber = (d) => Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / (1000 * 3600 * 24);
+  const extensionDays = dayNumber(newEnd) - dayNumber(originalEndDate);
   
   // Use the existing extend modal with pre-calculated days
   if (typeof openExtendModal === 'function') {
@@ -415,6 +427,8 @@ async function handleEventResize(info) {
 }
 
 function handleEventResizeStart(info) {
+  window.__calendarResizeDropDay = '';
+  if (window.tippy && window.tippy.hideAll) window.tippy.hideAll({ duration: 0 });   // no hover card while dragging
   
   try {
     // Store original event data in a way that FullCalendar won't interfere with
@@ -472,6 +486,7 @@ function handleEventResizeStart(info) {
 }
 
 function handleEventResizeStop(info) {
+  window.__calendarResizeDropDay = calendarDayUnderPointer(info.jsEvent);   // read by handleEventResize, which runs next
   
   // RESTORE ORIGINAL STYLING
   info.el.style.borderRight = '';

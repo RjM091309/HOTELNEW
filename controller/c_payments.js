@@ -145,7 +145,7 @@ const paymentsController = {
       let searchCondition = '';
       let searchParams = [];
       if (searchValue) {
-        searchCondition = `AND (c.NAME LIKE ? OR r.ROOM_NUMBER LIKE ? OR b.CONFIRMATION_NUMBER LIKE ? OR bill.PAYMENT_STATUS LIKE ?)`;
+        searchCondition = `AND (p.GUEST_LIST LIKE ? OR p.ROOM_LIST LIKE ? OR b.CONFIRMATION_NUMBER LIKE ? OR bill.PAYMENT_STATUS LIKE ?)`;
         const p = `%${searchValue}%`;
         searchParams = [p, p, p, p];
       }

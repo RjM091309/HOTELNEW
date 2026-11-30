@@ -1395,11 +1395,17 @@ async function runPropertyMigrations() {
 
 // Services charged per night (extra bed): price of one for one night, the nights charged, and the nights that had
 // already passed when it was added. Old lines keep PER_NIGHT_PRICE NULL = one-time charge. See utils/perNightServices.js.
+// Price of each night of a stay (weekday / weekend, as booked): JSON { from, prices }
+async function runNightRatesMigration() {
+  if (!(await tableExists('billing'))) return;
+  await ensureColumn('billing', 'NIGHT_RATES', 'NIGHT_RATES TEXT NULL DEFAULT NULL');
+}
+
 async function runPerNightServiceMigration() {
   if (!(await tableExists('booking_service'))) return;
-  await ensureColumn('booking_service', 'PER_NIGHT_PRICE', 'DECIMAL(12,2) NULL DEFAULT NULL');
-  await ensureColumn('booking_service', 'NIGHTS', 'INT NULL DEFAULT NULL');
-  await ensureColumn('booking_service', 'NIGHTS_OFFSET', 'INT NOT NULL DEFAULT 0');
+  await ensureColumn('booking_service', 'PER_NIGHT_PRICE', 'PER_NIGHT_PRICE DECIMAL(12,2) NULL DEFAULT NULL');
+  await ensureColumn('booking_service', 'NIGHTS', 'NIGHTS INT NULL DEFAULT NULL');
+  await ensureColumn('booking_service', 'NIGHTS_OFFSET', 'NIGHTS_OFFSET INT NOT NULL DEFAULT 0');
 }
 
 // A service whose own payments cover its cost is paid. The "Pay" button of a service row used to save the payment but
@@ -1420,6 +1426,16 @@ async function runPaidServiceStatusRepair() {
   if (result && result.affectedRows) console.log(`✅ Marked ${result.affectedRows} already-paid service line(s) as paid`);
 }
 
+// A reopened reservation used to stay flagged as cancelled (and its lines marked cancelled). Put those right.
+async function runReopenedBookingRepair() {
+  if (!(await tableExists('booking'))) return;
+  const rows = await queryDatabasePromise(
+    "SELECT IDNo FROM booking WHERE ACTIVE = 1 AND IS_CANCELLED = 1 AND BOOKING_STATUS IN ('pending', 'check-In')");
+  const { restoreCancelledBooking } = require('../utils/cancelledRooms');
+  for (const row of rows) await restoreCancelledBooking(row.IDNo);
+  if (rows.length) console.log(`✅ Repaired ${rows.length} reopened booking(s) still marked as cancelled`);
+}
+
 async function runStartupMigrations() {
   console.log('🔄 Running startup database migrations...');
 
@@ -1438,10 +1454,16 @@ async function runStartupMigrations() {
   await runBookingActualTimesMigration();
   await runTransferLogUserMigration();
   await runPerNightServiceMigration();
+  await runNightRatesMigration();
   try {
     await runPaidServiceStatusRepair();
   } catch (error) {
     console.error('⚠️ Paid service status repair failed (app keeps starting):', error.message);
+  }
+  try {
+    await runReopenedBookingRepair();
+  } catch (error) {
+    console.error('⚠️ Reopened booking repair failed (app keeps starting):', error.message);
   }
   await runRoomRatesMigrations();
   await runRoomRateSeasonMonthsMigration();

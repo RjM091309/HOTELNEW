@@ -108,6 +108,8 @@ router.get('/transfer-logs/:bookingId',
 // Extend routes for stay extension functionality
 router.get('/extend-check-room', CalendarController.checkExtendRoom);
 router.post('/extend-stay', CalendarController.extendStay);
+router.get('/reduce-stay/preview', CalendarController.reduceStayPreview);
+router.post('/reduce-stay', CalendarController.reduceStay);
 router.get('/booking-extensions', CalendarController.getBookingExtensions);
 router.post('/remove-booking-extension', CalendarController.removeBookingExtension);
 

@@ -1804,7 +1804,7 @@ function updateEditAddedServicesList(bookingId) {
         const quantityDisplay = isUpgrade ? '-' : quantity;
         const totalCost = serviceCost * quantity;
         // the breakfast inside the room rate is not free and has no price of its own: no badge for it
-        const inRateBf = !totalCost && /^Breakfast \((Adult|Kids?)\)/i.test(service.SERVICE_NAME || '');
+        const inRateBf = (!totalCost && /^Breakfast \((Adult|Kids?)\)/i.test(service.SERVICE_NAME || '')) || (!totalCost && /extra\s*bed/i.test(service.SERVICE_NAME || ''));   // and an extra bed saved without a price
         const costDisplay = inRateBf ? '' : (isNaN(totalCost) || totalCost === 0)
             ? '<span class="badge bg-success">FREE</span>'
             : `₱${totalCost.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;

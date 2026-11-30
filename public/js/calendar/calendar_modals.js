@@ -826,67 +826,34 @@ function reopenMaintenanceBooking(bookingId, event) {
 // are triggered from that modal's header buttons (see
 // reopenCancelledFromRoomMenu / removeCancelledFromRoomMenu in room-menu_data.js).
 
-// Reopen prompt: status pick -> confirm -> loading -> API call.
+// Reopen prompt: pick the check-in type -> loading -> API call. That one pick is the confirmation (a second "are you
+// sure?" window looked the same, so the first click seemed to do nothing).
 function promptReopenCancelledReservation(bookingId, event) {
   if (typeof Swal === 'undefined') return;
   Swal.fire({
-    title: 'Select New Status',
-    text: 'Choose the new status for this reopened reservation:',
+    title: 'Reopen Reservation',
+    text: 'Pick the check-in type. The reservation is reopened as soon as you click it.',
     icon: 'question',
     showCancelButton: true,
     showDenyButton: true,
-    confirmButtonText: 'Regular Check-in',
-    denyButtonText: 'Late Check-in',
+    confirmButtonText: 'Reopen: Regular Check-in',
+    denyButtonText: 'Reopen: Late Check-in',
     cancelButtonText: 'Cancel',
     confirmButtonColor: '#e53935',
     denyButtonColor: '#b8a600',
     cancelButtonColor: '#6c757d',
     background: '#2a3135',
     color: '#ffffff'
-  }).then((statusResult) => {
-    if (statusResult.isConfirmed) {
-      Swal.fire({
-        title: 'Reopen as Regular Check-in?',
-        text: 'Are you sure you want to reopen this cancelled reservation as a regular check-in?',
-        icon: 'question',
-        showCancelButton: true,
-        confirmButtonText: 'Yes, Reopen as Regular Check-in',
-        cancelButtonText: 'Cancel',
-        confirmButtonColor: '#e53935',
-        cancelButtonColor: '#6c757d'
-      }).then((reopenResult) => {
-        if (reopenResult.isConfirmed) {
-          Swal.fire({
-            title: 'Reopening Reservation...',
-            text: 'Please wait while we reopen the cancelled reservation as regular check-in.',
-            allowOutsideClick: false,
-            didOpen: () => Swal.showLoading()
-          });
-          reopenCancelledReservation(bookingId, event, 'pending');
-        }
-      });
-    } else if (statusResult.isDenied) {
-      Swal.fire({
-        title: 'Reopen as Late Check-in?',
-        text: 'Are you sure you want to reopen this cancelled reservation as a late check-in?',
-        icon: 'question',
-        showCancelButton: true,
-        confirmButtonText: 'Yes, Reopen as Late Check-in',
-        cancelButtonText: 'Cancel',
-        confirmButtonColor: '#b8a600',
-        cancelButtonColor: '#6c757d'
-      }).then((reopenResult) => {
-        if (reopenResult.isConfirmed) {
-          Swal.fire({
-            title: 'Reopening Reservation...',
-            text: 'Please wait while we reopen the cancelled reservation as late check-in.',
-            allowOutsideClick: false,
-            didOpen: () => Swal.showLoading()
-          });
-          reopenCancelledReservation(bookingId, event, 'late_check_in');
-        }
-      });
-    }
+  }).then((choice) => {
+    if (!choice.isConfirmed && !choice.isDenied) return;
+    const late = choice.isDenied;
+    Swal.fire({
+      title: 'Reopening Reservation...',
+      text: `Please wait while we reopen the cancelled reservation as ${late ? 'late' : 'regular'} check-in.`,
+      allowOutsideClick: false,
+      didOpen: () => Swal.showLoading()
+    });
+    reopenCancelledReservation(bookingId, event, late ? 'late_check_in' : 'pending');
   });
 }
 
@@ -1287,6 +1254,7 @@ function reopenCancelledReservation(bookingId, event, newStatus = 'pending') {
       if (typeof updateLegendCounts === 'function') {
         updateLegendCounts();
       }
+      if (typeof refreshCalendarBookings === 'function') refreshCalendarBookings();
       
       // Emit socket event to update dashboard in real-time
       if (typeof dashboardSocket !== 'undefined' && dashboardSocket) {

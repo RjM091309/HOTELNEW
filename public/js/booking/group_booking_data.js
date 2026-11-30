@@ -1616,9 +1616,9 @@ function populateEditGroupForm(booking) {
         const byRoom = {};
         (booking.bookings || []).forEach(function (b) {
             const rec = ex.byBooking && ex.byBooking[b.bookingId];
-            byRoom[b.ROOM_ID || b.roomId] = rec ? { a: rec.a || 0, k: rec.k || 0 } : { a: 0, k: 0 };
+            byRoom[b.ROOM_ID || b.roomId] = rec ? { a: rec.a || 0, k: rec.k || 0, ext: rec.ext || 0, offset: rec.offset || 0 } : { a: 0, k: 0 };
         });
-        window.setEditGroupExtraBfState(ex.adultPrice, ex.kidPrice, byRoom);
+        window.setEditGroupExtraBfState(ex.adultPrice, ex.kidPrice, byRoom, ex.oneTime);
     }
 
     if (parseFloat(booking.pickupPrice) > 0) {

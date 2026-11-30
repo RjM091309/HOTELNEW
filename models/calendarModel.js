@@ -1,5 +1,6 @@
 const { pool, queryDatabase, queryDatabasePromise } = require('../config/database');
 const { syncPerNightServices } = require('../utils/perNightServices');
+const { restoreCancelledBooking, countedRoom } = require('../utils/cancelledRooms');
 
 class CalendarModel {
   // Get all bookings for calendar display
@@ -151,60 +152,44 @@ class CalendarModel {
       // bookings. These CTEs compute the same values once each via plain joins/aggregates.
       const rows = await queryDatabasePromise(`
         WITH payment_booking_totals AS (
+          -- the money held on each booking: payments less refunds (discount, deposit and reservation fee rows are not money
+          -- towards the charges: the discount and the fee are taken off the charges below)
           SELECT BOOKING_ID, SUM(AMOUNT_PAID) AS AMOUNT
           FROM payments
-          WHERE PAYMENT_TYPE NOT IN ('discount','security_deposit_refund')
+          WHERE PAYMENT_TYPE NOT IN ('discount','reservation_fee','security_deposit','security_deposit_refund')
           GROUP BY BOOKING_ID
         ),
-        payment_extension_totals AS (
-          SELECT BOOKING_EXTENSION_ID, SUM(AMOUNT_PAID) AS AMOUNT
-          FROM payments
-          WHERE PAYMENT_TYPE = 'extended'
-          GROUP BY BOOKING_EXTENSION_ID
-        ),
-        payment_service_totals AS (
-          SELECT BOOKING_SERVICE_ID, SUM(AMOUNT_PAID) AS AMOUNT
-          FROM payments
-          WHERE PAYMENT_TYPE = 'service'
-          GROUP BY BOOKING_SERVICE_ID
-        ),
-        billing_balance AS (
+        billing_total AS (
           SELECT bill2.BOOKING_ID,
-            (bill2.ROOM_CHARGE * bill2.QTY - COALESCE(bill2.RESERVATION_FEE,0) - COALESCE(bill2.DISCOUNT_AMOUNT,0)) AS TOT,
-            GREATEST(0,
-              (bill2.ROOM_CHARGE * bill2.QTY - COALESCE(bill2.RESERVATION_FEE,0) - COALESCE(bill2.DISCOUNT_AMOUNT,0))
-              - COALESCE(pbt.AMOUNT, 0)
-            ) AS BAL
+            (bill2.ROOM_CHARGE * bill2.QTY - COALESCE(bill2.RESERVATION_FEE,0) - COALESCE(bill2.DISCOUNT_AMOUNT,0)
+              + COALESCE(bill2.CANCELLATION_PENALTY,0)) AS TOT
           FROM billing bill2
-          LEFT JOIN payment_booking_totals pbt ON pbt.BOOKING_ID = bill2.BOOKING_ID
           WHERE bill2.ACTIVE = 1
         ),
-        extension_balance AS (
-          SELECT be.BOOKING_ID,
-            SUM(be.COST*be.QTY) AS TOT,
-            SUM(GREATEST(0, be.COST*be.QTY - COALESCE(pet.AMOUNT,0))) AS BAL
+        extension_total AS (
+          SELECT be.BOOKING_ID, SUM(be.COST*be.QTY) AS TOT
           FROM booking_extension be
-          LEFT JOIN payment_extension_totals pet ON pet.BOOKING_EXTENSION_ID = be.IDNo
-          WHERE be.ACTIVE = 1
+          INNER JOIN booking bke ON bke.IDNo = be.BOOKING_ID
+          WHERE be.ACTIVE = 1 AND (bke.GROUP_BOOKING_ID IS NULL OR ${countedRoom('bke')})
           GROUP BY be.BOOKING_ID
         ),
-        service_balance AS (
-          SELECT bs.BOOKING_ID,
-            SUM(bs.TOTAL_COST) AS TOT,
-            SUM(GREATEST(0, bs.TOTAL_COST - COALESCE(pst.AMOUNT,0))) AS BAL
+        service_total AS (
+          SELECT bs.BOOKING_ID, SUM(bs.TOTAL_COST) AS TOT
           FROM booking_service bs
-          LEFT JOIN payment_service_totals pst ON pst.BOOKING_SERVICE_ID = bs.IDNo
-          WHERE bs.ACTIVE = 1
+          INNER JOIN booking bks ON bks.IDNo = bs.BOOKING_ID
+          WHERE bs.ACTIVE = 1 AND (bks.GROUP_BOOKING_ID IS NULL OR ${countedRoom('bks')})
           GROUP BY bs.BOOKING_ID
         ),
         outstanding_balance AS (
+          -- charges less money held, summed once: paying one kind of charge also covers another
           SELECT bk.IDNo AS BOOKING_ID,
-            COALESCE(bb.BAL,0) + COALESCE(eb.BAL,0) + COALESCE(sb.BAL,0) AS BALANCE,
-            COALESCE(bb.TOT,0) + COALESCE(eb.TOT,0) + COALESCE(sb.TOT,0) AS BILLED
+            COALESCE(bb.TOT,0) + COALESCE(eb.TOT,0) + COALESCE(sb.TOT,0) AS BILLED,
+            COALESCE(bb.TOT,0) + COALESCE(eb.TOT,0) + COALESCE(sb.TOT,0) - COALESCE(pbt.AMOUNT,0) AS OWED
           FROM booking bk
-          LEFT JOIN billing_balance bb ON bb.BOOKING_ID = bk.IDNo
-          LEFT JOIN extension_balance eb ON eb.BOOKING_ID = bk.IDNo
-          LEFT JOIN service_balance sb ON sb.BOOKING_ID = bk.IDNo
+          LEFT JOIN billing_total bb ON bb.BOOKING_ID = bk.IDNo
+          LEFT JOIN extension_total eb ON eb.BOOKING_ID = bk.IDNo
+          LEFT JOIN service_total sb ON sb.BOOKING_ID = bk.IDNo
+          LEFT JOIN payment_booking_totals pbt ON pbt.BOOKING_ID = bk.IDNo
         ),
         group_main_booking_for_ob AS (
           SELECT gb.IDNo AS GROUP_BOOKING_ID, MIN(b2.IDNo) AS MAIN_BOOKING_ID
@@ -216,7 +201,7 @@ class CalendarModel {
         group_outstanding AS (
           -- one-bill group: what the main booking shows is the whole group's bill (the other rooms' services, extensions, balance)
           SELECT gm.MAIN_BOOKING_ID AS BOOKING_ID,
-                 SUM(obx.BALANCE) AS BALANCE,
+                 IF(SUM(obx.OWED) < 1, 0, SUM(obx.OWED)) AS BALANCE,   -- less than a peso is settled
                  SUM(obx.BILLED) AS BILLED
           FROM booking bk2
           INNER JOIN group_main_booking_for_ob gm ON gm.GROUP_BOOKING_ID = bk2.GROUP_BOOKING_ID
@@ -387,7 +372,7 @@ class CalendarModel {
         LEFT JOIN payment_eval pe ON pe.BOOKING_ID = b.IDNo
         LEFT JOIN (
           SELECT o1.BOOKING_ID,
-                 COALESCE(go.BALANCE, o1.BALANCE) AS BALANCE,
+                 COALESCE(go.BALANCE, IF(o1.OWED < 1, 0, o1.OWED)) AS BALANCE,
                  COALESCE(go.BILLED, o1.BILLED) AS BILLED
           FROM outstanding_balance o1
           LEFT JOIN group_outstanding go ON go.BOOKING_ID = o1.BOOKING_ID
@@ -1560,29 +1545,11 @@ class CalendarModel {
         };
       }
 
-      // Reopening undoes the cancellation, so remove the negative "refund" payment
-      // row the cancel added (see cancelBooking / cancelGroupBooking). Otherwise the
-      // refund would keep reducing sales for a booking that is active again.
-      await queryDatabasePromise(
-        `DELETE FROM payments
-         WHERE BOOKING_ID = ?
-           AND PAYMENT_TYPE = 'refund'
-           AND AMOUNT_PAID < 0
-           AND REMARKS LIKE 'Cancellation refund%'`,
-        [bookingId]
-      );
-
-      // Clear the stored cancellation figures on the billing row.
-      await queryDatabasePromise(
-        `UPDATE billing
-         SET CANCELLATION_PENALTY = 0,
-             REFUNDABLE_AMOUNT = 0
-         WHERE BOOKING_ID = ?`,
-        [bookingId]
-      );
-
       // Commit transaction
       await queryDatabasePromise('COMMIT');
+
+      // undo everything the cancellation wrote: the flag, its refund and fee, and the lines it marked cancelled
+      await restoreCancelledBooking(bookingId);
 
       return { 
         success: true, 

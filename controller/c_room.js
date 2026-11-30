@@ -3,10 +3,64 @@
 // ========================================
 
 const RoomModel = require('../models/roomModel');
+const ActivityLogModel = require('../models/activityLogModel');
+const { logActivity } = require('../utils/activityLogger');
 const multer = require('multer');
 const path = require('path');
 const fs = require('fs');
 const axios = require('axios');
+
+// ---- Activity log of the Rooms menu ----
+// The fields compared when a room is saved: [column, label in the log, how the value reads].
+const ROOM_LOG_FIELDS = [
+  ['ROOM_STATUS', 'Room Status', (v) => ActivityLogModel.roomStatusName(v)],
+  ['ROOM_NUMBER', 'Room', (v) => `Room ${v}`],
+  ['ROOM_TYPE_NAME', 'Room Type'],
+  ['ROOM_MAX', 'Max Occupants', (v) => `${v} person(s)`],
+  ['ROOM_BED', 'Beds', (v) => `${v} bed(s)`],
+  ['ROOM_SIZE', 'Room Size'],
+  ['ROOM_VIEW', 'View', (v) => ({ 1: 'Condo View', 2: 'Mountain View' }[v] || `View ${v}`)],
+  ['ROOM_DESCRIPTION', 'Description']
+];
+const readRoomForLog = (id, propertyId) => RoomModel.getRoomById(id, propertyId).catch(() => null);
+const amenityKey = (list) => (list || []).map((a) => String((a && a.IDNo) || a)).sort().join(',');
+
+// Never fails the room action itself.
+function writeRoomLog(req, action, description, room, changes) {
+  logActivity(req, {
+    module: 'room',
+    action,
+    description,
+    newData: { room: room || null, ...(changes && changes.length ? { changes } : {}) },
+    propertyId: req.propertyId || null
+  }).catch((error) => console.error('Room activity log failed:', error.message));
+}
+
+// "Room status changed - Room 301: Available -> Tenant" when the status changed, otherwise "Room edited - ...".
+function logRoomUpdate(req, before, after, { amenities, photo } = {}) {
+  if (!before || !after) return;
+  const changes = [];
+  for (const [column, label, read] of ROOM_LOG_FIELDS) {
+    const from = before[column] ?? '';
+    const to = after[column] ?? '';
+    if (String(from) === String(to)) continue;
+    const show = (v) => (v === '' ? '' : (read ? read(v) : String(v)));
+    changes.push({ field: column, label, from: show(from), to: show(to) });
+  }
+  if (amenities !== undefined && amenityKey(before.AMENITIES) !== amenityKey(amenities)) {
+    const names = (list) => (list || []).map((a) => a.NAME).filter(Boolean).join(', ');
+    changes.push({ field: 'AMENITIES', label: 'Amenities', from: names(before.AMENITIES), to: names(after.AMENITIES) });
+  }
+  if (photo) changes.push({ field: 'ROOM_IMAGE', label: 'Photo', from: '', to: 'New photo' });
+  if (!changes.length) return;   // saved without changing anything
+
+  const status = changes.find((c) => c.field === 'ROOM_STATUS');
+  const others = changes.filter((c) => c !== status).map((c) => c.label);
+  const description = status
+    ? `Room status changed — Room ${after.ROOM_NUMBER}: ${status.from} → ${status.to}${others.length ? ` (also edited: ${others.join(', ')})` : ''}`
+    : `Room edited — Room ${after.ROOM_NUMBER}: ${others.join(', ')}`;
+  writeRoomLog(req, status ? 'ROOM_STATUS_UPDATE' : 'ROOM_UPDATE', description, after.ROOM_NUMBER, changes);
+}
 
 // ---- Home Assistant integration (guest room relays: cleaning request / DND) ----
 // Single source of truth for the URL/token/timeout instead of re-declaring them
@@ -193,6 +247,10 @@ class RoomController {
         );
         
         if (result) {
+          const added = await readRoomForLog(result, req.propertyId);
+          writeRoomLog(req, 'ROOM_CREATE',
+            `Room added — Room ${ROOM_NUMBER}${added && added.ROOM_TYPE_NAME ? ` (${added.ROOM_TYPE_NAME})` : ''}: ${ActivityLogModel.roomStatusName(ROOM_STATUS)}`,
+            ROOM_NUMBER);
           res.json({
             success: true,
             message: 'Room created successfully',
@@ -269,6 +327,7 @@ class RoomController {
 
         const editedBy = req.user ? req.user.userId : req.session.userId;
 
+        const before = await readRoomForLog(IDNo, req.propertyId);
         const result = await RoomModel.updateRoom(
           IDNo, ROOM_TYPE_ID, ROOM_NUMBER, ROOM_STATUS,
           roomMax, roomBed, roomSize, ROOM_VIEW,
@@ -276,6 +335,7 @@ class RoomController {
         );
         
         if (result) {
+          logRoomUpdate(req, before, await readRoomForLog(IDNo, req.propertyId), { amenities: parsedAmenities, photo: !!ROOM_IMAGE });
           res.json({
             success: true,
             message: 'Room updated successfully'
@@ -304,9 +364,12 @@ class RoomController {
     try {
       const { id } = req.params;
       const editedBy = req.user ? req.user.userId : req.session.userId;
+      const before = await readRoomForLog(id, req.propertyId);
       const result = await RoomModel.deleteRoom(id, editedBy, req.propertyId);
-      
+
       if (result) {
+        const number = before ? before.ROOM_NUMBER : id;
+        writeRoomLog(req, 'ROOM_DELETE', `Room deleted — Room ${number}`, number);
         res.json({
           success: true,
           message: 'Room deleted successfully'

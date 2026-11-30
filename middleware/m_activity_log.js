@@ -304,7 +304,7 @@ function auditTrail(opts = {}) {
         if (preBookingId) beforeSnapshot = await race(ActivityLogModel.snapshotForAudit(preBookingId), 2500);
       } else if (plannedAction === 'ROOM_STATUS_UPDATE') {
         const rk = pickRoomKey(req, null, null) || urlRoomKey(req);
-        if (rk) beforeRoom = await race(ActivityLogModel.roomContext(rk), 2000);
+        if (rk) beforeRoom = await race(ActivityLogModel.roomContext(rk, req.propertyId), 2000);
       } else if (plannedAction === 'MOVE_TO_OCCUPIED') {
         pendingMoves = await race(ActivityLogModel.pendingCheckInsSnapshot(), 2500);
       }
@@ -374,7 +374,7 @@ function auditTrail(opts = {}) {
             const roomKey = pickRoomKey(req, capturedParams, parsedResponse);
             if (roomKey) {
               roomCtx = await Promise.race([
-                ActivityLogModel.roomContext(roomKey),
+                ActivityLogModel.roomContext(roomKey, req.propertyId),
                 new Promise((resolve) => setTimeout(() => resolve(null), 2000))
               ]).catch(() => null);
               if (roomCtx) {

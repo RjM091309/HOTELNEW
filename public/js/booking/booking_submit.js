@@ -124,6 +124,9 @@ $(document).ready(function () {
       const paymentStatus = $('#paymentStatus').val();
       const roomPrice = $('#baseprice').val();
       const qty = $('#diffindays').val();
+      // the price of each night (weekday / weekend), kept with the bill
+      const rateNow = typeof getRoomRateDetails === 'function' ? getRoomRateDetails() : null;
+      const nightRates = rateNow && rateNow.nightPrices && rateNow.nightPrices.length ? JSON.stringify(rateNow.nightPrices) : '';
       const nationality = ($('#nationality').val() || '').trim();
       const txtGuestID = $('#guestID').val();
       const bookingRoute = $('#bookingRoute').val();
@@ -235,7 +238,7 @@ $(document).ready(function () {
           flightNumber, dropoffFlightNumber, pickupDate, passengerCount,
           extraBedQty, extraBedPrice, extraBfAdultQty, extraBfAdultPrice, extraBfKidQty, extraBfKidPrice,
           discount: discountAmount, discountRemarks, seniorPwdDiscount, seniorPwdDiscountPercent, reservationFee: reservationFeeAmount, lateCheckoutFee,
-          isLongTermStay, roomChangeNote, isContractedRate
+          isLongTermStay, roomChangeNote, isContractedRate, nightRates
         },
         success: function (response) {
             console.log('Booking response:', response);
