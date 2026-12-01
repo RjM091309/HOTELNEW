@@ -108,7 +108,7 @@ function setupModalHandlers() {
             });
             $('#addPassword, #addConfirmPassword').attr({
                 'autocomplete': 'new-password',
-                'name': function(idx, old){ return old === 'password' ? 'new-password' : 'confirm-new-password'; }
+                'name': function(idx, old){ return old === 'password' ? 'new-password' : 'confirm-new-password'; } // security-audit: ignore autocomplete attribute names (new-password), not a secret
             });
             // Initialize room list if needed
             ensureRoomsLoaded().then(() => handleRoleDependentFields('add'));
