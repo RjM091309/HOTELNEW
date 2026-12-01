@@ -34,6 +34,15 @@ function parseAddBookingDateRange(daterange) {
   return { checkIn: checkIn || '-', checkOut: checkOut || '-' };
 }
 
+// a saved booking shows in the booking list it was added from
+$(document).off('ajaxSuccess.addBookingList').on('ajaxSuccess.addBookingList', function (event, xhr, settings) {
+  if (!settings || settings.url !== '/booking/add_booking') return;
+  if (!xhr.responseJSON || xhr.responseJSON.success === false) return;
+  ['#booking_tbl', '#agency_booking_tbl'].forEach(function (selector) {
+    if ($.fn.DataTable && $.fn.DataTable.isDataTable(selector)) $(selector).DataTable().ajax.reload(null, false);
+  });
+});
+
 $(document).ready(function () {
     $('#addbooking').off('submit').on('submit', function (e) {
       e.preventDefault();

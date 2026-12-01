@@ -2072,10 +2072,13 @@
   let pendingCalendarStart = null;
   let pendingCalendarEnd = null;
   let isCalendarDirectSelection = false; // true once rooms came from the calendar hand-off
+  let requestedRoomCount = 0;            // "No. of Rooms" of Add Booking
+  let pendingFromAddBooking = null;      // what Add Booking hands over, filled in once this window is open
 
   function getGroupRoomSelectionTarget() {
     const bedTarget = (groupRequiredBed1 || 0) + (groupRequiredBed2 || 0);
     if (bedTarget > 0) return bedTarget;
+    if (requestedRoomCount > 0) return requestedRoomCount;
     if (isCalendarDirectSelection && pendingCalendarRoomIds.length) {
       return pendingCalendarRoomIds.length;
     }
@@ -2785,6 +2788,7 @@
   }
 
   function resetGroupForm() {
+    requestedRoomCount = 0;
     $('#groupBookingForm')[0].reset();
     $('#groupSelectedRooms').val('');
     $('#groupSelectedRoomPrices').val('');
@@ -2878,7 +2882,7 @@
       mode: 'range',
       dateFormat: 'M d, Y',
       showMonths: 2,
-      minDate: 'today',
+      minDate: window.hotelDayStart(),   // until 6 AM yesterday can still be booked
       onClose: function(selectedDates, dateStr, instance) {
         if (selectedDates.length === 2) {
           const startDate = selectedDates[0];
@@ -4488,7 +4492,9 @@
       const bedType = room ? parseInt(room.ROOM_BED, 10) : null;
 
       // Only disable rooms that are NOT needed
-      if (groupRequiredBed2 === 0 && bedType === 2) {
+      // (rooms asked for by number only, from Add Booking: any bed type)
+      const byCountOnly = requestedRoomCount > 0 && !groupRequiredBed1 && !groupRequiredBed2;
+      if (!byCountOnly && groupRequiredBed2 === 0 && bedType === 2) {
         // If 0 2-bed rooms needed, disable all 2-bed rooms only  
         $(this).prop('checked', false).prop('disabled', true);
         groupManualSelectedRooms = groupManualSelectedRooms.filter(id => normalizeRoomId(id) !== roomId);
@@ -4751,6 +4757,65 @@
   }
   window.openGroupBookingFromCalendar = openGroupBookingFromCalendar;
 
+  // Add Booking with 2 or more rooms (see add_booking.ejs)
+  window.openGroupBookingForCount = function(details) {
+    clearGroupBookingCalendarHandoff();
+    pendingFromAddBooking = details;
+    openGroupBookingFromCalendar([], details.start, details.end);
+  };
+
+  // fills the window with what came from Add Booking, then lists the free rooms of those dates to pick from
+  function applyFromAddBooking(details) {
+    requestedRoomCount = details.count;
+    const nights = Math.max(1, Math.round((details.end.getTime() - details.start.getTime()) / (1000 * 3600 * 24)));
+    groupFlatpickrInstance.setDate([details.start, details.end], false);
+    $('#groupNights').val(nights);
+    const rangeText = groupFlatpickrInstance.formatDate(details.start, 'M d, Y') + ' to ' + groupFlatpickrInstance.formatDate(details.end, 'M d, Y');
+    $('#groupDaterange').val(`${rangeText} (${nights} night/s)`).trigger('change');
+    if (details.name) $('#groupName').val(details.name);
+    if (details.contact) {
+      if (window.ContactChannel) window.ContactChannel.setFields('#groupContactChannel', '#groupContact', details.contact);
+      else $('#groupContact').val(details.contact);
+    }
+    $('#groupRemarks').val(details.remarks);
+    if (details.checkInStatus) $('#groupCheckInStatus').val(details.checkInStatus).trigger('change');
+    if (details.checkOutStatus) $('#groupCheckOutStatus').val(details.checkOutStatus).trigger('change');
+    if (details.rate && $('#groupBookingRoute option').filter(function() { return this.value === details.rate && !this.disabled; }).length) {
+      $('#groupBookingRoute').val(details.rate).trigger('change');
+    }
+    updateGroupWeekendToggleVisibility();
+
+    $.ajax({
+      url: '/booking/find_consecutive_rooms',
+      type: 'POST',
+      data: {
+        startDate: groupFlatpickrInstance.formatDate(details.start, 'M d, Y'),
+        endDate: groupFlatpickrInstance.formatDate(details.end, 'M d, Y'),
+        neededRooms: details.count, floorNumber: '', bed1Needed: 0, bed2Needed: 0,
+        bookingRoute: $('#groupBookingRoute').val() || 'walk-in',
+        checkInStatus: $('#groupCheckInStatus').val(), checkOutStatus: $('#groupCheckOutStatus').val()
+      },
+      success: function(response) {
+        const data = (response && response.data) || {};
+        const available = data.availableRooms || [];
+        displayGroupRoomResults({ consecutiveBlocks: [], nonConsecutiveBlocks: [], availableRooms: available,
+          unassignedConflicts: data.unassignedConflicts || [] }, null, true);
+        if (details.roomId) {
+          const wanted = normalizeRoomId(details.roomId);
+          const box = $('#groupRoomsList .group-manual-checkbox').filter(function() { return normalizeRoomId($(this).attr('data-room-id')) === wanted; }).first();
+          if (box.length) box.prop('checked', true).trigger('change');
+        }
+        updateManualSelectionInfo();
+        if (available.length < details.count) {
+          Swal.fire('Not enough free rooms', `Only ${available.length} room(s) are free for these dates; you asked for ${details.count}.`, 'warning');
+        }
+      },
+      error: function() {
+        Swal.fire('Error', 'Could not load the free rooms. Use Search Rooms.', 'error');
+      }
+    });
+  }
+
   $(document).ready(function() {
     initializeGroupFlatpickr();
     loadGroupGuestTypes();
@@ -4813,6 +4878,11 @@
         $('#groupDaterange').val(`${rangeText} (${nights} night/s)`);
 
         fetchAndSelectCalendarRooms();
+      }
+      if (pendingFromAddBooking) {
+        const details = pendingFromAddBooking;
+        pendingFromAddBooking = null;
+        applyFromAddBooking(details);
       }
     });
 

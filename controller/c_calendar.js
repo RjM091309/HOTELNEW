@@ -308,7 +308,7 @@ class CalendarController {
     if (checkIn && checkOut) {
       const checkInDate = new Date(checkIn);
       const checkOutDate = new Date(checkOut);
-      const today = new Date();
+      const today = new Date(Date.now() - 6 * 3600 * 1000);   // hotel day: until 6 AM yesterday is still running
       today.setHours(0, 0, 0, 0);
 
       if (isNaN(checkInDate.getTime()) || isNaN(checkOutDate.getTime())) {

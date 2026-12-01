@@ -3342,8 +3342,7 @@ const findHeader = setInterval(() => {
         }
         const startOk = new Date(info.start);
         startOk.setHours(0, 0, 0, 0);
-        const todayOk = new Date();
-        todayOk.setHours(0, 0, 0, 0);
+        const todayOk = window.hotelDayStart();   // until 6 AM yesterday can still be booked
         if (startOk < todayOk) {
           calendar.unselect();
           return;
@@ -3360,9 +3359,8 @@ const findHeader = setInterval(() => {
 
       const modal = $('#modal-addbooking');
 
-      // Check if selected date is in the past
-      const today = new Date();
-      today.setHours(0, 0, 0, 0); // Reset time to start of day for comparison
+      // Check if selected date is in the past (until 6 AM yesterday is still the running hotel day)
+      const today = window.hotelDayStart();
 
       const selectedStartDate = new Date(info.start);
       selectedStartDate.setHours(0, 0, 0, 0); // Reset time to start of day for comparison

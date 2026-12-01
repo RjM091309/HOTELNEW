@@ -67,8 +67,7 @@ function applyRoomCheckerRangeHighlight() {
 }
 
 function handleRoomCheckerDateClick(info) {
-  const todayStart = new Date();
-  todayStart.setHours(0, 0, 0, 0);
+  const todayStart = window.hotelDayStart();   // until 6 AM yesterday can still be booked
   if (info.date < todayStart) return;
 
   const isFirstClick = !roomCheckerPendingAnchor;

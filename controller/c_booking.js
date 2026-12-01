@@ -937,7 +937,9 @@ class BookingController {
       // Regular so they don't get mislabelled as Late Check-In / Check-Out.
       const holdPendingFlag = holdPending === true || holdPending === 1 || holdPending === '1'
         || String(holdPending || '').toLowerCase() === 'true';
-      const effCheckInStatus = holdPendingFlag ? 1 : checkInStatus;
+      // a stay that started before today's date (booked after midnight) is a Late Check-In
+      const startedBeforeToday = moment(startDateStr, 'MMM DD, YYYY').isBefore(moment(), 'day');
+      const effCheckInStatus = holdPendingFlag ? 1 : startedBeforeToday ? 0 : checkInStatus;
       const effCheckOutStatus = holdPendingFlag ? 0 : checkOutStatus;
 
       // Set checkout time based on checkOutStatus
@@ -958,6 +960,15 @@ class BookingController {
       if (room_id && !isMaintenanceBooking) {
         const ooo = await BookingModel.findOutOfOrderRoom({ roomIds: [room_id], propertyId: req.propertyId });
         if (ooo) return res.status(409).json({ success: false, message: `Room ${ooo.roomNumber} is ${ooo.label || 'Out of order'}, so it cannot be booked. Set it to Available in Rooms first.` });
+      }
+      if (room_id && !isMaintenanceBooking && !isDirectReservation) {
+        const taken = await BookingModel.findRoomStayConflict(room_id, checkInDate, checkOutDate);
+        if (taken) {
+          return res.status(409).json({
+            success: false,
+            message: `Room ${taken.roomNumber} is already booked from ${taken.checkIn} to ${taken.checkOut} (${taken.guestName || 'another guest'}). Pick another room or dates.`
+          });
+        }
       }
       if (room_id && !isMaintenanceBooking) {
         const eciConflict = await BookingModel.findEarlyCheckInConflict(room_id, checkOutDate);
@@ -2248,7 +2259,9 @@ class BookingController {
         bookingRoute,
         guestType,
         guestLevel,
-        checkInStatus,
+        // a stay that started before today's date (booked after midnight) is a Late Check-In
+        checkInStatus: !(holdPending === true || holdPending === 1 || ['1', 'true'].includes(String(holdPending || '').toLowerCase()))
+          && moment(String(daterange || '').split(' to ')[0].trim(), 'MMM DD, YYYY').isBefore(moment(), 'day') ? 0 : checkInStatus,
         checkOutStatus,
         holdPending,
         remarks,

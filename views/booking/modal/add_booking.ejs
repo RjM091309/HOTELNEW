@@ -40,10 +40,17 @@
 
                     <div class="row p-t-20">
 
-                        <div class="col-lg-6">
+                        <div class="col-lg-6" id="divAddDaterange">
                             <div class="form-group">
                                 <label class="form-label">Select Date From To</label>
                                 <input class="form-control flatpickr-input" type="text" id="daterange" name="daterange" required>
+                            </div>
+                        </div>
+                        <!-- 2 or more rooms = a group booking (shown where the Group Booking window is on the page) -->
+                        <div class="col-lg-2" id="divAddRoomCount" style="display: none;">
+                            <div class="form-group">
+                                <label class="form-label" for="addRoomCount">No. of Rooms</label>
+                                <input class="form-control" type="number" id="addRoomCount" min="1" max="99" step="1" value="1" inputmode="numeric" autocomplete="off">
                             </div>
                         </div>
                         <% if (!isPoolVillaBooking) { %>
@@ -62,6 +69,11 @@
                                 <input class="form-control" type="text" id="bedCount" name="bedCount" readonly>
                             </div>
                         </div>
+                    </div>
+
+                    <div id="addGroupNotice" class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3" style="display: none !important; padding: 10px 14px; border: 1px solid rgba(232, 89, 12, 0.55); border-radius: 8px; background: rgba(232, 89, 12, 0.12);">
+                        <span id="addGroupNoticeText"></span>
+                        <button type="button" class="btn btn-primary btn-sm" id="btnContinueAsGroup"><i class="fa fa-users"></i> Continue to Group Booking</button>
                     </div>
 
                         <div id="divaddFloor" class="col-lg-4">
@@ -610,7 +622,7 @@
 		document.body.appendChild(bookingScript);
 		bookingScript.onload = function() {
 			var bookingBillingScript = document.createElement('script');
-			bookingBillingScript.src = '/js/booking/add_booking.js?v=night-rates-2';
+			bookingBillingScript.src = '/js/booking/add_booking.js?v=popup-close-1';
 			document.body.appendChild(bookingBillingScript);
 		};
 
@@ -620,7 +632,7 @@
 		document.body.appendChild(maintenanceScript);
 		maintenanceScript.onload = function() {
 			var submitScript = document.createElement('script');
-			submitScript.src = '/js/booking/booking_submit.js?v=night-rates-1';
+			submitScript.src = '/js/booking/booking_submit.js?v=list-add-1';
 			document.body.appendChild(submitScript);
 		};
 
@@ -719,6 +731,69 @@
             $('#extraBedPrice').val('');
         });
     });
+})();
+</script>
+
+<script>
+// ================================
+// NUMBER OF ROOMS (Add Booking): 2 or more continues in the Group Booking window
+// ================================
+(function () {
+    const modalOf = (id) => document.getElementById(id);
+    const rooms = () => Math.max(1, parseInt($('#addRoomCount').val(), 10) || 1);
+    const offered = () => !!modalOf('modal-add-group-booking') && typeof window.openGroupBookingForCount === 'function'
+        && $('#directReservationFlag').val() !== 'true';
+
+    function layout() {
+        const show = offered();
+        $('#divAddRoomCount').toggle(show);
+        // the first row stays on one line
+        $('#divAddDaterange').toggleClass('col-lg-6', !show).toggleClass('col-lg-5', show);
+        $('#divbedCount').toggleClass('col-lg-3', !show).toggleClass('col-lg-2', show);
+        notice();
+    }
+    function notice() {
+        const count = rooms();
+        const group = offered() && count > 1;
+        const box = modalOf('addGroupNotice');
+        if (!box) return;
+        box.style.setProperty('display', group ? 'flex' : 'none', 'important');
+        $('#addGroupNoticeText').text(group ? count + ' rooms = group booking. Your dates, guest and chosen room go with you.' : '');
+    }
+    function continueAsGroup() {
+        const parts = String($('#daterange').val() || '').split(' to ');
+        const start = new Date(parts[0]);
+        const end = new Date(String(parts[1] || '').split('(')[0]);
+        if (parts.length < 2 || isNaN(start) || isNaN(end)) {
+            Swal.fire('Dates first', 'Select the check-in and check-out dates, then continue.', 'warning');
+            return;
+        }
+        // read everything before this window closes (closing clears it)
+        const details = {
+            count: rooms(), start: start, end: end, roomId: parseInt($('#addroom').val(), 10) || null,
+            name: ($('#txtFullNameAdd').val() || '').trim(),
+            contact: window.ContactChannel ? window.ContactChannel.getValue('#contactChannel', '#txtNumber') : ($('#txtNumber').val() || ''),
+            checkInStatus: $('#checkInStatus').val(), checkOutStatus: $('#checkOutStatus').val(),
+            rate: $('#bookingRoute').val(), remarks: $('#bookingRemarks').val() || ''
+        };
+        const add = modalOf('modal-addbooking');
+        add.addEventListener('hidden.bs.modal', function () { window.openGroupBookingForCount(details); }, { once: true });
+        bootstrap.Modal.getOrCreateInstance(add).hide();
+    }
+
+    $(document).ready(function () {
+        $('#modal-addbooking').on('show.bs.modal', function () { $('#addRoomCount').val(1); layout(); });
+        $('#modal-addbooking').on('shown.bs.modal', function () { setTimeout(layout, 150); });
+        $(document).on('input change', '#addRoomCount', notice);
+        $(document).on('click', '#btnContinueAsGroup', continueAsGroup);
+    });
+    // Save with 2 or more rooms goes to the group booking too (never saves just one of them)
+    document.addEventListener('submit', function (e) {
+        if (!e.target || e.target.id !== 'addbooking' || !offered() || rooms() < 2) return;
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        continueAsGroup();
+    }, true);
 })();
 </script>
 
@@ -1216,6 +1291,10 @@
 /* Stacked modal fix: modals opened on top of Add Booking */
 .modal-backdrop + .modal-backdrop {
     z-index: 1065 !important;
+}
+/* the "Booking Details" popup (booked dates of the picked room) sits above that second dark layer - under it, it could not be closed */
+#pendingBookingsModal {
+    z-index: 1070 !important;
 }
 
 #modal-addbooking .modal-content {

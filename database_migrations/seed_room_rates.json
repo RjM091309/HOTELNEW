@@ -1,0 +1,3356 @@
+{
+ "properties": [
+  {
+   "code": "main",
+   "roomTypes": [
+    {
+     "name": "King Bedroom",
+     "rates": [
+      {
+       "SEASON": "lean",
+       "CATEGORY": "agency",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "no",
+       "AMOUNT": 2700
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "agency",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "one",
+       "AMOUNT": 2900
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "agency",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "two",
+       "AMOUNT": 3200
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "agency",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "no",
+       "AMOUNT": 3200
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "agency",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "one",
+       "AMOUNT": 3400
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "agency",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "two",
+       "AMOUNT": 3700
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "employee",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "no",
+       "AMOUNT": 2310
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "employee",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "one",
+       "AMOUNT": 2450
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "employee",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "two",
+       "AMOUNT": 2660
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "employee",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "no",
+       "AMOUNT": 2660
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "employee",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "one",
+       "AMOUNT": 2800
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "employee",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "two",
+       "AMOUNT": 3010
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "long_term",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "no",
+       "AMOUNT": 3201
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "long_term",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "one",
+       "AMOUNT": 3395
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "long_term",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "two",
+       "AMOUNT": 3686
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "long_term",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "no",
+       "AMOUNT": 3201
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "long_term",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "one",
+       "AMOUNT": 3395
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "long_term",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "two",
+       "AMOUNT": 3686
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "long_term_15",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "no",
+       "AMOUNT": 3135
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "long_term_15",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "one",
+       "AMOUNT": 3325
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "long_term_15",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "two",
+       "AMOUNT": 3610
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "long_term_15",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "no",
+       "AMOUNT": 3135
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "long_term_15",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "one",
+       "AMOUNT": 3325
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "long_term_15",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "two",
+       "AMOUNT": 3610
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "long_term_20",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "no",
+       "AMOUNT": 3069
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "long_term_20",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "one",
+       "AMOUNT": 3255
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "long_term_20",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "two",
+       "AMOUNT": 3534
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "long_term_20",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "no",
+       "AMOUNT": 3069
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "long_term_20",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "one",
+       "AMOUNT": 3255
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "long_term_20",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "two",
+       "AMOUNT": 3534
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "long_term_25",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "no",
+       "AMOUNT": 3003
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "long_term_25",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "one",
+       "AMOUNT": 3185
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "long_term_25",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "two",
+       "AMOUNT": 3458
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "long_term_25",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "no",
+       "AMOUNT": 3003
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "long_term_25",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "one",
+       "AMOUNT": 3185
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "long_term_25",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "two",
+       "AMOUNT": 3458
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "long_term_30",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "no",
+       "AMOUNT": 2970
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "long_term_30",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "one",
+       "AMOUNT": 3150
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "long_term_30",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "two",
+       "AMOUNT": 3420
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "long_term_30",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "no",
+       "AMOUNT": 2970
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "long_term_30",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "one",
+       "AMOUNT": 3150
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "long_term_30",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "two",
+       "AMOUNT": 3420
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "long_term_over30",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "no",
+       "AMOUNT": 2874
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "long_term_over30",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "one",
+       "AMOUNT": 3048
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "long_term_over30",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "two",
+       "AMOUNT": 3310
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "long_term_over30",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "no",
+       "AMOUNT": 2874
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "long_term_over30",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "one",
+       "AMOUNT": 3048
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "long_term_over30",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "two",
+       "AMOUNT": 3310
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "senior_special",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "no",
+       "AMOUNT": 2640
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "senior_special",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "one",
+       "AMOUNT": 2800
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "senior_special",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "two",
+       "AMOUNT": 3040
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "senior_special",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "no",
+       "AMOUNT": 3040
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "senior_special",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "one",
+       "AMOUNT": 3200
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "senior_special",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "two",
+       "AMOUNT": 3440
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "tenant",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "no",
+       "AMOUNT": 2805
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "tenant",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "one",
+       "AMOUNT": 2975
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "tenant",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "two",
+       "AMOUNT": 3230
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "tenant",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "no",
+       "AMOUNT": 3230
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "tenant",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "one",
+       "AMOUNT": 3400
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "tenant",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "two",
+       "AMOUNT": 3655
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "vip",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "no",
+       "AMOUNT": 2640
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "vip",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "one",
+       "AMOUNT": 2800
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "vip",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "two",
+       "AMOUNT": 3040
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "vip",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "no",
+       "AMOUNT": 3040
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "vip",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "one",
+       "AMOUNT": 3200
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "vip",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "two",
+       "AMOUNT": 3440
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "walk_in",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "no",
+       "AMOUNT": 3300
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "walk_in",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "one",
+       "AMOUNT": 3500
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "walk_in",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "two",
+       "AMOUNT": 3800
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "walk_in",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "no",
+       "AMOUNT": 3800
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "walk_in",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "one",
+       "AMOUNT": 4000
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "walk_in",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "two",
+       "AMOUNT": 4300
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "agency",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "no",
+       "AMOUNT": 3200
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "agency",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "one",
+       "AMOUNT": 3400
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "agency",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "two",
+       "AMOUNT": 3700
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "agency",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "no",
+       "AMOUNT": 3700
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "agency",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "one",
+       "AMOUNT": 3900
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "agency",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "two",
+       "AMOUNT": 4200
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "employee",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "no",
+       "AMOUNT": 2810
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "employee",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "one",
+       "AMOUNT": 2950
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "employee",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "two",
+       "AMOUNT": 3160
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "employee",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "no",
+       "AMOUNT": 3160
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "employee",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "one",
+       "AMOUNT": 3300
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "employee",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "two",
+       "AMOUNT": 3510
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "long_term",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "no",
+       "AMOUNT": 3201
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "long_term",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "one",
+       "AMOUNT": 3395
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "long_term",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "two",
+       "AMOUNT": 3686
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "long_term",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "no",
+       "AMOUNT": 3201
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "long_term",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "one",
+       "AMOUNT": 3395
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "long_term",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "two",
+       "AMOUNT": 3686
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "long_term_15",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "no",
+       "AMOUNT": 3135
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "long_term_15",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "one",
+       "AMOUNT": 3325
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "long_term_15",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "two",
+       "AMOUNT": 3610
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "long_term_15",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "no",
+       "AMOUNT": 3135
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "long_term_15",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "one",
+       "AMOUNT": 3325
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "long_term_15",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "two",
+       "AMOUNT": 3610
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "long_term_20",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "no",
+       "AMOUNT": 3069
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "long_term_20",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "one",
+       "AMOUNT": 3255
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "long_term_20",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "two",
+       "AMOUNT": 3534
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "long_term_20",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "no",
+       "AMOUNT": 3069
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "long_term_20",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "one",
+       "AMOUNT": 3255
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "long_term_20",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "two",
+       "AMOUNT": 3534
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "long_term_25",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "no",
+       "AMOUNT": 3003
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "long_term_25",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "one",
+       "AMOUNT": 3185
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "long_term_25",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "two",
+       "AMOUNT": 3458
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "long_term_25",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "no",
+       "AMOUNT": 3003
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "long_term_25",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "one",
+       "AMOUNT": 3185
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "long_term_25",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "two",
+       "AMOUNT": 3458
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "long_term_30",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "no",
+       "AMOUNT": 2970
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "long_term_30",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "one",
+       "AMOUNT": 3150
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "long_term_30",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "two",
+       "AMOUNT": 3420
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "long_term_30",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "no",
+       "AMOUNT": 2970
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "long_term_30",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "one",
+       "AMOUNT": 3150
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "long_term_30",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "two",
+       "AMOUNT": 3420
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "long_term_over30",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "no",
+       "AMOUNT": 2874
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "long_term_over30",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "one",
+       "AMOUNT": 3048
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "long_term_over30",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "two",
+       "AMOUNT": 3310
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "long_term_over30",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "no",
+       "AMOUNT": 2874
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "long_term_over30",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "one",
+       "AMOUNT": 3048
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "long_term_over30",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "two",
+       "AMOUNT": 3310
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "senior_special",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "no",
+       "AMOUNT": 3140
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "senior_special",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "one",
+       "AMOUNT": 3300
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "senior_special",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "two",
+       "AMOUNT": 3540
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "senior_special",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "no",
+       "AMOUNT": 3540
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "senior_special",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "one",
+       "AMOUNT": 3700
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "senior_special",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "two",
+       "AMOUNT": 3940
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "tenant",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "no",
+       "AMOUNT": 3305
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "tenant",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "one",
+       "AMOUNT": 3475
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "tenant",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "two",
+       "AMOUNT": 3730
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "tenant",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "no",
+       "AMOUNT": 3730
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "tenant",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "one",
+       "AMOUNT": 3900
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "tenant",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "two",
+       "AMOUNT": 4155
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "vip",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "no",
+       "AMOUNT": 3140
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "vip",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "one",
+       "AMOUNT": 3300
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "vip",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "two",
+       "AMOUNT": 3540
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "vip",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "no",
+       "AMOUNT": 3540
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "vip",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "one",
+       "AMOUNT": 3700
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "vip",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "two",
+       "AMOUNT": 3940
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "walk_in",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "no",
+       "AMOUNT": 3800
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "walk_in",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "one",
+       "AMOUNT": 4000
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "walk_in",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "two",
+       "AMOUNT": 4300
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "walk_in",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "no",
+       "AMOUNT": 4300
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "walk_in",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "one",
+       "AMOUNT": 4500
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "walk_in",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "two",
+       "AMOUNT": 4800
+      }
+     ]
+    },
+    {
+     "name": "Queen Bedroom",
+     "rates": [
+      {
+       "SEASON": "lean",
+       "CATEGORY": "agency",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "no",
+       "AMOUNT": 3100
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "agency",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "one",
+       "AMOUNT": 3300
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "agency",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "two",
+       "AMOUNT": 3600
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "agency",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "no",
+       "AMOUNT": 3600
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "agency",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "one",
+       "AMOUNT": 3800
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "agency",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "two",
+       "AMOUNT": 4100
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "employee",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "no",
+       "AMOUNT": 2590
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "employee",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "one",
+       "AMOUNT": 2730
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "employee",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "two",
+       "AMOUNT": 2940
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "employee",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "no",
+       "AMOUNT": 2940
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "employee",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "one",
+       "AMOUNT": 3080
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "employee",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "two",
+       "AMOUNT": 3290
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "long_term",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "no",
+       "AMOUNT": 3589
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "long_term",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "one",
+       "AMOUNT": 3783
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "long_term",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "two",
+       "AMOUNT": 4074
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "long_term",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "no",
+       "AMOUNT": 3589
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "long_term",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "one",
+       "AMOUNT": 3783
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "long_term",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "two",
+       "AMOUNT": 4074
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "long_term_15",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "no",
+       "AMOUNT": 3515
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "long_term_15",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "one",
+       "AMOUNT": 3705
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "long_term_15",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "two",
+       "AMOUNT": 3990
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "long_term_15",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "no",
+       "AMOUNT": 3515
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "long_term_15",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "one",
+       "AMOUNT": 3705
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "long_term_15",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "two",
+       "AMOUNT": 3990
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "long_term_20",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "no",
+       "AMOUNT": 3441
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "long_term_20",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "one",
+       "AMOUNT": 3627
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "long_term_20",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "two",
+       "AMOUNT": 3906
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "long_term_20",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "no",
+       "AMOUNT": 3441
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "long_term_20",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "one",
+       "AMOUNT": 3627
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "long_term_20",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "two",
+       "AMOUNT": 3906
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "long_term_25",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "no",
+       "AMOUNT": 3367
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "long_term_25",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "one",
+       "AMOUNT": 3549
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "long_term_25",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "two",
+       "AMOUNT": 3822
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "long_term_25",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "no",
+       "AMOUNT": 3367
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "long_term_25",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "one",
+       "AMOUNT": 3549
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "long_term_25",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "two",
+       "AMOUNT": 3822
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "long_term_30",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "no",
+       "AMOUNT": 3330
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "long_term_30",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "one",
+       "AMOUNT": 3510
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "long_term_30",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "two",
+       "AMOUNT": 3780
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "long_term_30",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "no",
+       "AMOUNT": 3330
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "long_term_30",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "one",
+       "AMOUNT": 3510
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "long_term_30",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "two",
+       "AMOUNT": 3780
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "long_term_over30",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "no",
+       "AMOUNT": 3223
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "long_term_over30",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "one",
+       "AMOUNT": 3397
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "long_term_over30",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "two",
+       "AMOUNT": 3658
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "long_term_over30",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "no",
+       "AMOUNT": 3223
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "long_term_over30",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "one",
+       "AMOUNT": 3397
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "long_term_over30",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "two",
+       "AMOUNT": 3658
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "senior_special",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "no",
+       "AMOUNT": 2960
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "senior_special",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "one",
+       "AMOUNT": 3120
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "senior_special",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "two",
+       "AMOUNT": 3360
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "senior_special",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "no",
+       "AMOUNT": 3360
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "senior_special",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "one",
+       "AMOUNT": 3520
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "senior_special",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "two",
+       "AMOUNT": 3760
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "tenant",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "no",
+       "AMOUNT": 3145
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "tenant",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "one",
+       "AMOUNT": 3315
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "tenant",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "two",
+       "AMOUNT": 3570
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "tenant",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "no",
+       "AMOUNT": 3570
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "tenant",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "one",
+       "AMOUNT": 3740
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "tenant",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "two",
+       "AMOUNT": 3995
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "vip",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "no",
+       "AMOUNT": 2960
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "vip",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "one",
+       "AMOUNT": 3120
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "vip",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "two",
+       "AMOUNT": 3360
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "vip",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "no",
+       "AMOUNT": 3360
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "vip",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "one",
+       "AMOUNT": 3520
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "vip",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "two",
+       "AMOUNT": 3760
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "walk_in",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "no",
+       "AMOUNT": 3700
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "walk_in",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "one",
+       "AMOUNT": 3900
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "walk_in",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "two",
+       "AMOUNT": 4200
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "walk_in",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "no",
+       "AMOUNT": 4200
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "walk_in",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "one",
+       "AMOUNT": 4400
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "walk_in",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "two",
+       "AMOUNT": 4700
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "agency",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "no",
+       "AMOUNT": 3600
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "agency",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "one",
+       "AMOUNT": 3800
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "agency",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "two",
+       "AMOUNT": 4100
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "agency",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "no",
+       "AMOUNT": 4100
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "agency",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "one",
+       "AMOUNT": 4300
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "agency",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "two",
+       "AMOUNT": 4600
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "employee",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "no",
+       "AMOUNT": 3090
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "employee",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "one",
+       "AMOUNT": 3230
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "employee",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "two",
+       "AMOUNT": 3440
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "employee",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "no",
+       "AMOUNT": 3440
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "employee",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "one",
+       "AMOUNT": 3580
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "employee",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "two",
+       "AMOUNT": 3790
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "long_term",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "no",
+       "AMOUNT": 3589
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "long_term",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "one",
+       "AMOUNT": 3783
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "long_term",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "two",
+       "AMOUNT": 4074
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "long_term",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "no",
+       "AMOUNT": 3589
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "long_term",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "one",
+       "AMOUNT": 3783
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "long_term",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "two",
+       "AMOUNT": 4074
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "long_term_15",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "no",
+       "AMOUNT": 3515
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "long_term_15",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "one",
+       "AMOUNT": 3705
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "long_term_15",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "two",
+       "AMOUNT": 3990
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "long_term_15",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "no",
+       "AMOUNT": 3515
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "long_term_15",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "one",
+       "AMOUNT": 3705
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "long_term_15",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "two",
+       "AMOUNT": 3990
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "long_term_20",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "no",
+       "AMOUNT": 3441
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "long_term_20",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "one",
+       "AMOUNT": 3627
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "long_term_20",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "two",
+       "AMOUNT": 3906
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "long_term_20",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "no",
+       "AMOUNT": 3441
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "long_term_20",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "one",
+       "AMOUNT": 3627
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "long_term_20",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "two",
+       "AMOUNT": 3906
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "long_term_25",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "no",
+       "AMOUNT": 3367
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "long_term_25",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "one",
+       "AMOUNT": 3549
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "long_term_25",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "two",
+       "AMOUNT": 3822
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "long_term_25",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "no",
+       "AMOUNT": 3367
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "long_term_25",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "one",
+       "AMOUNT": 3549
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "long_term_25",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "two",
+       "AMOUNT": 3822
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "long_term_30",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "no",
+       "AMOUNT": 3330
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "long_term_30",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "one",
+       "AMOUNT": 3510
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "long_term_30",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "two",
+       "AMOUNT": 3780
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "long_term_30",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "no",
+       "AMOUNT": 3330
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "long_term_30",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "one",
+       "AMOUNT": 3510
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "long_term_30",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "two",
+       "AMOUNT": 3780
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "long_term_over30",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "no",
+       "AMOUNT": 3223
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "long_term_over30",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "one",
+       "AMOUNT": 3397
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "long_term_over30",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "two",
+       "AMOUNT": 3658
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "long_term_over30",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "no",
+       "AMOUNT": 3223
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "long_term_over30",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "one",
+       "AMOUNT": 3397
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "long_term_over30",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "two",
+       "AMOUNT": 3658
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "senior_special",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "no",
+       "AMOUNT": 3460
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "senior_special",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "one",
+       "AMOUNT": 3620
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "senior_special",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "two",
+       "AMOUNT": 3860
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "senior_special",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "no",
+       "AMOUNT": 3860
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "senior_special",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "one",
+       "AMOUNT": 4020
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "senior_special",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "two",
+       "AMOUNT": 4260
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "tenant",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "no",
+       "AMOUNT": 3645
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "tenant",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "one",
+       "AMOUNT": 3815
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "tenant",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "two",
+       "AMOUNT": 4070
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "tenant",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "no",
+       "AMOUNT": 4070
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "tenant",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "one",
+       "AMOUNT": 4240
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "tenant",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "two",
+       "AMOUNT": 4495
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "vip",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "no",
+       "AMOUNT": 3460
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "vip",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "one",
+       "AMOUNT": 3620
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "vip",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "two",
+       "AMOUNT": 3860
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "vip",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "no",
+       "AMOUNT": 3860
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "vip",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "one",
+       "AMOUNT": 4020
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "vip",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "two",
+       "AMOUNT": 4260
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "walk_in",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "no",
+       "AMOUNT": 4200
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "walk_in",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "one",
+       "AMOUNT": 4400
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "walk_in",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "two",
+       "AMOUNT": 4700
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "walk_in",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "no",
+       "AMOUNT": 4700
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "walk_in",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "one",
+       "AMOUNT": 4900
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "walk_in",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "two",
+       "AMOUNT": 5200
+      }
+     ]
+    }
+   ],
+   "months": [
+    {
+     "MONTH_NO": 1,
+     "SEASON": "peak",
+     "SPLIT_DAY": null,
+     "SPLIT_SEASON": null
+    },
+    {
+     "MONTH_NO": 2,
+     "SEASON": "peak",
+     "SPLIT_DAY": null,
+     "SPLIT_SEASON": null
+    },
+    {
+     "MONTH_NO": 3,
+     "SEASON": "peak",
+     "SPLIT_DAY": null,
+     "SPLIT_SEASON": null
+    },
+    {
+     "MONTH_NO": 4,
+     "SEASON": "peak",
+     "SPLIT_DAY": null,
+     "SPLIT_SEASON": null
+    },
+    {
+     "MONTH_NO": 5,
+     "SEASON": "peak",
+     "SPLIT_DAY": null,
+     "SPLIT_SEASON": null
+    },
+    {
+     "MONTH_NO": 6,
+     "SEASON": "peak",
+     "SPLIT_DAY": null,
+     "SPLIT_SEASON": null
+    },
+    {
+     "MONTH_NO": 7,
+     "SEASON": "lean",
+     "SPLIT_DAY": null,
+     "SPLIT_SEASON": null
+    },
+    {
+     "MONTH_NO": 8,
+     "SEASON": "lean",
+     "SPLIT_DAY": null,
+     "SPLIT_SEASON": null
+    },
+    {
+     "MONTH_NO": 9,
+     "SEASON": "lean",
+     "SPLIT_DAY": null,
+     "SPLIT_SEASON": null
+    },
+    {
+     "MONTH_NO": 10,
+     "SEASON": "lean",
+     "SPLIT_DAY": 27,
+     "SPLIT_SEASON": "peak"
+    },
+    {
+     "MONTH_NO": 11,
+     "SEASON": "peak",
+     "SPLIT_DAY": null,
+     "SPLIT_SEASON": null
+    },
+    {
+     "MONTH_NO": 12,
+     "SEASON": "peak",
+     "SPLIT_DAY": null,
+     "SPLIT_SEASON": null
+    }
+   ]
+  },
+  {
+   "code": "pool_villa",
+   "roomTypes": [],
+   "months": [
+    {
+     "MONTH_NO": 1,
+     "SEASON": "peak",
+     "SPLIT_DAY": null,
+     "SPLIT_SEASON": null
+    },
+    {
+     "MONTH_NO": 2,
+     "SEASON": "peak",
+     "SPLIT_DAY": null,
+     "SPLIT_SEASON": null
+    },
+    {
+     "MONTH_NO": 3,
+     "SEASON": "peak",
+     "SPLIT_DAY": null,
+     "SPLIT_SEASON": null
+    },
+    {
+     "MONTH_NO": 4,
+     "SEASON": "lean",
+     "SPLIT_DAY": null,
+     "SPLIT_SEASON": null
+    },
+    {
+     "MONTH_NO": 5,
+     "SEASON": "lean",
+     "SPLIT_DAY": null,
+     "SPLIT_SEASON": null
+    },
+    {
+     "MONTH_NO": 6,
+     "SEASON": "lean",
+     "SPLIT_DAY": null,
+     "SPLIT_SEASON": null
+    },
+    {
+     "MONTH_NO": 7,
+     "SEASON": "lean",
+     "SPLIT_DAY": null,
+     "SPLIT_SEASON": null
+    },
+    {
+     "MONTH_NO": 8,
+     "SEASON": "lean",
+     "SPLIT_DAY": null,
+     "SPLIT_SEASON": null
+    },
+    {
+     "MONTH_NO": 9,
+     "SEASON": "lean",
+     "SPLIT_DAY": null,
+     "SPLIT_SEASON": null
+    },
+    {
+     "MONTH_NO": 10,
+     "SEASON": "lean",
+     "SPLIT_DAY": 27,
+     "SPLIT_SEASON": "peak"
+    },
+    {
+     "MONTH_NO": 11,
+     "SEASON": "peak",
+     "SPLIT_DAY": null,
+     "SPLIT_SEASON": null
+    },
+    {
+     "MONTH_NO": 12,
+     "SEASON": "peak",
+     "SPLIT_DAY": null,
+     "SPLIT_SEASON": null
+    }
+   ]
+  },
+  {
+   "code": "clark_central",
+   "roomTypes": [
+    {
+     "name": "King Bedroom",
+     "rates": [
+      {
+       "SEASON": "lean",
+       "CATEGORY": "agency",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "no",
+       "AMOUNT": 3600
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "agency",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "one",
+       "AMOUNT": 4100
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "agency",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "two",
+       "AMOUNT": 4600
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "agency",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "no",
+       "AMOUNT": 4100
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "agency",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "one",
+       "AMOUNT": 4600
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "agency",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "two",
+       "AMOUNT": 5100
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "contracted",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "no",
+       "AMOUNT": 3400
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "contracted",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "one",
+       "AMOUNT": 3900
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "contracted",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "two",
+       "AMOUNT": 4400
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "contracted",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "no",
+       "AMOUNT": 3900
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "contracted",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "one",
+       "AMOUNT": 4400
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "contracted",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "two",
+       "AMOUNT": 4900
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "walk_in",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "no",
+       "AMOUNT": 4200
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "walk_in",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "one",
+       "AMOUNT": 4700
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "walk_in",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "two",
+       "AMOUNT": 5200
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "walk_in",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "no",
+       "AMOUNT": 4700
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "walk_in",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "one",
+       "AMOUNT": 5200
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "walk_in",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "two",
+       "AMOUNT": 5700
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "agency",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "no",
+       "AMOUNT": 3600
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "agency",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "one",
+       "AMOUNT": 4100
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "agency",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "two",
+       "AMOUNT": 4600
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "agency",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "no",
+       "AMOUNT": 4100
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "agency",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "one",
+       "AMOUNT": 4600
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "agency",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "two",
+       "AMOUNT": 5100
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "contracted",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "no",
+       "AMOUNT": 3400
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "contracted",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "one",
+       "AMOUNT": 3900
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "contracted",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "two",
+       "AMOUNT": 4400
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "contracted",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "no",
+       "AMOUNT": 3900
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "contracted",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "one",
+       "AMOUNT": 4400
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "contracted",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "two",
+       "AMOUNT": 4900
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "walk_in",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "no",
+       "AMOUNT": 4200
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "walk_in",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "one",
+       "AMOUNT": 4700
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "walk_in",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "two",
+       "AMOUNT": 5200
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "walk_in",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "no",
+       "AMOUNT": 4700
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "walk_in",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "one",
+       "AMOUNT": 5200
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "walk_in",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "two",
+       "AMOUNT": 5700
+      }
+     ]
+    },
+    {
+     "name": "Queen Bedroom",
+     "rates": [
+      {
+       "SEASON": "lean",
+       "CATEGORY": "agency",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "no",
+       "AMOUNT": 4000
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "agency",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "one",
+       "AMOUNT": 4500
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "agency",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "two",
+       "AMOUNT": 5000
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "agency",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "no",
+       "AMOUNT": 4500
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "agency",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "one",
+       "AMOUNT": 5000
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "agency",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "two",
+       "AMOUNT": 5500
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "contracted",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "no",
+       "AMOUNT": 3800
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "contracted",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "one",
+       "AMOUNT": 4300
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "contracted",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "two",
+       "AMOUNT": 4800
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "contracted",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "no",
+       "AMOUNT": 4300
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "contracted",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "one",
+       "AMOUNT": 4800
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "contracted",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "two",
+       "AMOUNT": 5300
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "walk_in",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "no",
+       "AMOUNT": 4600
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "walk_in",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "one",
+       "AMOUNT": 5100
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "walk_in",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "two",
+       "AMOUNT": 5600
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "walk_in",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "no",
+       "AMOUNT": 5100
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "walk_in",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "one",
+       "AMOUNT": 5600
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "walk_in",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "two",
+       "AMOUNT": 6100
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "agency",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "no",
+       "AMOUNT": 4000
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "agency",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "one",
+       "AMOUNT": 4500
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "agency",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "two",
+       "AMOUNT": 5000
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "agency",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "no",
+       "AMOUNT": 4500
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "agency",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "one",
+       "AMOUNT": 5000
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "agency",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "two",
+       "AMOUNT": 5500
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "contracted",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "no",
+       "AMOUNT": 3800
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "contracted",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "one",
+       "AMOUNT": 4300
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "contracted",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "two",
+       "AMOUNT": 4800
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "contracted",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "no",
+       "AMOUNT": 4300
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "contracted",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "one",
+       "AMOUNT": 4800
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "contracted",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "two",
+       "AMOUNT": 5300
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "walk_in",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "no",
+       "AMOUNT": 4600
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "walk_in",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "one",
+       "AMOUNT": 5100
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "walk_in",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "two",
+       "AMOUNT": 5600
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "walk_in",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "no",
+       "AMOUNT": 5100
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "walk_in",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "one",
+       "AMOUNT": 5600
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "walk_in",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "two",
+       "AMOUNT": 6100
+      }
+     ]
+    },
+    {
+     "name": "1 Queen VIP",
+     "rates": [
+      {
+       "SEASON": "lean",
+       "CATEGORY": "agency",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "no",
+       "AMOUNT": 6500
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "agency",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "one",
+       "AMOUNT": 7000
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "agency",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "two",
+       "AMOUNT": 7500
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "agency",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "no",
+       "AMOUNT": 7000
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "agency",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "one",
+       "AMOUNT": 7500
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "agency",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "two",
+       "AMOUNT": 8000
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "contracted",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "no",
+       "AMOUNT": 6300
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "contracted",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "one",
+       "AMOUNT": 6800
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "contracted",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "two",
+       "AMOUNT": 7300
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "contracted",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "no",
+       "AMOUNT": 6800
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "contracted",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "one",
+       "AMOUNT": 7300
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "contracted",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "two",
+       "AMOUNT": 7800
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "walk_in",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "no",
+       "AMOUNT": 7100
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "walk_in",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "one",
+       "AMOUNT": 7600
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "walk_in",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "two",
+       "AMOUNT": 8100
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "walk_in",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "no",
+       "AMOUNT": 7600
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "walk_in",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "one",
+       "AMOUNT": 8100
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "walk_in",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "two",
+       "AMOUNT": 8600
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "agency",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "no",
+       "AMOUNT": 6500
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "agency",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "one",
+       "AMOUNT": 7000
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "agency",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "two",
+       "AMOUNT": 7500
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "agency",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "no",
+       "AMOUNT": 7000
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "agency",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "one",
+       "AMOUNT": 7500
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "agency",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "two",
+       "AMOUNT": 8000
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "contracted",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "no",
+       "AMOUNT": 6300
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "contracted",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "one",
+       "AMOUNT": 6800
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "contracted",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "two",
+       "AMOUNT": 7300
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "contracted",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "no",
+       "AMOUNT": 6800
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "contracted",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "one",
+       "AMOUNT": 7300
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "contracted",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "two",
+       "AMOUNT": 7800
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "walk_in",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "no",
+       "AMOUNT": 7100
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "walk_in",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "one",
+       "AMOUNT": 7600
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "walk_in",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "two",
+       "AMOUNT": 8100
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "walk_in",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "no",
+       "AMOUNT": 7600
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "walk_in",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "one",
+       "AMOUNT": 8100
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "walk_in",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "two",
+       "AMOUNT": 8600
+      }
+     ]
+    },
+    {
+     "name": "2 King VIP",
+     "rates": [
+      {
+       "SEASON": "lean",
+       "CATEGORY": "agency",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "no",
+       "AMOUNT": 7200
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "agency",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "one",
+       "AMOUNT": 8200
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "agency",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "two",
+       "AMOUNT": 9200
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "agency",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "no",
+       "AMOUNT": 9000
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "agency",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "one",
+       "AMOUNT": 10000
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "agency",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "two",
+       "AMOUNT": 11000
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "contracted",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "no",
+       "AMOUNT": 7000
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "contracted",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "one",
+       "AMOUNT": 8000
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "contracted",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "two",
+       "AMOUNT": 9000
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "contracted",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "no",
+       "AMOUNT": 8800
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "contracted",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "one",
+       "AMOUNT": 9800
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "contracted",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "two",
+       "AMOUNT": 10800
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "walk_in",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "no",
+       "AMOUNT": 8400
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "walk_in",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "one",
+       "AMOUNT": 9400
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "walk_in",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "two",
+       "AMOUNT": 10400
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "walk_in",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "no",
+       "AMOUNT": 10200
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "walk_in",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "one",
+       "AMOUNT": 11200
+      },
+      {
+       "SEASON": "lean",
+       "CATEGORY": "walk_in",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "two",
+       "AMOUNT": 12200
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "agency",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "no",
+       "AMOUNT": 7200
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "agency",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "one",
+       "AMOUNT": 8200
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "agency",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "two",
+       "AMOUNT": 9200
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "agency",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "no",
+       "AMOUNT": 9000
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "agency",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "one",
+       "AMOUNT": 10000
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "agency",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "two",
+       "AMOUNT": 11000
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "contracted",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "no",
+       "AMOUNT": 7000
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "contracted",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "one",
+       "AMOUNT": 8000
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "contracted",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "two",
+       "AMOUNT": 9000
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "contracted",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "no",
+       "AMOUNT": 8800
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "contracted",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "one",
+       "AMOUNT": 9800
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "contracted",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "two",
+       "AMOUNT": 10800
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "walk_in",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "no",
+       "AMOUNT": 8400
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "walk_in",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "one",
+       "AMOUNT": 9400
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "walk_in",
+       "DAY_RANGE": "weekday",
+       "BREAKFAST": "two",
+       "AMOUNT": 10400
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "walk_in",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "no",
+       "AMOUNT": 10200
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "walk_in",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "one",
+       "AMOUNT": 11200
+      },
+      {
+       "SEASON": "peak",
+       "CATEGORY": "walk_in",
+       "DAY_RANGE": "weekend",
+       "BREAKFAST": "two",
+       "AMOUNT": 12200
+      }
+     ]
+    }
+   ],
+   "months": [
+    {
+     "MONTH_NO": 1,
+     "SEASON": "peak",
+     "SPLIT_DAY": null,
+     "SPLIT_SEASON": null
+    },
+    {
+     "MONTH_NO": 2,
+     "SEASON": "peak",
+     "SPLIT_DAY": null,
+     "SPLIT_SEASON": null
+    },
+    {
+     "MONTH_NO": 3,
+     "SEASON": "peak",
+     "SPLIT_DAY": null,
+     "SPLIT_SEASON": null
+    },
+    {
+     "MONTH_NO": 4,
+     "SEASON": "peak",
+     "SPLIT_DAY": null,
+     "SPLIT_SEASON": null
+    },
+    {
+     "MONTH_NO": 5,
+     "SEASON": "peak",
+     "SPLIT_DAY": null,
+     "SPLIT_SEASON": null
+    },
+    {
+     "MONTH_NO": 6,
+     "SEASON": "peak",
+     "SPLIT_DAY": null,
+     "SPLIT_SEASON": null
+    },
+    {
+     "MONTH_NO": 7,
+     "SEASON": "lean",
+     "SPLIT_DAY": null,
+     "SPLIT_SEASON": null
+    },
+    {
+     "MONTH_NO": 8,
+     "SEASON": "lean",
+     "SPLIT_DAY": null,
+     "SPLIT_SEASON": null
+    },
+    {
+     "MONTH_NO": 9,
+     "SEASON": "lean",
+     "SPLIT_DAY": null,
+     "SPLIT_SEASON": null
+    },
+    {
+     "MONTH_NO": 10,
+     "SEASON": "lean",
+     "SPLIT_DAY": 27,
+     "SPLIT_SEASON": "peak"
+    },
+    {
+     "MONTH_NO": 11,
+     "SEASON": "peak",
+     "SPLIT_DAY": null,
+     "SPLIT_SEASON": null
+    },
+    {
+     "MONTH_NO": 12,
+     "SEASON": "peak",
+     "SPLIT_DAY": null,
+     "SPLIT_SEASON": null
+    }
+   ]
+  }
+ ],
+ "poolVillaRates": [
+  {
+   "SEASON": "lean",
+   "CATEGORY": "agency",
+   "GUEST_COUNT": 3,
+   "AMOUNT": 10000
+  },
+  {
+   "SEASON": "lean",
+   "CATEGORY": "agency",
+   "GUEST_COUNT": 4,
+   "AMOUNT": 13000
+  },
+  {
+   "SEASON": "lean",
+   "CATEGORY": "agency",
+   "GUEST_COUNT": 5,
+   "AMOUNT": 16000
+  },
+  {
+   "SEASON": "lean",
+   "CATEGORY": "walk_in",
+   "GUEST_COUNT": 3,
+   "AMOUNT": 12000
+  },
+  {
+   "SEASON": "lean",
+   "CATEGORY": "walk_in",
+   "GUEST_COUNT": 4,
+   "AMOUNT": 15000
+  },
+  {
+   "SEASON": "lean",
+   "CATEGORY": "walk_in",
+   "GUEST_COUNT": 5,
+   "AMOUNT": 18000
+  },
+  {
+   "SEASON": "peak",
+   "CATEGORY": "agency",
+   "GUEST_COUNT": 4,
+   "AMOUNT": 15000
+  },
+  {
+   "SEASON": "peak",
+   "CATEGORY": "agency",
+   "GUEST_COUNT": 5,
+   "AMOUNT": 18000
+  },
+  {
+   "SEASON": "peak",
+   "CATEGORY": "walk_in",
+   "GUEST_COUNT": 4,
+   "AMOUNT": 17000
+  },
+  {
+   "SEASON": "peak",
+   "CATEGORY": "walk_in",
+   "GUEST_COUNT": 5,
+   "AMOUNT": 20000
+  }
+ ]
+}

@@ -1512,6 +1512,12 @@ async function runStartupMigrations() {
   } catch (error) {
     console.error('⚠️ Clark Central seed failed (app keeps starting):', error.message);
   }
+  // Clark Central: front rooms are Condo View, back rooms Mountain View. One time only (startup_once).
+  try {
+    await require('./clark_central_room_views').run();
+  } catch (error) {
+    console.error('⚠️ Clark Central room views failed (app keeps starting):', error.message);
+  }
   await runRoomStatusTenantMigration();
   // Main Stay: its room list brought in line with the floor plan (tenant units / numbers that don't exist) and its 3D building turned on.
   // One time only (startup_once); never stops the app from starting.
@@ -1519,6 +1525,13 @@ async function runStartupMigrations() {
     await require('./main_stay_building').run();
   } catch (error) {
     console.error('⚠️ Main Stay building migration failed (app keeps starting):', error.message);
+  }
+  // Default room rates (Main Stay, Pool Villa, Clark Central) for a database that has none. Existing rates are never
+  // touched. One time only (startup_once).
+  try {
+    await require('./seed_room_rates').importSeed();
+  } catch (error) {
+    console.error('⚠️ Default room rates failed (app keeps starting):', error.message);
   }
 
   console.log('✅ Startup database migrations complete');

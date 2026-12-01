@@ -762,7 +762,7 @@ function initializeFlatpickr() {
     flatpickrInstance = flatpickr("#daterange", {
         mode: "range",
         dateFormat: "M d, Y",
-        minDate: "today",
+        minDate: window.hotelDayStart(),   // until 6 AM yesterday can still be booked
         disable: unavailableDates.map(range => ({
             from: range.start,
             to: range.end
@@ -2475,7 +2475,14 @@ $(document).ready(function () {
                             }).then(() => {
                                 // After Swal is dismissed, show the modal
                                 $('#pendingBookingsTableBody').html(rows);
-                                $('#pendingBookingsModal').modal('show');
+                                // on its own at the end of the page, so it opens above Add Booking; closing it leaves Add Booking
+                                // open (and the page behind it still not scrolling)
+                                $('#pendingBookingsModal').appendTo('body')
+                                    .off('hidden.bs.modal.underAdd')
+                                    .on('hidden.bs.modal.underAdd', function () {
+                                        if ($('#modal-addbooking').hasClass('show')) $('body').addClass('modal-open');
+                                    })
+                                    .modal('show');
                             });
                         }
                     },

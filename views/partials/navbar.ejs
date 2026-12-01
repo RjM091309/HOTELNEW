@@ -689,7 +689,7 @@ if (document.getElementById('datePicker')) flatpickr("#datePicker", {
     altFormat: "M d, Y", // Format shown to the user (e.g., "Jan 6, 2025")
     dateFormat: "Y-m-d", // Format sent to the backend (e.g., "2025-01-06")
     mode: "range", // Allow range selection
-    minDate: "today", // Disable past dates
+    minDate: window.hotelDayStart(), // Disable past dates (until 6 AM yesterday is still the running hotel day)
     locale: { firstDayOfWeek: 1 }, // start week on Monday
     onClose: function (selectedDates, dateStr, instance) {
         if (selectedDates.length === 2) {

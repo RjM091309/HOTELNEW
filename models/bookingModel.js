@@ -1728,6 +1728,19 @@ class BookingModel {
     }
   }
 
+  // Another stay on this room during any of these nights (a stay that leaves on the day this one arrives is not one)
+  static async findRoomStayConflict(roomId, checkInDate, checkOutDate) {
+    const [row] = await queryDatabasePromise(
+      `SELECT r.ROOM_NUMBER AS roomNumber, c.NAME AS guestName,
+              DATE_FORMAT(b.CHECK_IN_DATE, '%b %d, %Y') AS checkIn, DATE_FORMAT(b.CHECK_OUT_DATE, '%b %d, %Y') AS checkOut
+         FROM booking b LEFT JOIN room r ON r.IDNo = b.ROOM_ID LEFT JOIN customer c ON c.IDNo = b.CUSTOMER_ID
+        WHERE b.ROOM_ID = ? AND b.ACTIVE = 1 AND COALESCE(b.IS_CANCELLED, 0) = 0
+          AND b.BOOKING_STATUS IN ('pending', 'check-In', 'maintenance')
+          AND DATE(b.CHECK_IN_DATE) < DATE(?) AND DATE(b.CHECK_OUT_DATE) > DATE(?)
+        ORDER BY b.CHECK_IN_DATE LIMIT 1`, [roomId, checkOutDate, checkInDate]);
+    return row || null;
+  }
+
   // Add new booking with all related data
   static async addBooking(bookingData) {
     const {
