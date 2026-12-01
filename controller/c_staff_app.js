@@ -17,6 +17,11 @@ const staffRealtime = require('../services/staffAppRealtime');
 const APPS = { housekeeping: 'Housekeeping' };
 const fail = (res, status, error, extra) => res.status(status).json(Object.assign({ error }, extra || {}));
 const isAdmin = (user) => Number(user.PERMISSIONS) === 1;
+/** The roles that may use the Housekeeping app: Housekeeping (4), and Admin (1). */
+const HOUSEKEEPING_ROLE = 4;
+const mayUseApp = (user) => isAdmin(user) || Number(user.PERMISSIONS) === HOUSEKEEPING_ROLE;
+/** Why an ended session ended, as the old phone tells its user. */
+const ENDED_MESSAGE = { 'other-device': 'This account signed in on another phone, so it was signed out here.' };
 
 function bearer(req) {
   const h = String(req.headers.authorization || '');
@@ -32,7 +37,12 @@ const wrap = (fn) => (req, res) => Promise.resolve(fn(req, res)).catch((e) => {
 // the signed-in session (and the app it is for), or a 401 answered
 async function session(req, res, appValue) {
   const s = await StaffAppModel.sessionOf(bearer(req));
-  if (!s) { fail(res, 401, 'Please sign in.'); return null; }
+  if (!s) {
+    const why = await StaffAppModel.endedReason(bearer(req)).catch(() => null);
+    if (why) fail(res, 401, ENDED_MESSAGE[why] || 'Please sign in.', { sessionEnded: why });
+    else fail(res, 401, 'Please sign in.');
+    return null;
+  }
   if (appValue && String(appValue).toLowerCase() !== s.app) { fail(res, 403, `This sign-in is for the ${APPS[s.app] || s.app} app.`); return null; }
   req.user = s.user;
   req.propertyId = s.propertyId;
@@ -56,9 +66,10 @@ function audit(req, s, entry) {
   ActivityLogModel.log(Object.assign({}, getRequestMeta(req), { module: 'housekeeping', userId: s.user.IDNo, userName: s.user.FULLNAME, propertyId: s.propertyId }, entry)).catch(() => {});
 }
 
-// what changed is told to the web screens (dashboard / calendar) and to the phones of the property
-function tell(req, s, what) {
-  try { const io = req.app.get('io'); if (io) io.emit('dashboard-updated', { source: 'housekeeping-app', propertyId: s.propertyId, action: what }); } catch (e) { /* their refresh still runs */ }
+// what changed is told to the web screens (dashboard / calendar) and to the phones of the property. `extra`: details for the front
+// desk's pop-up (public/js/hk-alerts.js): { roomNumber, by }.
+function tell(req, s, what, extra) {
+  try { const io = req.app.get('io'); if (io) io.emit('dashboard-updated', Object.assign({ source: 'housekeeping-app', propertyId: s.propertyId, propertyCode: s.propertyCode, action: what }, extra || {})); } catch (e) { /* their refresh still runs */ }
   staffRealtime.changed(s.propertyId);
   staffRealtime.tasks(s.propertyId);
 }
@@ -99,11 +110,19 @@ class StaffAppController {
       ActivityLogModel.log(Object.assign({}, getRequestMeta(req), { propertyId: where && where.property ? where.property.IDNo : null, module: 'auth', action: 'LOGIN_FAILED', status: 'FAILED', userName: username, description: `Failed sign-in to the ${APPS[app]} app` })).catch(() => {});
       return fail(res, 401, 'Incorrect username or password.');
     }
+    // the Housekeeping app is for Housekeeping accounts (and Admin)
+    if (!mayUseApp(user)) {
+      ActivityLogModel.log(Object.assign({}, getRequestMeta(req), { module: 'auth', action: 'LOGIN_FAILED', status: 'FAILED', userName: username, description: `Sign-in to the ${APPS[app]} app refused: not a Housekeeping account` })).catch(() => {});
+      return fail(res, 403, `Only Housekeeping accounts can use the ${APPS[app]} app. Ask an administrator to set your role to Housekeeping.`);
+    }
     const picked = await StaffAppModel.pickProperty(user, req.params.propertyCode);
     if (picked.error) return fail(res, 403, picked.error);
     const token = await StaffAppModel.createSession(user.IDNo, app, picked.property.IDNo);
+    // one phone per account: the phone this account was signed in on before is signed out (it hears why at once). Admin: any number.
+    const ended = isAdmin(user) ? [] : await StaffAppModel.endOtherSessions(user.IDNo, app, token);
+    staffRealtime.endSessions(ended, 'other-device');
     const s = await StaffAppModel.sessionOf(token);
-    audit(req, s, { action: 'LOGIN', description: `Signed in to the ${APPS[app]} app (${s.propertyName})` });
+    audit(req, s, { action: 'LOGIN', description: `Signed in to the ${APPS[app]} app (${s.propertyName})${ended.length ? ' - signed out on the other phone' : ''}` });
     res.json({ token, user: appUser(s) });
   });
 
@@ -166,7 +185,13 @@ class StaffAppController {
     const word = { accept: 'took', start: 'started', complete: 'completed', decline: 'declined', release: 'gave back' }[action];
     if (action !== 'start') {
       audit(req, s, { action: 'ROOM_REQUEST_' + action.toUpperCase(), entityType: 'room_request', entityId: id, description: `Housekeeping app: ${word} the ${q.type === 'MUR' ? 'MUR' : 'request "' + String(q.text || '').slice(0, 80) + '"'} of room ${q.roomNumber}` });
-      tell(req, s, 'room-request-' + action);
+      // A make-up-room request is cleaning too: the front desk's pop-up when it is taken ("Cleaning") and when it is done ("Clean").
+      if (q.type === 'MUR' && action === 'accept') tell(req, s, 'cleaning-started', { roomNumber: String(q.roomNumber), by: name, mur: true });
+      else if (q.type === 'MUR' && action === 'complete') tell(req, s, 'room-cleaned', { roomNumber: String(q.roomNumber), by: name, mur: true });
+      // A guest's own request: the front desk's pop-up when it is taken, done or declined.
+      else if (q.type !== 'MUR' && (action === 'accept' || action === 'complete' || action === 'decline')) {
+        tell(req, s, { accept: 'request-accepted', complete: 'request-done', decline: 'request-declined' }[action], { roomNumber: String(q.roomNumber), by: name, text: String(q.text || '').slice(0, 120) });
+      } else tell(req, s, 'room-request-' + action);
     }
     res.json({ task: StaffAppModel.taskView(await StaffAppModel.task(s.propertyId, id)) });
   });
@@ -177,17 +202,29 @@ class StaffAppController {
     res.json({ rooms: await StaffAppModel.roomBoard(s.propertyId) });
   });
 
-  // POST /rooms/:id/housekeeping { status: 'clean' | 'dirty' } -> { rooms }
+  // POST /rooms/:id/housekeeping { status: 'clean' | 'dirty' | 'cleaning' } -> { rooms }
+  //  cleaning: a housekeeper accepts a room to be cleaned: the front desk sees "Cleaning · who" until it is marked clean.
   //  clean: a dirty room becomes available; the open MUR of the room is done (an occupied room stays occupied).
   //  dirty: a clean empty room goes back to "to be cleaned"; an occupied room gets a MUR (its guest stays in).
   static setRoomCleaning = wrap(async (req, res) => {
     const s = await session(req, res, 'housekeeping'); if (!s) return;
     const status = String((req.body && req.body.status) || '');
-    if (status !== 'clean' && status !== 'dirty') return fail(res, 400, 'Status must be clean or dirty.');
+    if (status !== 'clean' && status !== 'dirty' && status !== 'cleaning') return fail(res, 400, 'Status must be clean, dirty or cleaning.');
     const room = await StaffAppModel.roomById(s.propertyId, parseInt(req.params.id, 10) || 0);
     if (!room) return fail(res, 404, 'Room not found.');
     const who = { propertyId: s.propertyId, userId: s.user.IDNo, userName: s.user.FULLNAME || s.user.USERNAME };
     const no = String(room.ROOM_NUMBER);
+    if (status === 'cleaning') {
+      if (String(room.ROOM_STATUS) !== '4') return fail(res, 409, String(room.ROOM_STATUS) === '3' ? `Room ${no} is out of order.` : `Room ${no} is not waiting to be cleaned.`);
+      const cleaner = await StaffAppModel.cleanerOf(room.IDNo);
+      if (cleaner && String(cleaner.userId) !== String(s.user.IDNo)) return fail(res, 409, `${cleaner.name} is already cleaning room ${no}.`);
+      if (!cleaner) {
+        await StaffAppModel.setCleaner(room.IDNo, s.propertyId, s.user.IDNo, who.userName);
+        audit(req, s, { action: 'CLEANING_STARTED', entityType: 'room', entityId: room.IDNo, description: `Housekeeping app: started cleaning room ${no}` });
+        tell(req, s, 'cleaning-started', { roomNumber: no, by: who.userName });
+      }
+      return res.json({ rooms: await StaffAppModel.roomBoard(s.propertyId) });
+    }
     if (status === 'dirty' && String(room.ROOM_STATUS) === '2') {
       const r = await RoomRequestModel.create(Object.assign({ roomNumber: no, type: 'MUR', text: '' }, who));
       if (r.error) return fail(res, 404, r.error);
@@ -197,7 +234,10 @@ class StaffAppController {
       if (r.error) return fail(res, r.code || 400, r.error);
       if (r.status !== r.oldStatus) audit(req, s, { action: 'ROOM_STATUS_UPDATE', entityType: 'room', entityId: room.IDNo, oldData: { status: r.oldStatus }, newData: { status: r.status }, description: `Housekeeping app: room ${no} marked ${status === 'clean' ? 'clean (available)' : 'dirty (to be cleaned)'}` });
     }
-    tell(req, s, 'room-status-updated');
+    if (status === 'dirty') await StaffAppModel.clearCleaner(room.IDNo).catch(() => {});
+    // the front desk's pop-up: a room cleaned by a housekeeper
+    if (status === 'clean') tell(req, s, 'room-cleaned', { roomNumber: no, by: who.userName, mur: String(room.ROOM_STATUS) !== '4' });
+    else tell(req, s, 'room-status-updated');
     res.json({ rooms: await StaffAppModel.roomBoard(s.propertyId) });
   });
 

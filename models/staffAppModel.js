@@ -37,7 +37,30 @@ class StaffAppModel {
     for (const no of Array.from(seen.keys())) if (!dirty.has(no)) seen.delete(no);
     for (const no of dirty) if (!seen.has(no)) seen.set(no, first ? null : now);
     dirtySeen.set(propertyId, seen);
+    // a room no longer to be cleaned: its "Cleaning · who" is over
+    queryDatabasePromise(
+      "DELETE c FROM room_cleaning c LEFT JOIN room r ON r.IDNo = c.ROOM_ID WHERE c.PROPERTY_ID = ? AND (r.IDNo IS NULL OR COALESCE(r.ROOM_STATUS, '1') <> '4')", [propertyId]
+    ).catch(() => {});
     return seen;
+  }
+
+  // ---------- who is cleaning a room (accepted in the Housekeeping app) ----------
+
+  static async cleanerOf(roomId) {
+    const [c] = await queryDatabasePromise('SELECT USER_ID AS userId, NAME AS name, STARTED_DT AS startedAt FROM room_cleaning WHERE ROOM_ID = ? LIMIT 1', [roomId]);
+    return c || null;
+  }
+
+  static setCleaner(roomId, propertyId, userId, name) {
+    return queryDatabasePromise(
+      `INSERT INTO room_cleaning (ROOM_ID, PROPERTY_ID, USER_ID, NAME, STARTED_DT) VALUES (?, ?, ?, ?, NOW())
+       ON DUPLICATE KEY UPDATE PROPERTY_ID = VALUES(PROPERTY_ID), USER_ID = VALUES(USER_ID), NAME = VALUES(NAME), STARTED_DT = NOW()`,
+      [roomId, propertyId, userId, name]
+    );
+  }
+
+  static clearCleaner(roomId) {
+    return queryDatabasePromise('DELETE FROM room_cleaning WHERE ROOM_ID = ?', [roomId]);
   }
 
   // every active property (a change on the web does not always say which one)
@@ -78,7 +101,7 @@ class StaffAppModel {
       `INSERT INTO staff_app_session (TOKEN_HASH, USER_ID, APP, PROPERTY_ID, EXPIRES_DT) VALUES (?, ?, ?, ?, DATE_ADD(NOW(), INTERVAL ${SESSION_DAYS} DAY))`,
       [sha256(token), userId, app, propertyId]
     );
-    // old ones: gone
+    // old ones: gone (an ended one is kept a while, so the old phone can still hear why)
     queryDatabasePromise('DELETE FROM staff_app_session WHERE EXPIRES_DT < NOW() OR (ACTIVE = 0 AND LAST_SEEN_DT < DATE_SUB(NOW(), INTERVAL 7 DAY))').catch(() => {});
     return token;
   }
@@ -115,6 +138,25 @@ class StaffAppModel {
 
   static async endSession(token) {
     await queryDatabasePromise('UPDATE staff_app_session SET ACTIVE = 0 WHERE TOKEN_HASH = ?', [sha256(token)]);
+  }
+
+  // One phone per account and app: the account's other live sessions of `app` end ('other-device'). Resolves to their ids.
+  static async endOtherSessions(userId, app, keepToken) {
+    const rows = await queryDatabasePromise('SELECT IDNo FROM staff_app_session WHERE USER_ID = ? AND APP = ? AND ACTIVE = 1 AND TOKEN_HASH <> ?', [userId, app, sha256(keepToken)]);
+    if (rows.length) {
+      await queryDatabasePromise(
+        "UPDATE staff_app_session SET ACTIVE = 0, ENDED_REASON = 'other-device' WHERE USER_ID = ? AND APP = ? AND ACTIVE = 1 AND TOKEN_HASH <> ?",
+        [userId, app, sha256(keepToken)]
+      );
+    }
+    return rows.map((r) => r.IDNo);
+  }
+
+  // why a token's session ended (it signed in on another phone...), or null
+  static async endedReason(token) {
+    if (!token) return null;
+    const [s] = await queryDatabasePromise('SELECT ENDED_REASON AS reason FROM staff_app_session WHERE TOKEN_HASH = ? AND ACTIVE = 0 LIMIT 1', [sha256(token)]);
+    return (s && s.reason) || null;
   }
 
   // ---------- stays ----------
@@ -204,8 +246,10 @@ class StaffAppModel {
     const day = await StaffAppModel.hotelDay();
     const [rooms, stays, open, seen] = await Promise.all([
       queryDatabasePromise(
-        `SELECT r.IDNo AS id, r.ROOM_NUMBER AS roomNumber, r.ROOM_STATUS AS status, r.ROOM_FLOOR AS floor, t.NAME AS typeName
+        `SELECT r.IDNo AS id, r.ROOM_NUMBER AS roomNumber, r.ROOM_STATUS AS status, r.ROOM_FLOOR AS floor, t.NAME AS typeName,
+                c.USER_ID AS cleanerId, c.NAME AS cleanerName, c.STARTED_DT AS cleaningSince
            FROM room r LEFT JOIN room_type t ON t.IDNo = r.ROOM_TYPE_ID
+           LEFT JOIN room_cleaning c ON c.ROOM_ID = r.IDNo
           WHERE r.ACTIVE = 1 AND r.PROPERTY_ID = ? AND COALESCE(r.ROOM_STATUS, '1') <> '5'
           ORDER BY r.ROOM_NUMBER`, [propertyId]),
       StaffAppModel.staysAround(propertyId, day),
@@ -238,6 +282,8 @@ class StaffAppModel {
         lastCleanedAt: null,
         // when it became dirty (null: unknown / not dirty) - the app's "Room to clean" alert
         dirtySince: housekeeping === 'dirty' ? (seen.get(number) || null) : null,
+        // a housekeeper accepted the room and is cleaning it: { by, userId, since } until it is marked clean (the front desk sees "Cleaning")
+        cleaning: housekeeping === 'dirty' && r.cleanerName ? { by: r.cleanerName, userId: r.cleanerId != null ? String(r.cleanerId) : null, since: iso(r.cleaningSince) } : null,
         guest: StaffAppModel.guestOf(inHouse) || null,
         checkOutType: inHouse ? (Number(inHouse.lateOut) ? 'late' : 'regular') : null,
         arrival: arriving ? Object.assign({}, StaffAppModel.guestOf(arriving), { checkInType: StaffAppModel.checkInType(arriving.ciStatus), onHold: Boolean(Number(arriving.onHold)) }) : null,
@@ -322,11 +368,15 @@ class StaffAppModel {
   // The service rings when the count goes up, so a room marked dirty rings like a new request.
   static async pending(propertyId) {
     const [rows, seen] = await Promise.all([StaffAppModel.taskRows(propertyId, "STATUS = 'pending'"), StaffAppModel.trackDirty(propertyId)]);
-    const items = rows.map((q) => ({ at: iso(q.requestedAt) || '', roomId: String(q.roomNumber), message: q.type === 'MUR' ? 'Make up room' : (q.text || '') }));
-    seen.forEach((at, no) => items.push({ at: at || '', roomId: no, message: 'Ready to clean' }));
+    const taken = new Set((await queryDatabasePromise(
+      "SELECT r.ROOM_NUMBER AS no FROM room_cleaning c JOIN room r ON r.IDNo = c.ROOM_ID WHERE c.PROPERTY_ID = ? AND r.ROOM_STATUS = '4'", [propertyId]
+    )).map((r) => String(r.no)));
+    const items = rows.map((q) => ({ at: iso(q.requestedAt) || '', id: String(q.id), kind: 'task', roomId: String(q.roomNumber), message: q.type === 'MUR' ? 'Make up room' : (q.text || '') }));
+    // (a room someone is cleaning is not waiting)
+    seen.forEach((at, no) => { if (!taken.has(no)) items.push({ at: at || '', kind: 'room', roomId: no, message: 'Ready to clean' }); });
     items.sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0));
     const latest = items[0];
-    return { count: items.length, latest: latest ? { roomId: latest.roomId, message: latest.message, language: 'en' } : null };
+    return { count: items.length, latest: latest ? { id: latest.id, kind: latest.kind, roomId: latest.roomId, message: latest.message, language: 'en' } : null };
   }
 }
 

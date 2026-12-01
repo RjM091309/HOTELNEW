@@ -623,12 +623,14 @@
     if (s === '3') c.push(['Out of order', 'bad']);
     else if (s === '5') c.push(['Tenant', '']);
     else if (s === '2') c.push(['Occupied', 'acc']);
+    else if (s === '4' && r.cleaningBy) c.push(['Cleaning &middot; ' + esc(r.cleaningBy), 'info']);   // accepted in the Housekeeping app
     else if (s === '4') c.push(['To clean', 'warn']);
     else c.push(['Clean &middot; vacant', 'good']);
     if (r.leaving) c.push([r.late ? 'Late check-out today' : 'Check-out today', 'bad']);
     if (r.arriving) c.push([(r.arrivingEarly ? 'Early arrival' : r.arrivingLate ? 'Late arrival' : 'Arriving') + ' today', 'info']);
     if (r.arriving && r.leaving) c.push(['Back-to-back', 'info']);
     if (r.arriving && s === '4') c.push(['Urgent', 'bad']);
+    if (s !== '4' && r.cleaningBy) c.push(['Cleaning &middot; ' + esc(r.cleaningBy), 'info']);   // a MUR taken in the Housekeeping app
     if (q && q.mur) c.push(['MUR', 'req']);
     if (q && q.custom) c.push([q.custom + ' request' + (q.custom > 1 ? 's' : ''), 'req']);
     if (r.vip) c.push(['VIP', 'warn']);
@@ -801,6 +803,7 @@
       h += clean.length ? '<div class="hkw-list">' + clean.map(function (w) {
         var r = w.r, s = String(r.status), q = ui.reqMap[r.no], ch = [];
         if (r.arriving && s === '4') ch.push(['Urgent', 'bad']);
+        if (r.cleaningBy) ch.push(['Cleaning &middot; ' + esc(r.cleaningBy), 'info']);
         if (q && q.mur) ch.push(['MUR', 'req']);
         if (q && q.custom) ch.push([q.custom + ' request' + (q.custom > 1 ? 's' : ''), 'req']);
         if (r.vip) ch.push(['VIP', 'warn']);

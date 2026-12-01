@@ -119,6 +119,10 @@ class OverviewModel {
               , (SELECT CASE WHEN COALESCE(b.LATE_CHECKOUT, 0) = 1 OR EXISTS (SELECT 1 FROM booking_service s WHERE s.BOOKING_ID = b.IDNo AND s.SERVICE_ID = 72 AND s.ACTIVE = 1) THEN 1 ELSE 0 END
                    FROM booking b WHERE ${live} AND b.BOOKING_STATUS = 'check-In' ORDER BY b.IDNo DESC LIMIT 1) AS lateOut
               , t.NAME AS typeName, t.DESCRIPTION AS typeDesc
+              /* a housekeeper accepted the room in the Housekeeping app: "Cleaning · who" until it is marked clean */
+              , COALESCE((SELECT c.NAME FROM room_cleaning c WHERE c.ROOM_ID = r.IDNo AND r.ROOM_STATUS = '4' LIMIT 1),
+                         /* or a make-up-room request (MUR) a housekeeper took */
+                         (SELECT q.ACCEPTED_BY_NAME FROM room_request q WHERE q.ROOM_ID = r.IDNo AND q.REQUEST_TYPE = 'MUR' AND q.STATUS = 'accepted' ORDER BY q.ACCEPTED_DT DESC LIMIT 1)) AS cleaningBy
          FROM room r LEFT JOIN room_type t ON t.IDNo = r.ROOM_TYPE_ID WHERE r.ACTIVE = 1 AND r.PROPERTY_ID = ? ORDER BY r.ROOM_NUMBER`, [propertyId]);
     // beds: 1 or 2, from the room type ("2 King VIP" -> 2, "1 Queen VIP" / "King Bedroom" -> 1; the description "VIP room, 2 king beds" is read too).
     // "Twin" in the name or description is 2 beds too (Main Stay's "Queen Bedroom" is described as "Twin Bedroom").
@@ -131,7 +135,8 @@ class OverviewModel {
       no: String(r.no), status: String(r.status), guest: r.guest || '',
       bookingId: r.stayId || r.arrivalId || null, leaving: !!r.leaving, late: !!r.leaving && Number(r.lateOut) === 1, arriving: !!r.arrivalId, arrivingLate: !!r.arrivalId && Number(r.arrivalCiStatus) === 0, arrivingEarly: !!r.arrivalId && Number(r.arrivalCiStatus) === 2, arrivalGuest: r.arrivalId ? (r.arrivalGuest || '') : '', type: r.typeName || '',
       beds: bedsOf(r.typeName, r.typeDesc),
-      vip: /vip/i.test(String(r.typeName || '') + ' ' + String(r.typeDesc || ''))
+      vip: /vip/i.test(String(r.typeName || '') + ' ' + String(r.typeDesc || '')),
+      cleaningBy: r.cleaningBy || ''
     }));
   }
 

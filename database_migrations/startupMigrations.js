@@ -1222,6 +1222,22 @@ async function runStaffAppSessionMigrations() {
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
   `);
   if (created) console.log('✅ Created table: staff_app_session');
+  // One phone per account: signing in on another phone ends the old session; ENDED_REASON says why ('other-device'), so the old phone
+  // can say so instead of a plain "please sign in".
+  await ensureColumn('staff_app_session', 'ENDED_REASON', 'ENDED_REASON VARCHAR(40) NULL');
+  // Who is cleaning a room (accepted in the Housekeeping app) and since when. The room stays ROOM_STATUS 4 (to be cleaned): the front desk
+  // sees "Cleaning · who" until it is marked clean. A row of a room that is no longer 4 is stale and removed (StaffAppModel.trackDirty).
+  const cleaning = await ensureTable('room_cleaning', `
+    CREATE TABLE IF NOT EXISTS room_cleaning (
+      ROOM_ID INT NOT NULL PRIMARY KEY,
+      PROPERTY_ID INT NOT NULL,
+      USER_ID INT NULL,
+      NAME VARCHAR(150) NOT NULL,
+      STARTED_DT DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      KEY idx_room_cleaning_property (PROPERTY_ID)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+  `);
+  if (cleaning) console.log('✅ Created table: room_cleaning');
 }
 
 // Room status 5 = Tenant (a room rented out: it exists but is never booked, like Out of order), chosen in the Rooms menu for any property.

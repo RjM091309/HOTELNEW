@@ -115,6 +115,8 @@ class RoomRequestModel {
     if (newStatus !== status) {
       await queryDatabasePromise('UPDATE room SET ROOM_STATUS = ? WHERE IDNo = ? AND PROPERTY_ID = ? AND ACTIVE = 1', [String(newStatus), room.IDNo, propertyId]);
     }
+    // marked clean: the housekeeper's "Cleaning" of the room is over
+    if (clean) await queryDatabasePromise('DELETE FROM room_cleaning WHERE ROOM_ID = ?', [room.IDNo]).catch(() => {});
     let closedMur = 0;
     if (clean) {
       const res = await queryDatabasePromise(

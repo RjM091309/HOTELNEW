@@ -65,9 +65,24 @@ function trackSoon(propertyId) {
   }, 300);
 }
 
+// The phones of ended sessions (by session id: the account signed in on another phone) are told, and dropped.
+function endSessions(sessionIds, reason) {
+  if (!io || !sessionIds || !sessionIds.length) return;
+  const ended = new Set(sessionIds.map(String));
+  try {
+    const spaces = [io.of('/')].concat(Array.from((nsp && nsp.children) || []));
+    spaces.forEach((space) => space.sockets.forEach((socket) => {
+      const s = socket.data && socket.data.session;
+      if (!s || !ended.has(String(s.id))) return;
+      socket.emit('session-ended', { reason });
+      socket.disconnect(true);
+    }));
+  } catch (e) { /* their next request answers 401 anyway */ }
+}
+
 // something changed in the PMS (propertyId: only that property; none: every property)
 const changed = (propertyId) => { trackSoon(propertyId); emit('changed', propertyId); };
 // the housekeeping requests of a property changed
 const tasks = (propertyId) => emit('service-tasks', propertyId, { type: 'housekeeping' });
 
-module.exports = { attach, changed, tasks };
+module.exports = { attach, changed, tasks, endSessions };
