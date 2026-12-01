@@ -294,7 +294,8 @@
 							</a>
 						</li>
 						<% } %>
-						<% if (user && user.PERMISSIONS == 1) { %>
+						<%# Delete Data temporarily hidden so users do not click it by accident. Remove "false &&" to restore. %>
+						<% if (false && user && user.PERMISSIONS == 1) { %>
 						<li class="nav-item">
 							<a href="#" id="navDeleteTestData" class="nav-link" data-property-id="<%= (typeof currentProperty !== 'undefined' && currentProperty) ? currentProperty.IDNo : '' %>" data-property-name="<%= (typeof propertyDisplayName !== 'undefined') ? propertyDisplayName : '' %>">
 								<i class="fa fa-genderless"></i>
