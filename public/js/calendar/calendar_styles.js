@@ -308,7 +308,7 @@ function injectDragStyles() {
     .fc-timeline-event-harness > .fc-event.legend-dimmed ~ .early-checkin-start-marker,
     .fc-timeline-event-harness > .fc-event.legend-dimmed ~ .reservation-fee-start-marker,
     .fc-timeline-event-harness > .fc-event.legend-dimmed ~ .event-name-overlay {
-      opacity: 0.45 !important;
+      opacity: 0.22 !important;
     }
   `;
   

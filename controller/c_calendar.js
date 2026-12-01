@@ -68,6 +68,12 @@ class CalendarController {
 
       // Using optimized booking endpoint
       
+      // unpaid=1: every booking of all time that is not fully paid (the legend's unpaid counts)
+      if (req.query.unpaid === '1') {
+        const all = await CalendarModel.getOptimizedBookingsForCalendar(null, null, req.propertyId, { allTime: true });
+        return res.json(all.filter((event) => event.extendedProps.paymentStatus !== 'paid'));
+      }
+
       // If no date range provided, get all bookings (like original endpoint)
       const events = await CalendarModel.getOptimizedBookingsForCalendar(start, end, req.propertyId);
       res.json(events);
@@ -308,14 +314,15 @@ class CalendarController {
     if (checkIn && checkOut) {
       const checkInDate = new Date(checkIn);
       const checkOutDate = new Date(checkOut);
-      const today = new Date(Date.now() - 6 * 3600 * 1000);   // hotel day: until 6 AM yesterday is still running
-      today.setHours(0, 0, 0, 0);
+      const earliest = new Date(Date.now() - 6 * 3600 * 1000);   // the hotel day turns at 6 AM
+      earliest.setHours(0, 0, 0, 0);
+      earliest.setDate(earliest.getDate() - 1);                  // and one day back can still be booked
 
       if (isNaN(checkInDate.getTime()) || isNaN(checkOutDate.getTime())) {
         errors.push('Invalid date format');
       } else {
-        if (checkInDate < today) {
-          errors.push('Check-in date cannot be in the past');
+        if (checkInDate < earliest) {
+          errors.push('Check-in date can only be one day back at most');
         }
         if (checkOutDate <= checkInDate) {
           errors.push('Check-out date must be after check-in date');

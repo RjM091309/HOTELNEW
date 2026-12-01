@@ -1,9 +1,17 @@
-// The hotel day turns at 6:00 AM. Until then yesterday is still the running night: a walk-in who arrives after midnight
-// can still book it (as a Late Check-In).
+// The hotel day turns at 6:00 AM: until then yesterday is still the running night (a walk-in who arrives after midnight).
+// New bookings may also start one hotel day before the running one, at any hour, for a booking that was forgotten or
+// deleted. A stay that started before today's date is saved as a Late Check-In.
 (function () {
   window.hotelDayStart = function (now = new Date()) {
     const day = new Date(now.getTime() - 6 * 3600 * 1000);
     day.setHours(0, 0, 0, 0);
+    return day;
+  };
+
+  // the earliest check-in date a booking can be given
+  window.earliestBookingDay = function (now = new Date()) {
+    const day = window.hotelDayStart(now);
+    day.setDate(day.getDate() - 1);
     return day;
   };
 

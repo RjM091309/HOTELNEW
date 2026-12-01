@@ -1701,7 +1701,7 @@ window.editGroupAddedServicesMap = {};
       mode: 'range',
       dateFormat: 'M d, Y',
       showMonths: 2,
-      minDate: window.hotelDayStart(),   // until 6 AM yesterday can still be booked
+      minDate: window.earliestBookingDay(),   // one hotel day back can still be booked
       onClose: function(selectedDates, dateStr, instance) {
         if (selectedDates.length === 2) {
           const startDate = selectedDates[0];

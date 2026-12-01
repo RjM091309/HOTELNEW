@@ -11281,6 +11281,7 @@ class BookingModel {
       SELECT r.IDNo, r.ROOM_NUMBER, r.ROOM_FLOOR, r.ROOM_BED, r.ROOM_VIEW,
              NULL AS FINAL_PRICE,
              r.ROOM_TYPE_ID,
+             rt.NAME AS ROOM_TYPE_NAME,
              (
                SELECT CASE
                  WHEN b2.LATE_CHECKOUT = 1 THEN 'L/O'
@@ -11691,6 +11692,7 @@ class BookingModel {
         SELECT r.IDNo, r.ROOM_NUMBER, r.ROOM_FLOOR, r.ROOM_BED, r.ROOM_VIEW,
                NULL AS ROOM_PRICE,
                r.ROOM_TYPE_ID,
+               rt.NAME AS ROOM_TYPE_NAME,
                EXISTS (
                  SELECT 1 FROM booking b
                  WHERE b.ROOM_ID = r.IDNo
@@ -11774,6 +11776,8 @@ class BookingModel {
         ROOM_FLOOR: room.ROOM_FLOOR,
         ROOM_BED: room.ROOM_BED,
         ROOM_VIEW: room.ROOM_VIEW,
+        ROOM_TYPE_ID: room.ROOM_TYPE_ID,
+        ROOM_TYPE_NAME: room.ROOM_TYPE_NAME,
         ROOM_PRICE: null,
         SEASONAL_PRICES: seasonalPricesMap[room.IDNo] || [],
         ROOM_RATES: roomRatesMap[room.IDNo] || {},

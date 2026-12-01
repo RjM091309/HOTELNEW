@@ -762,7 +762,7 @@ function initializeFlatpickr() {
     flatpickrInstance = flatpickr("#daterange", {
         mode: "range",
         dateFormat: "M d, Y",
-        minDate: window.hotelDayStart(),   // until 6 AM yesterday can still be booked
+        minDate: window.earliestBookingDay(),   // one hotel day back can still be booked
         disable: unavailableDates.map(range => ({
             from: range.start,
             to: range.end

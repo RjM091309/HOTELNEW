@@ -133,13 +133,16 @@ class CalendarModel {
   }
 
   // NEW: Get optimized bookings for calendar with pre-processed data
-  static async getOptimizedBookingsForCalendar(start, end, propertyId) {
+  // allTime: every booking that can still be owing (reserved, occupied, checked out), whatever its dates - for the legend counts
+  static async getOptimizedBookingsForCalendar(start, end, propertyId, { allTime = false } = {}) {
     try {
       // Build query with optional date filtering
       let whereClause = 'WHERE b.ACTIVE = 1 AND b.PROPERTY_ID = ?';
       let queryParams = [propertyId];
 
-      if (start && end) {
+      if (allTime) {
+        whereClause += " AND b.BOOKING_STATUS IN ('pending', 'check-In', 'check-Out')";
+      } else if (start && end) {
         whereClause += ' AND (b.CHECK_IN_DATE <= ? AND b.CHECK_OUT_DATE > ?)';
         queryParams.push(end, start);
       } else {
@@ -243,6 +246,9 @@ class CalendarModel {
           c.NAME AS title,
           b.CHECK_IN_DATE AS start,
           b.CHECK_OUT_DATE AS end,
+          b.ACTUAL_CHECK_OUT_DT AS actualCheckOut,
+          -- a Late Check-Out added in Extra Services (72), counted like the booking's own Check-Out Status (as the Dashboard does)
+          EXISTS (SELECT 1 FROM booking_service lco WHERE lco.BOOKING_ID = b.IDNo AND lco.SERVICE_ID = 72 AND lco.ACTIVE = 1) AS lateCheckoutService,
           -- Pre-calculated background colors
           CASE
             WHEN b.BOOKING_STATUS = 'check-In' THEN '#12866f'
@@ -305,17 +311,22 @@ class CalendarModel {
             LIMIT 1
           ) AS maintenanceRestoreJson,
           COALESCE(b.IS_LONG_TERM_STAY, 0) AS isLongTermStay,
-          -- Same room, same-day turnover: flags BOTH sides - this booking checking in the same
-          -- day another checks out, or this booking checking out the same day another checks in
+          -- BACK TO BACK (flags BOTH sides): same room, same day, a LATE check-out followed by a LATE check-in.
+          -- A regular turnover (or only one of the two being late) is not a back to back.
           EXISTS (
             SELECT 1 FROM booking b2
             WHERE b2.ROOM_ID = b.ROOM_ID
               AND b2.ACTIVE = 1
               AND b2.IDNo <> b.IDNo
-              AND b2.BOOKING_STATUS <> 'cancelled'
+              AND b.BOOKING_STATUS NOT IN ('cancelled', 'maintenance')
+              AND b2.BOOKING_STATUS NOT IN ('cancelled', 'maintenance')
               AND (
-                DATE(b2.CHECK_OUT_DATE) = DATE(b.CHECK_IN_DATE)
-                OR DATE(b2.CHECK_IN_DATE) = DATE(b.CHECK_OUT_DATE)
+                -- this booking arrives late behind a guest who leaves late
+                (COALESCE(b.CHECK_IN_STATUS, 1) = 0 AND DATE(b2.CHECK_OUT_DATE) = DATE(b.CHECK_IN_DATE)
+                  AND (COALESCE(b2.LATE_CHECKOUT, 0) = 1 OR EXISTS (SELECT 1 FROM booking_service sb2 WHERE sb2.BOOKING_ID = b2.IDNo AND sb2.SERVICE_ID = 72 AND sb2.ACTIVE = 1)))
+                -- this booking leaves late and the next guest arrives late
+                OR (COALESCE(b2.CHECK_IN_STATUS, 1) = 0 AND DATE(b2.CHECK_IN_DATE) = DATE(b.CHECK_OUT_DATE)
+                  AND (COALESCE(b.LATE_CHECKOUT, 0) = 1 OR EXISTS (SELECT 1 FROM booking_service sb WHERE sb.BOOKING_ID = b.IDNo AND sb.SERVICE_ID = 72 AND sb.ACTIVE = 1)))
               )
           ) AS isBackToBack,
           (
@@ -382,7 +393,7 @@ class CalendarModel {
         LEFT JOIN payment_exists_nonrefund pen ON pen.BOOKING_ID = pe.PAYMENT_EVAL_BOOKING_ID
         ${whereClause}
         ORDER BY b.CHECK_IN_DATE ASC
-        LIMIT 2000
+        ${allTime ? '' : 'LIMIT 2000'}
       `, queryParams);
       
       // a group whose rooms were paid on their own: each bar shows its own room's balance and colour
@@ -432,6 +443,8 @@ class CalendarModel {
             balanceIsGroup: Number(row.balanceIsGroup) === 1,
             paymentStatus: row.paymentStatus,
             totalDays: row.totalDays,
+            actualCheckOut: row.actualCheckOut || null,
+            lateCheckoutService: Number(row.lateCheckoutService) === 1,
             bookingStatus: isMaintenanceRow ? 'maintenance' : row.bookingStatus,
             checkInStatus: row.checkInStatus,
             checkOutStatus: row.checkOutStatus,

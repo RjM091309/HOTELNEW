@@ -536,6 +536,11 @@
                   </div>
                 </div>
               </div>
+              <!-- how many rooms to choose (see updateGroupRoomsToPick) -->
+              <div id="groupRoomsToPick" class="group-rooms-to-pick" role="status" aria-live="polite" style="display: none;">
+                <strong></strong>
+                <small></small>
+              </div>
               <button type="button" class="btn btn-success" id="groupSearchRooms">Search Rooms</button>
             </div>
           </div>
@@ -1103,6 +1108,25 @@
   width: 90px;
 }
 
+#modal-add-group-booking .group-rooms-to-pick {
+  flex: 1 1 160px;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  line-height: 1.35;
+  padding: 6px 14px;
+  border: 1px solid rgba(232, 89, 12, 0.65);
+  border-radius: 8px;
+  background: rgba(232, 89, 12, 0.14);
+}
+#modal-add-group-booking .group-rooms-to-pick strong { font-size: 14px; }
+#modal-add-group-booking .group-rooms-to-pick small { font-size: 11px; opacity: 0.85; }
+#modal-add-group-booking .group-rooms-to-pick.is-done {
+  border-color: rgba(111, 156, 64, 0.8);
+  background: rgba(111, 156, 64, 0.18);
+}
+
 #modal-add-group-booking .bed-requirement-group .badge {
   font-size: 0.85em;
 }
@@ -1118,9 +1142,23 @@
 
 #modal-add-group-booking .filter-radio-group {
   display: flex;
-  gap: 20px;
+  flex-wrap: wrap;
+  column-gap: 20px;
+  row-gap: 8px;
   align-items: center;
 }
+#modal-add-group-booking .room-filter-line { display: flex; align-items: flex-start; gap: 12px; }
+#modal-add-group-booking .room-filter-line + .room-filter-line { margin-top: 10px; }
+#modal-add-group-booking .room-filter-title { flex: 0 0 82px; font-size: 13px; font-weight: 600; opacity: .75; line-height: 1.5; }
+#modal-add-group-booking .room-filter-foot { align-items: center; justify-content: space-between; }
+/* sits at the top of its tile, out of the line with the room number, so a narrow tile never pushes it outside */
+#modal-add-group-booking .vip-badge {
+  position: absolute; top: 5px; left: 50%; transform: translateX(-50%);
+  padding: 1px 7px; border-radius: 8px; line-height: 12px; pointer-events: none;
+  font-size: 9px; font-weight: 700; letter-spacing: .06em; color: #ffcf5c;
+  background: rgba(255, 193, 7, .14); border: 1px solid rgba(255, 193, 7, .55);
+}
+[data-theme="white"] #modal-add-group-booking .vip-badge { color: #8a6100; }
 
 #modal-add-group-booking .filter-radio-group .form-check {
   margin: 0;
@@ -2094,6 +2132,21 @@
   function updateGroupRoomCountDisplay() {
     const count = getGroupSelectedRoomCount();
     $('#groupNumberOfRooms').val(count > 0 ? String(count) : '');
+    updateGroupRoomsToPick(count);
+  }
+
+  // "Choose 5 rooms - 2 selected, 3 more": shown whenever a number of rooms was asked for (Add Booking's No. of Rooms,
+  // the King / Queen counts of Search Rooms, or the rooms dragged on the calendar)
+  function updateGroupRoomsToPick(selected) {
+    const box = $('#groupRoomsToPick');
+    const wanted = getGroupRoomSelectionTarget();
+    if (!(wanted > 0)) { box.hide(); return; }
+    const rooms = (n) => n + (n === 1 ? ' room' : ' rooms');
+    const left = wanted - selected;
+    box.toggleClass('is-done', left <= 0);
+    box.find('strong').text(left > 0 ? 'Choose ' + rooms(wanted) : selected + ' of ' + rooms(wanted) + ' chosen');
+    box.find('small').text(left > 0 ? selected + ' selected · ' + left + ' more' : 'Ready to save');
+    box.css('display', 'flex');
   }
 
   function getGroupPriceBookingType() {
@@ -2767,7 +2820,7 @@
     }
 
     if ($('#groupResultsContainer').is(':visible')) {
-      $('#groupSearchRooms').click();
+      reloadFreeGroupRooms();
       return;
     }
 
@@ -2873,6 +2926,7 @@
     updateGroupRoomCountDisplay();
   }
 
+  let groupDatesListed = '';   // the dates the free-room list was made for
   function initializeGroupFlatpickr() {
     if (groupFlatpickrInstance) {
       groupFlatpickrInstance.destroy();
@@ -2882,7 +2936,7 @@
       mode: 'range',
       dateFormat: 'M d, Y',
       showMonths: 2,
-      minDate: window.hotelDayStart(),   // until 6 AM yesterday can still be booked
+      minDate: window.earliestBookingDay(),   // one hotel day back can still be booked
       onClose: function(selectedDates, dateStr, instance) {
         if (selectedDates.length === 2) {
           const startDate = selectedDates[0];
@@ -2897,6 +2951,9 @@
             updateManualSelectedRoomValues();
           }
           computeGroupTotal();
+          const picked = instance.input.value;
+          if (picked !== groupDatesListed && !isCalendarDirectSelection && $('#groupResultsContainer').is(':visible')) reloadFreeGroupRooms();
+          groupDatesListed = picked;
         }
       }
     });
@@ -2983,6 +3040,7 @@
   }
 
   function displayGroupRoomResults({ consecutiveBlocks, nonConsecutiveBlocks, availableRooms, unassignedConflicts }, priority, hasEnoughRooms = true) {
+    const filtered = { type: $('input[name="groupRoomFilter"]:checked').val(), view: $('input[name="groupViewFilter"]:checked').val() };
     const list = $('#groupRoomsList');
     const summaryContainer = $('#groupBedAvailabilitySummary');
     list.empty();
@@ -3058,34 +3116,8 @@
     // Only show room listings if there are enough rooms
     if (hasEnoughRooms) {
       // Show filter and room count
-      $('#groupRoomsList').append(`
-        <div class="room-filter-section mb-3">
-          <div class="d-flex align-items-center w-100" style="display:flex; justify-content: space-between; width:100%;">
-            <div class="d-flex align-items-center">
-              <label class="text-white mb-0 me-3">Filter:</label>
-              <div class="filter-radio-group">
-                <div class="form-check form-check-inline">
-                  <input class="form-check-input" type="radio" name="groupRoomFilter" id="filterAll" value="all" checked>
-                  <label class="form-check-label" for="filterAll">All</label>
-                </div>
-                <div class="form-check form-check-inline">
-                  <input class="form-check-input" type="radio" name="groupRoomFilter" id="filter1B" value="1B">
-                  <label class="form-check-label" for="filter1B">King</label>
-                </div>
-                <div class="form-check form-check-inline">
-                  <input class="form-check-input" type="radio" name="groupRoomFilter" id="filter2B" value="2B">
-                  <label class="form-check-label" for="filter2B">Queen</label>
-                </div>
-              </div>
-              <button type="button" id="groupSortAvailableBtn" class="btn btn-sm btn-outline-success ms-3" title="Group the still-available rooms together at the top">Sort</button>
-            </div>
-            <div class="text-white">
-              <span id="groupRoomCount" style="margin-left: 24px;">&nbsp;&nbsp;&nbsp;&nbsp;Available: 0</span>
-            </div>
-          </div>
-        </div>
-      `);
-      
+      $('#groupRoomsList').append(groupRoomFilterHtml(groupAvailableRooms, filtered));
+
       // Render rooms directly in the main list container, not in the hidden manual container
       if (!groupAvailableRooms || !groupAvailableRooms.length) {
         $('#groupRoomsList').append('<p class="text-warning">No rooms available for manual selection.</p>');
@@ -3096,11 +3128,14 @@
           const bedBadge = Number.isFinite(bedCount) && bedCount > 0
             ? `<span class="bed-badge">${bedCount}<i class="fa fa-bed"></i></span>`
             : '';
+          const typeName = escapeRoomText(room.ROOM_TYPE_NAME);
+          const vipTag = /vip/i.test(room.ROOM_TYPE_NAME || '') ? '<span class="vip-badge">VIP</span>' : '';
+          const about = [typeName, GROUP_ROOM_VIEWS[room.ROOM_VIEW]].filter(Boolean).join(' · ');
           return `
-            <div class="form-check room-option${disabled ? ' disabled-room' : ''}">
+            <div class="form-check room-option${disabled ? ' disabled-room' : ''}" title="${about}">
               <input class="form-check-input group-manual-checkbox" type="checkbox" data-room-id="${room.IDNo}" ${isRoomManuallySelected(room.IDNo) ? 'checked' : ''} ${disabled ? 'disabled' : ''}>
               <label class="form-check-label ms-2">
-                ${room.ROOM_NUMBER}${bedBadge ? ` ${bedBadge}` : ''}
+                ${room.ROOM_NUMBER}${bedBadge ? ` ${bedBadge}` : ''}${vipTag}
               </label>
             </div>`;
         }).join('');
@@ -3111,7 +3146,7 @@
       updateRoomFilterAndCount();
       
       // Add filter change handler
-      $('input[name="groupRoomFilter"]').on('change', function() {
+      $('input[name="groupRoomFilter"], input[name="groupViewFilter"]').on('change', function() {
         updateRoomFilterAndCount();
       });
       
@@ -3129,8 +3164,48 @@
   // hidden entirely instead of just being reordered - see updateRoomFilterAndCount.
   let groupShowAvailableOnly = false;
 
+  const GROUP_ROOM_VIEWS = { 1: 'Condo View', 2: 'Mountain View' };   // room.ROOM_VIEW, as in the Rooms menu
+  function escapeRoomText(text) {
+    return String(text || '').replace(/[&<>"']/g, function(c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; });
+  }
+
+  // The filter above the room list: the room types and views that the listed rooms have
+  function groupRoomFilterHtml(rooms, chosen) {
+    const types = [];
+    rooms.slice().sort(function(a, b) { return (a.ROOM_TYPE_ID || 0) - (b.ROOM_TYPE_ID || 0); }).forEach(function(room) {
+      if (room.ROOM_TYPE_NAME && types.indexOf(room.ROOM_TYPE_NAME) < 0) types.push(room.ROOM_TYPE_NAME);
+    });
+    const views = Object.keys(GROUP_ROOM_VIEWS).filter(function(v) { return rooms.some(function(room) { return String(room.ROOM_VIEW) === v; }); });
+    const line = function(title, name, options, selected) {
+      if (!options.length) return '';
+      const keep = options.some(function(o) { return o.value === selected; }) ? selected : 'all';
+      const radios = [{ value: 'all', label: 'All' }].concat(options).map(function(o, i) {
+        const id = name + i;
+        return `<div class="form-check form-check-inline">
+            <input class="form-check-input" type="radio" name="${name}" id="${id}" value="${escapeRoomText(o.value)}"${o.value === keep ? ' checked' : ''}>
+            <label class="form-check-label" for="${id}">${escapeRoomText(o.label)}</label>
+          </div>`;
+      }).join('');
+      return `<div class="room-filter-line"><span class="room-filter-title">${title}</span><div class="filter-radio-group">${radios}</div></div>`;
+    };
+    // "King Bedroom" reads as "King"
+    const typeOptions = types.map(function(t) { return { value: t, label: t.replace(/\s*bedroom$/i, '') }; });
+    const viewOptions = views.map(function(v) { return { value: v, label: GROUP_ROOM_VIEWS[v] }; });
+    return `
+      <div class="room-filter-section mb-3">
+        ${line('Room Type:', 'groupRoomFilter', typeOptions, chosen.type)}
+        ${line('View:', 'groupViewFilter', viewOptions, chosen.view)}
+        <div class="room-filter-line room-filter-foot">
+          <button type="button" id="groupSortAvailableBtn" class="btn btn-sm btn-outline-success" title="Group the still-available rooms together at the top">Sort</button>
+          <span id="groupRoomCount">Available: 0</span>
+        </div>
+      </div>
+    `;
+  }
+
   function updateRoomFilterAndCount() {
-    const filter = $('input[name="groupRoomFilter"]:checked').val();
+    const filter = $('input[name="groupRoomFilter"]:checked').val() || 'all';
+    const viewFilter = $('input[name="groupViewFilter"]:checked').val() || 'all';
     const roomsContainer = $('.manual-rooms-container');
     let visibleCount = 0;
 
@@ -3147,16 +3222,14 @@
         return;
       }
 
-      const bedType = parseInt(room.ROOM_BED, 10);
-      const matchesBedFilter = filter === 'all' ||
-        (filter === '1B' && bedType === 1) ||
-        (filter === '2B' && bedType === 2);
+      const matchesFilter = (filter === 'all' || room.ROOM_TYPE_NAME === filter) &&
+        (viewFilter === 'all' || String(room.ROOM_VIEW) === viewFilter);
       // "Unavailable" here means disabled (the bed-count quota for that type
       // is already met and this one isn't part of the current selection) -
       // NOT checked. A checked/selected room stays visible; only the grayed,
       // can't-be-picked ones get hidden.
       const isUnavailable = $checkbox.prop('disabled') && !$checkbox.is(':checked');
-      const shouldShow = matchesBedFilter && !(groupShowAvailableOnly && isUnavailable);
+      const shouldShow = matchesFilter && !(groupShowAvailableOnly && isUnavailable);
 
       if (shouldShow) {
         $room.show();
@@ -3167,7 +3240,6 @@
     });
 
     // Update count badge
-    const filterText = filter === 'all' ? 'rooms' : filter + ' rooms';
     $('#groupRoomCount').text(`Available: ${visibleCount}`);
   }
 
@@ -3834,6 +3906,56 @@
     });
   }
 
+  // The free rooms of the chosen dates and statuses, listed again with the rooms already chosen still ticked. A room
+  // that is not free any more (e.g. a Late Check Out before a guest who arrives with Regular Check In) is taken off.
+  let groupReloadAsked = 0;
+  function reloadFreeGroupRooms() {
+    const dates = getSelectedDateRange();
+    if (!dates) return;
+    const asked = ++groupReloadAsked;
+    $.ajax({
+      url: '/booking/find_consecutive_rooms',
+      type: 'POST',
+      data: {
+        startDate: dates.start, endDate: dates.end,
+        neededRooms: Math.max(1, getGroupRoomSelectionTarget() || readCheckedRoomIdsFromDOM().length),
+        floorNumber: '', bed1Needed: 0, bed2Needed: 0, bookingRoute: $('#groupBookingRoute').val() || 'walk-in',
+        checkInStatus: $('#groupCheckInStatus').val(), checkOutStatus: $('#groupCheckOutStatus').val()
+      },
+      success: function(response) {
+        if (asked !== groupReloadAsked) return;   // an older answer
+        const data = (response && response.data) || {};
+        const available = data.availableRooms || [];
+        // read what is chosen now (rooms ticked while this was loading count too)
+        const chosen = readCheckedRoomIdsFromDOM();
+        const numbers = {};
+        (groupAvailableRooms || []).forEach(function(room) { numbers[normalizeRoomId(room.IDNo)] = room.ROOM_NUMBER; });
+        $('#groupRoomsList .group-manual-checkbox').prop('checked', false);
+        groupManualSelectedRooms = [];
+        $('#groupSelectedRooms, #groupSelectedRoomPrices, #groupSelectedRoomNumbers').val('');
+        $('#groupRoomBreakdown').empty();
+        displayGroupRoomResults({ consecutiveBlocks: [], nonConsecutiveBlocks: [], availableRooms: available,
+          unassignedConflicts: data.unassignedConflicts || [] }, null, true);
+        const lost = [];
+        chosen.forEach(function(id) {
+          const box = $('#groupRoomsList .group-manual-checkbox').filter(function() { return normalizeRoomId($(this).attr('data-room-id')) === id; }).first();
+          if (box.length) box.prop('disabled', false).prop('checked', true).trigger('change');
+          else lost.push(numbers[id] || id);
+        });
+        updateManualSelectionInfo();
+        computeGroupTotal();
+        if (lost.length) {
+          Swal.fire(lost.length === 1 ? 'Room ' + lost[0] + ' is not free' : 'Rooms ' + lost.join(', ') + ' are not free',
+            'With these dates and check-in / check-out status, ' + (lost.length === 1 ? 'it' : 'they') + ' cannot be booked. Your other rooms are kept: choose ' + (lost.length === 1 ? 'another one.' : 'others.'),
+            'warning');
+        }
+      },
+      error: function() {
+        Swal.fire('Error', 'Could not check the free rooms. Use Search Rooms.', 'error');
+      }
+    });
+  }
+
   function handleSearchRooms() {
     $('#groupSearchRooms').on('click', function() {
       const dates = getSelectedDateRange();
@@ -3844,6 +3966,12 @@
 
       if (!dates) {
         Swal.fire('Missing Date Range', 'Please select a valid date range.', 'warning');
+        return;
+      }
+      if (!neededRoomsNum && requestedRoomCount > 0) {
+        groupRequiredBed1 = 0;
+        groupRequiredBed2 = 0;
+        reloadFreeGroupRooms();
         return;
       }
       if (!neededRoomsNum) {
@@ -4767,6 +4895,7 @@
   // fills the window with what came from Add Booking, then lists the free rooms of those dates to pick from
   function applyFromAddBooking(details) {
     requestedRoomCount = details.count;
+    updateGroupRoomCountDisplay();
     const nights = Math.max(1, Math.round((details.end.getTime() - details.start.getTime()) / (1000 * 3600 * 24)));
     groupFlatpickrInstance.setDate([details.start, details.end], false);
     $('#groupNights').val(nights);
@@ -5030,25 +5159,13 @@
         return;
       }
 
-      // Uncheck any selected block radios or manual checkboxes
-      $('#groupRoomsList input[name="groupBlock"]').prop('checked', false);
-      $('#groupRoomsList .group-manual-checkbox').prop('checked', false);
-
-      // Reset selected rooms state and hidden inputs
-      groupManualSelectedRooms = [];
-      $('#groupSelectedRooms').val('');
-      $('#groupSelectedRoomPrices').val('');
-      $('#groupSelectedRoomNumbers').val('');
-
-      // Clear breakdown and recompute totals
-      $('#groupRoomBreakdown').empty();
+      // the free rooms depend on these statuses: listed again, keeping what is chosen
+      if ($('#groupResultsContainer').is(':visible')) {
+        reloadFreeGroupRooms();
+        return;
+      }
       updateManualSelectionInfo();
       computeGroupTotal();
-
-      // Auto-search if rooms were previously searched
-      if ($('#groupResultsContainer').is(':visible')) {
-        $('#groupSearchRooms').click();
-      }
     });
     // Generate voucher no. on open and when dates change
     function generateGroupVoucherNo() {

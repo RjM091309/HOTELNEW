@@ -486,14 +486,14 @@ function openAddBookingModalForSelection(info, modal, today, lateCheckout) {
         if (typeof Swal !== 'undefined') {
           Swal.fire({
             title: 'Past Date Selected',
-            text: 'Cannot create booking for past dates. Please select today or a future date.',
+            text: 'Only one day back can still be booked. Please select a later date.',
             icon: 'warning',
             confirmButtonText: 'OK',
             background: '#2a3135',
             color: '#ffffff'
           });
         } else {
-          alert('Cannot create booking for past dates. Please select today or a future date.');
+          alert('Only one day back can still be booked. Please select a later date.');
         }
 
         calendar.unselect();
@@ -2479,10 +2479,9 @@ function processRoomsData(roomsData) {
   // layout in JS, especially with expandRows active, and a row it
   // doesn't know is hidden throws its sync off) - removing it from the
   // actual resource data, as done here, is the correct way. See
-  // getFlatRoomResources() below, used by applyBedFilter() and
-  // updateRoomViewLegendCounts() - both previously assumed every
-  // resource had a .children array (only true for floor-group
-  // resources), which this flat shape doesn't have.
+  // getFlatRoomResources() below, used by applyBedFilter() - it
+  // previously assumed every resource had a .children array (only true
+  // for floor-group resources), which this flat shape doesn't have.
   if (document.documentElement.getAttribute('data-property-pricing') === 'guest') {
     return roomsData.map(roomObjFor).sort(byRoomNumber);
   }
@@ -2916,6 +2915,8 @@ function applyCalendarBookings(events) {
   window.allCalendarEvents = events;
   calendar.removeAllEvents();
   calendar.addEventSource(events);
+  refreshLegendTodayEvents();
+  refreshLegendUnpaidEvents();
   if (typeof updateLegendCounts === 'function') {
     // Counts must refresh after bulk source replace — eventAdd may not fire for every event
     setTimeout(() => updateLegendCounts(), 0);
@@ -3040,8 +3041,6 @@ async function loadCalendarData() {
     installOutOfOrderObserver();
     if (typeof updateLegendCounts === 'function') {
       updateLegendCounts();
-    } else if (typeof updateRoomViewLegendCounts === 'function') {
-      updateRoomViewLegendCounts();
     }
     if (groupCreateModeActive && groupCreateSelectedRooms.size && groupCreateDateRange) {
       renderGroupCreateOverlays();
@@ -3342,7 +3341,7 @@ const findHeader = setInterval(() => {
         }
         const startOk = new Date(info.start);
         startOk.setHours(0, 0, 0, 0);
-        const todayOk = window.hotelDayStart();   // until 6 AM yesterday can still be booked
+        const todayOk = window.earliestBookingDay();   // one hotel day back can still be booked
         if (startOk < todayOk) {
           calendar.unselect();
           return;
@@ -3359,8 +3358,8 @@ const findHeader = setInterval(() => {
 
       const modal = $('#modal-addbooking');
 
-      // Check if selected date is in the past (until 6 AM yesterday is still the running hotel day)
-      const today = window.hotelDayStart();
+      // Check if selected date is too far back (one hotel day back can still be booked)
+      const today = window.earliestBookingDay();
 
       const selectedStartDate = new Date(info.start);
       selectedStartDate.setHours(0, 0, 0, 0); // Reset time to start of day for comparison
@@ -3371,14 +3370,14 @@ const findHeader = setInterval(() => {
         if (typeof Swal !== 'undefined') {
           Swal.fire({
             title: 'Past Date Selected',
-            text: 'Cannot create booking for past dates. Please select today or a future date.',
+            text: 'Only one day back can still be booked. Please select a later date.',
             icon: 'warning',
             confirmButtonText: 'OK',
             background: '#2a3135',
             color: '#ffffff'
           });
         } else {
-          alert('Cannot create booking for past dates. Please select today or a future date.');
+          alert('Only one day back can still be booked. Please select a later date.');
         }
 
         calendar.unselect();
@@ -4195,10 +4194,10 @@ function performSearch() {
         displayStatus = isFullyPaid ? 'Reservation (Paid)' : 'Reservation (Unconfirmed)';
         statusColor = isFullyPaid ? '#5B9BD5' : '#e53935';
       } else if (eventStatus === 'check-In') {
-        displayStatus = isFullyPaid ? 'Check-In (Paid)' : 'Check-In (Unpaid)';
+        displayStatus = isFullyPaid ? 'Occupied (Paid)' : 'Occupied (Unpaid)';
         statusColor = isFullyPaid ? '#FFC107' : '#6f9c40';
       } else if (eventStatus === 'check-Out') {
-        displayStatus = isFullyPaid ? 'Check-Out (Paid)' : 'Check-Out (Unpaid)';
+        displayStatus = isFullyPaid ? 'Closed Booking (Paid)' : 'Closed Booking (Unpaid)';
         statusColor = isFullyPaid ? '#424242' : '#00E5FF';
       } else if (eventStatus === 'cancelled') {
         displayStatus = 'Cancelled';
@@ -4492,12 +4491,12 @@ function createLegendOverlay() {
     <div class="calendar-legend-content">
       <div class="calendar-legend-item" data-legend-key="checkin-paid">
         <div class="calendar-legend-color legend-color-checkin-paid"></div>
-        <span class="calendar-legend-text">Check-In (Paid)</span>
+        <span class="calendar-legend-text">Occupied (Paid)</span>
         <span class="calendar-legend-count" id="legend-count-checkin-paid">0</span>
       </div>
       <div class="calendar-legend-item" data-legend-key="checkin-unpaid">
         <div class="calendar-legend-color legend-color-checkin-unpaid"></div>
-        <span class="calendar-legend-text">Check-In (Unpaid)</span>
+        <span class="calendar-legend-text">Occupied (Unpaid)</span>
         <span class="calendar-legend-count" id="legend-count-checkin-unpaid">0</span>
       </div>
     </div>
@@ -4530,14 +4529,23 @@ function createLegendOverlay() {
       <h3 class="calendar-legend-title">Check Out</h3>
     </div>
     <div class="calendar-legend-content">
+      <div class="calendar-legend-item legend-item-nocolor" data-legend-key="checking-out-today">
+        <span class="calendar-legend-text">Checking Out Today</span>
+        <span class="calendar-legend-count" id="legend-count-checking-out-today">0</span>
+      </div>
+      <div class="calendar-legend-item" data-legend-key="late-checkout-today">
+        <div class="calendar-legend-color legend-color-late-checkout"></div>
+        <span class="calendar-legend-text">Late Check-Out Today</span>
+        <span class="calendar-legend-count" id="legend-count-late-checkout-today">0</span>
+      </div>
       <div class="calendar-legend-item" data-legend-key="checkout-paid">
         <div class="calendar-legend-color legend-color-checkout-paid"></div>
-        <span class="calendar-legend-text">Check-Out (Paid)</span>
+        <span class="calendar-legend-text">Closed Booking (Paid)</span>
         <span class="calendar-legend-count" id="legend-count-checkout-paid">0</span>
       </div>
       <div class="calendar-legend-item" data-legend-key="checkout-unpaid">
         <div class="calendar-legend-color legend-color-checkout-unpaid"></div>
-        <span class="calendar-legend-text">Check-Out (Unpaid)</span>
+        <span class="calendar-legend-text">Closed Booking (Unpaid)</span>
         <span class="calendar-legend-count" id="legend-count-checkout-unpaid">0</span>
       </div>
     </div>
@@ -4549,11 +4557,6 @@ function createLegendOverlay() {
         <div class="calendar-legend-color legend-color-cancelled"></div>
         <span class="calendar-legend-text">Cancelled</span>
         <span class="calendar-legend-count" id="legend-count-cancelled">0</span>
-      </div>
-      <div class="calendar-legend-item" data-legend-key="late-checkout">
-        <div class="calendar-legend-color legend-color-late-checkout"></div>
-        <span class="calendar-legend-text">Late Check-Out</span>
-        <span class="calendar-legend-count" id="legend-count-late-checkout">0</span>
       </div>
       <div class="calendar-legend-item legend-item-nocolor" data-legend-key="early-checkin">
         <span class="calendar-legend-text">Early Check-In</span>
@@ -4571,12 +4574,10 @@ function createLegendOverlay() {
       <div class="calendar-legend-item" data-legend-key="condo-view" style="cursor: pointer;">
         <div class="calendar-legend-color legend-color-condo-view"></div>
         <span class="calendar-legend-text">Condo View</span>
-        <span class="calendar-legend-count" id="legend-count-condo-view">0</span>
       </div>
       <div class="calendar-legend-item" data-legend-key="mountain-view" style="cursor: pointer;">
         <div class="calendar-legend-color legend-color-mountain-view"></div>
         <span class="calendar-legend-text">Mountain View</span>
-        <span class="calendar-legend-count" id="legend-count-mountain-view">0</span>
       </div>
     </div>
   `;
@@ -4622,6 +4623,10 @@ function classifyEventForLegend(event) {
   const isHoldPending = holdPendingRaw === 1 || holdPendingRaw === '1' || holdPendingRaw === true
     || String(holdPendingRaw).toLowerCase() === 'true';
 
+  // still in the house and due out today (or already past it): the same guests as the Dashboard's "Check out" tile
+  const dueOutToday = status === 'check-In' && !!event.end && legendDayKey(event.end) <= legendDayKey(window.hotelDayStart());
+  const lateOut = legendIsLateOut(event);
+
   const flags = {
     // Booking-phase buckets (mutually exclusive, one true per event)
     'checkin-paid': false,
@@ -4633,9 +4638,10 @@ function classifyEventForLegend(event) {
     'checkout-paid': false,
     'checkout-unpaid': false,
     'cancelled': false,
+    'checking-out-today': dueOutToday,
+    'late-checkout-today': dueOutToday && lateOut,   // those of them with a Late Check-Out
     // Side indicators (independent booleans, can combine with any phase bucket above)
     'late-checkout-btb': (typeof isLateCheckout === 'function' && isLateCheckout(event)) || !!event.extendedProps?.isBackToBack,
-    'late-checkout': (typeof isLateCheckout === 'function' && isLateCheckout(event)) || event.extendedProps?.checkOutStatus === 1 || event.extendedProps?.checkOutStatus === '1',
     'reservation-fee-paid': paymentStatus === 'partial' && String(status).toLowerCase() === 'pending', // only a reservation has a fee paid
     'late-checkin': typeof isLateCheckIn === 'function' && isLateCheckIn(event),
     'early-checkin': !isHoldPending && Number(event.extendedProps?.checkInStatus) === 2,
@@ -4672,6 +4678,101 @@ function classifyEventForLegend(event) {
   return flags;
 }
 
+// The numbers beside the legend are for TODAY only (the hotel day, which turns at 6 AM), except the three that are about
+// money still to collect or confirm - Occupied (Unpaid), Unconfirmed and Closed Booking (Unpaid) - which count ALL TIME.
+// Clicking a legend lights up every matching booking on the chart, whatever its date.
+//   Occupied (Paid): in the house today       Reservation / OTA / Pencil: arriving today       Closed Booking (Paid): left today
+//   Checking Out / Late Check-Out Today: still in the house, due out today or earlier
+//   Back to Back: ROOMS with a Late Check-Out today followed by a Late Check-In today (a pair counts once)
+//   Cancelled, Early Check-In...: the booking's days include today
+const LEGEND_ARRIVAL_KEYS = new Set(['reservation-paid', 'reservation-unconfirmed', 'ota-prepaid', 'pencil-booking']);
+
+function legendDayKey(value) {
+  const d = new Date(value);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+function legendCountsToday(key, event, today) {
+  if (!event.start) return false;
+  if (key === 'checking-out-today' || key === 'late-checkout-today') return true;   // only today's departures carry these
+  const start = legendDayKey(event.start);
+  const end = legendDayKey(event.end || event.start);
+  if (key === 'checkin-paid' || key === 'checkin-unpaid') return start <= today;   // also a guest who is past the check-out day
+  if (LEGEND_ARRIVAL_KEYS.has(key)) return start === today;
+  if (key === 'checkout-paid' || key === 'checkout-unpaid') {
+    const left = event.extendedProps?.actualCheckOut;
+    // leaving at 2 AM still belongs to the night before
+    return (left ? legendDayKey(new Date(left).getTime() - 6 * 3600 * 1000) : end) === today;
+  }
+  if (start > today || end < today) return false;
+  const status = event.extendedProps?.bookingStatus;
+  return key === 'cancelled' || (status !== 'cancelled' && status !== 'maintenance');
+}
+
+function legendIsLateOut(event) {
+  const status = event.extendedProps?.checkOutStatus;
+  return status === 1 || status === '1' || !!event.extendedProps?.lateCheckoutService
+    || (typeof isLateCheckout === 'function' && isLateCheckout(event));
+}
+
+function legendBackToBackRooms(events, today) {
+  const leaving = new Map();    // room -> bookings that check out today
+  const arriving = new Map();   // room -> bookings that check in today
+  const add = (map, room, id) => map.set(room, (map.get(room) || new Set()).add(id));
+  events.forEach((event) => {
+    const status = event.extendedProps?.bookingStatus;
+    if (!event.start || status === 'cancelled' || status === 'maintenance') return;
+    const room = String((event.getResources ? event.getResources()[0]?.id : event.resourceIds?.[0]) ?? '');
+    if (!room) return;
+    if (legendDayKey(event.start) === today && Number(event.extendedProps?.checkInStatus ?? 1) === 0) add(arriving, room, String(event.id));
+    if (legendDayKey(event.end || event.start) === today && legendIsLateOut(event)) add(leaving, room, String(event.id));
+  });
+  return [...leaving].filter(([room, out]) => [...(arriving.get(room) || [])].some((id) => [...out].some((other) => other !== id))).length;
+}
+
+const LEGEND_ALL_TIME_KEYS = new Set(['checkin-unpaid', 'reservation-unconfirmed', 'checkout-unpaid']);
+let legendUnpaidEvents = null;   // every booking that is not fully paid, whatever its dates
+let legendUnpaidRequest = 0;
+function refreshLegendUnpaidEvents() {
+  const request = ++legendUnpaidRequest;
+  fetch(`/calendar/api/bookings/optimized?unpaid=1&_=${Date.now()}`)
+    .then((res) => (res.ok ? res.json() : null))
+    .then((list) => {
+      if (!Array.isArray(list) || request !== legendUnpaidRequest) return;
+      legendUnpaidEvents = list.map(toLegendEvent);
+      updateLegendCounts();
+    })
+    .catch((error) => console.warn('Legend unpaid counts could not be loaded:', error));
+}
+
+function toLegendEvent(e) {
+  return { id: String(e.id), resourceIds: e.resourceIds, start: new Date(e.start), end: new Date(e.end), extendedProps: e.extendedProps || {} };
+}
+
+// When the chart is showing dates that do not include today, today's bookings are fetched on the side for the numbers.
+let legendTodayEvents = null;
+function refreshLegendTodayEvents() {
+  const dayStart = window.hotelDayStart();
+  const today = legendDayKey(dayStart);
+  const [from, to] = String(lastFetchedRangeKey || '').split('|');
+  if (from && to && from <= today && today < to) {
+    legendTodayEvents = null;
+    return;
+  }
+  const back = new Date(dayStart);
+  back.setDate(back.getDate() - 30);
+  const next = new Date(dayStart);
+  next.setDate(next.getDate() + 1);
+  fetch(buildOptimizedBookingsUrl({ start: legendDayKey(back), end: legendDayKey(next) }))
+    .then((res) => (res.ok ? res.json() : null))
+    .then((list) => {
+      if (!Array.isArray(list)) return;
+      legendTodayEvents = list.map(toLegendEvent);
+      updateLegendCounts();
+    })
+    .catch((error) => console.warn('Legend counts for today could not be loaded:', error));
+}
+
 function updateLegendCounts() {
   if (!calendar) return;
 
@@ -4680,6 +4781,9 @@ function updateLegendCounts() {
   if ((!events || events.length === 0) && Array.isArray(window.allCalendarEvents) && window.allCalendarEvents.length) {
     events = window.allCalendarEvents.map((e) => ({
       id: e.id,
+      resourceIds: e.resourceIds,
+      start: e.start ? new Date(e.start) : null,
+      end: e.end ? new Date(e.end) : null,
       backgroundColor: e.backgroundColor,
       extendedProps: e.extendedProps || {}
     }));
@@ -4695,41 +4799,42 @@ function updateLegendCounts() {
     'checkout-paid': 0,
     'checkout-unpaid': 0,
     'cancelled': 0,
+    'checking-out-today': 0,
+    'late-checkout-today': 0,
     'late-checkout-btb': 0,
-    'late-checkout': 0,
     'reservation-fee-paid': 0,
     'late-checkin': 0,
     'early-checkin': 0,
     'back-to-back': 0
   };
 
-  events.forEach(event => {
+  const today = legendDayKey(window.hotelDayStart());
+  const byId = new Map();
+  (legendTodayEvents || []).forEach(event => byId.set(String(event.id), event));
+  events.forEach(event => byId.set(String(event.id), event));   // what is on the chart is the newer copy
+  byId.forEach(event => {
     const flags = classifyEventForLegend(event);
     Object.keys(counts).forEach(key => {
+      if (key !== 'back-to-back' && !LEGEND_ALL_TIME_KEYS.has(key) && flags[key] && legendCountsToday(key, event, today)) counts[key]++;
+    });
+  });
+  const everything = new Map((legendUnpaidEvents || []).map(event => [String(event.id), event]));
+  byId.forEach((event, id) => everything.set(id, event));   // a payment just made on the chart takes it off at once
+  everything.forEach(event => {
+    const flags = classifyEventForLegend(event);
+    LEGEND_ALL_TIME_KEYS.forEach(key => {
       if (flags[key]) counts[key]++;
     });
   });
+  counts['back-to-back'] = legendBackToBackRooms([...byId.values()], today);
 
   // Update legend counts
   Object.keys(counts).forEach(key => {
     updateLegendCount(`legend-count-${key}`, counts[key]);
   });
-  updateRoomViewLegendCounts();
 
   // Re-apply the active dim filter (if any) so newly added/changed events stay in sync
   applyLegendFilter();
-}
-
-function updateRoomViewLegendCounts() {
-  let condo = 0;
-  let mountain = 0;
-  getFlatRoomResources(window.allCalendarFloors).forEach(room => {
-    const view = parseInt(room.roomView, 10);
-    if (view === 1) condo += 1;
-    else if (view === 2) mountain += 1;
-  });
-  updateLegendCount('legend-count-condo-view', condo);
-  updateLegendCount('legend-count-mountain-view', mountain);
 }
 
 // ============================================================
@@ -4754,9 +4859,11 @@ const LEGEND_FILTER_GROUPS = {
     'pencil-booking',
     'checkout-paid',
     'checkout-unpaid',
+    'checking-out-today',
+    'late-checkout-today',
     'cancelled'
   ]),
-  sideIndicator: new Set(['late-checkout-btb', 'late-checkout', 'reservation-fee-paid', 'late-checkin', 'early-checkin', 'back-to-back']),
+  sideIndicator: new Set(['late-checkout-btb', 'reservation-fee-paid', 'late-checkin', 'early-checkin', 'back-to-back']),
   other: new Set([]),
   roomView: new Set(['condo-view', 'mountain-view'])
 };
@@ -4815,28 +4922,19 @@ function eventMatchesActiveLegendFilters(flags) {
   );
 }
 
+// matching bookings light up, the others fade
+function styleEventForLegend(event, el) {
+  if (!el) return;
+  const filtering = hasActiveEventLegendFilters();
+  const match = filtering && eventMatchesActiveLegendFilters(classifyEventForLegend(event));
+  el.classList.toggle('legend-lit', match);
+  el.classList.toggle('legend-dimmed', filtering && !match);
+}
+window.styleEventForLegend = styleEventForLegend;
+
 function applyLegendFilter() {
   if (!calendar) return;
-
-  const events = calendar.getEvents();
-  const filterEvents = hasActiveEventLegendFilters();
-
-  events.forEach(event => {
-    const el = window.eventElements && window.eventElements[event.id];
-    if (!el) return;
-
-    if (!filterEvents) {
-      el.classList.remove('legend-dimmed');
-      return;
-    }
-
-    const flags = classifyEventForLegend(event);
-    if (eventMatchesActiveLegendFilters(flags)) {
-      el.classList.remove('legend-dimmed');
-    } else {
-      el.classList.add('legend-dimmed');
-    }
-  });
+  calendar.getEvents().forEach(event => styleEventForLegend(event, window.eventElements && window.eventElements[event.id]));
 }
 
 function syncLegendActiveClasses() {

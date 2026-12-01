@@ -639,7 +639,7 @@ function applyLateCheckoutEndMarker(event, el) {
 
     const existing = harness.querySelector(':scope > .late-checkout-end-marker');
 
-    if (!isLate || status === 'cancelled' || status === 'maintenance') {
+    if (!isLate || status === 'check-out' || status === 'cancelled' || status === 'maintenance') {   // a checked-out bar stays plain
       if (existing) existing.remove();
       el.classList.remove('has-late-checkout-end');
       return;
@@ -674,7 +674,7 @@ function applyLateCheckInStartMarker(event, el) {
 
     const existing = harness.querySelector(':scope > .late-checkin-start-marker');
 
-    if (!isLate || status === 'cancelled' || status === 'maintenance') {
+    if (!isLate || status === 'check-out' || status === 'cancelled' || status === 'maintenance') {   // a checked-out bar stays plain
       if (existing) existing.remove();
       el.classList.remove('has-late-checkin-start');
       return;
@@ -1055,6 +1055,7 @@ function handleEventDidMount(info) {
   applyEarlyCheckInStartMarker(info.event, info.el);
   applyReservationFeeStartMarker(info.event, info.el);
   syncEventNameOverlay(info.event, info.el);
+  if (window.styleEventForLegend) window.styleEventForLegend(info.event, info.el);   // a re-drawn bar keeps the legend highlight
   if (!info.isMirror) attachEventTooltip(info.event, info.el);   // the copy that follows the mouse gets none
 
   // Control visual overlay: allow only if either event is checkout

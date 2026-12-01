@@ -1394,12 +1394,17 @@
   border-left-color: #6f9c40;
 }
 
-/* Applied to a booking's rendered element on the calendar grid when a legend
-   filter is active and the booking does not match the selected category.
-   0.45 keeps non-matching bars clearly de-emphasised but still readable. */
+/* A legend is clicked: every matching booking lights up, the others fade. */
 .legend-dimmed {
-  opacity: 0.45 !important;
+  opacity: 0.22 !important;
   transition: opacity 0.2s ease;
+}
+#calendar .fc-event.legend-lit {
+  opacity: 1 !important;
+  outline: 2px solid var(--neon, #FFC107) !important;
+  outline-offset: 1px;
+  filter: brightness(1.35) saturate(1.25);
+  box-shadow: 0 0 14px 4px color-mix(in srgb, var(--neon, #FFC107) 80%, transparent) !important;
 }
 
 .legend-color-pickup {
@@ -2494,7 +2499,7 @@ body.move-rooms-dragging #calendar .fc-timeline-event.move-picked:not(.fc-event-
   color: #fff !important;
   text-shadow: 0 1px 2px rgba(0, 0, 0, 0.7) !important;
 }
-#calendar .fc-event.neon-bar:not(.cal-focus-on):not(.cal-focus-flash):not(.search-highlight):not(.schedule-bar-glow) {
+#calendar .fc-event.neon-bar:not(.cal-focus-on):not(.cal-focus-flash):not(.search-highlight):not(.schedule-bar-glow):not(.legend-lit) {
   box-shadow: 0 0 10px color-mix(in srgb, var(--neon) 36%, transparent), inset 0 0 8px color-mix(in srgb, var(--neon) 16%, transparent) !important;
 }
 #calendar .fc-event.neon-bar:hover { background-color: color-mix(in srgb, var(--neon) 34%, rgba(12, 16, 28, 0.55)) !important; }
@@ -2509,8 +2514,8 @@ body.move-rooms-dragging #calendar .fc-timeline-event.move-picked:not(.fc-event-
   color: #1b2333 !important;
   text-shadow: none !important;
 }
-[data-theme="white"] #calendar .fc-event.neon-bar:not(.cal-focus-on):not(.cal-focus-flash):not(.search-highlight):not(.schedule-bar-glow),
-[data-theme="light"] #calendar .fc-event.neon-bar:not(.cal-focus-on):not(.cal-focus-flash):not(.search-highlight):not(.schedule-bar-glow) {
+[data-theme="white"] #calendar .fc-event.neon-bar:not(.cal-focus-on):not(.cal-focus-flash):not(.search-highlight):not(.schedule-bar-glow):not(.legend-lit),
+[data-theme="light"] #calendar .fc-event.neon-bar:not(.cal-focus-on):not(.cal-focus-flash):not(.search-highlight):not(.schedule-bar-glow):not(.legend-lit) {
   box-shadow: 0 0 8px color-mix(in srgb, var(--neon) 30%, transparent) !important;
 }
 [data-theme="white"] #calendar .fc-event.neon-bar .fc-event-title,
