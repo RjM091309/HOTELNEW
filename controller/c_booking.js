@@ -400,18 +400,26 @@ class BookingController {
       let channelCondition = '';
       let groupCondition = '';
       
-      // Check if custom date range is provided
-      if (dateFrom && dateTo && filter === 'custom') {
+      // Check if custom date range is provided. Only real yyyy-mm-dd values are put in the query (they used to go in as sent).
+      const isDateKey = (v) => /^\d{4}-\d{2}-\d{2}$/.test(String(v || '')) && !Number.isNaN(Date.parse(String(v)));
+      if (filter === 'custom' && isDateKey(dateFrom) && isDateKey(dateTo)) {
         dateCondition = `AND DATE(b.ENCODED_DT) >= '${dateFrom}' AND DATE(b.ENCODED_DT) <= '${dateTo}'`;
       } else {
         switch (filter.toLowerCase()) {
           case 'today':
             dateCondition = `AND DATE(b.ENCODED_DT) = CURRENT_DATE()`;
             break;
+          case 'lastmonth':
+            dateCondition = `
+              AND b.ENCODED_DT >= DATE_FORMAT(DATE_SUB(CURRENT_DATE(), INTERVAL 1 MONTH), '%Y-%m-01')
+              AND b.ENCODED_DT < DATE_FORMAT(CURRENT_DATE(), '%Y-%m-01')
+            `;
+            break;
           case 'last3days':
+            // up to the end of today (ENCODED_DT is a date and time: "<= CURRENT_DATE()" stopped at today 00:00)
             dateCondition = `
               AND b.ENCODED_DT >= DATE_SUB(CURRENT_DATE(), INTERVAL 3 DAY)
-              AND b.ENCODED_DT <= CURRENT_DATE()
+              AND b.ENCODED_DT < CURRENT_DATE() + INTERVAL 1 DAY
             `;
             break;
           case 'thisweek':
@@ -433,7 +441,7 @@ class BookingController {
           case 'agency_last3days':
             dateCondition = `
               AND b.ENCODED_DT >= DATE_SUB(CURRENT_DATE(), INTERVAL 3 DAY)
-              AND b.ENCODED_DT <= CURRENT_DATE()
+              AND b.ENCODED_DT < CURRENT_DATE() + INTERVAL 1 DAY
             `;
             channelCondition = `AND b.BOOKING_CHANNEL = 'agency'`;
             break;

@@ -33,23 +33,12 @@
         <button type="button" class="filter-btn" data-filter="thisWeek">This Week</button>
         <button type="button" class="filter-btn" data-filter="thisMonth">This Month</button>
         <button type="button" class="filter-btn" data-filter="lastMonth">Last Month</button>
-        <button type="button" class="filter-btn" data-filter="range">Choose days</button>
       </div>
-      <!-- "Today" only: pick a past hotel day to see its shifts and payments (empty = the day running now), and print that day.
-           The inputs follow the Booking pages' date-range input (dark field + calendar icon; light theme via theme-color.css). -->
+      <!-- The calendar box, shown with every filter: a day, a range of days (a second click) or a whole month (its name).
+           Same input look as the Booking pages' date-range input (light theme via theme-color.css). -->
       <div class="payment-date-pick" id="dayPickWrap">
         <div class="date-picker-container">
-          <input type="text" id="dayPicker" class="payment-date-input" placeholder="Pick a day" readonly>
-          <i class="fa fa-calendar-alt date-picker-icon"></i>
-        </div>
-        <button type="button" id="backToToday" class="btn btn-secondary payment-date-clear" title="Back to today" hidden>
-          <i class="fa fa-times"></i> Today
-        </button>
-      </div>
-      <!-- "Choose days" only: the first and last day to show -->
-      <div class="payment-date-pick" id="rangePickWrap" hidden>
-        <div class="date-picker-container">
-          <input type="text" id="rangePicker" class="payment-date-input payment-date-input--range" placeholder="Click the first day, then the last day" readonly>
+          <input type="text" id="dayPicker" class="date-range-input range-cal-box" placeholder="Pick a day" readonly>
           <i class="fa fa-calendar-alt date-picker-icon"></i>
         </div>
       </div>
@@ -229,6 +218,8 @@
   </div>
 </div>
 
+<link rel="stylesheet" href="/css/range-calendar.css?v=1">
+<script src="/js/utils/range-calendar.js?v=2"></script>
 <script>
   // Shared with the shift-card click handlers further below: clicking a Shift
   // card filters this same table by hour range instead of opening a modal.
@@ -237,16 +228,16 @@
   // Sub-filter within a shift: clicking the Cash / Non-cash stat on a shift
   // card narrows the table further by payment method. 'all' = no method filter.
   let currentMethod = 'all';
-  // "Today" + a day picked on the calendar ('' = the hotel day running now), and the "Choose days" range (yyyy-mm-dd).
+  // What is picked on the calendar box (yyyy-mm-dd): a day ("Today" + selectedDay: that day's shift cards; '' = the hotel day
+  // running now), or a range of days / a whole month (filter "range": rangeFrom..rangeTo; rangeIsMonth when it was a month's
+  // name). A filter button clears it.
   let selectedDay = '';
   let rangeFrom = '';
   let rangeTo = '';
-  // "Today" + a whole month picked by its name on the calendar: its first and last day ('' = none). The server is asked for it
-  // as a range of those days (the same as "Choose days"), so the period card and the table show that month.
-  let monthFrom = '';
-  let monthTo = '';
+  let rangeIsMonth = false;
+  // Payment Status filter next to "Show N entries": 'all' | 'paid' | 'unpaid' | 'partial' (kept when the period changes).
+  let currentPayStatus = 'all';
   let dayPicker = null;
-  let rangePicker = null;
   let table;
 
   const PERIOD_TITLES = { all: 'All Payments', thisWeek: 'This Week', thisMonth: 'This Month', lastMonth: 'Last Month' };
@@ -257,31 +248,28 @@
   function prettyDay(key) {
     return new Date(key + 'T00:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
   }
-  // "Choose days" needs both days before anything is loaded.
+  // A range needs both days before anything is loaded.
   function rangeReady() {
     return currentFilter !== 'range' || Boolean(rangeFrom && rangeTo);
   }
-  function monthPicked() {
-    return currentFilter === 'today' && Boolean(monthFrom);
-  }
-  // The filter sent to the server: a picked month goes as a range of its days.
-  function queryFilter() {
-    return monthPicked() ? 'range' : currentFilter;
-  }
   function periodTitle() {
-    if (monthPicked()) return new Date(monthFrom + 'T00:00:00').toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
     if (currentFilter !== 'range') return PERIOD_TITLES[currentFilter] || 'Payments';
-    if (!rangeReady()) return 'Choose the days';
+    if (!rangeReady()) return 'Pick the days';
+    if (rangeIsMonth) return new Date(rangeFrom + 'T00:00:00').toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
     return rangeFrom === rangeTo ? prettyDay(rangeFrom) : prettyDay(rangeFrom) + ' – ' + prettyDay(rangeTo);
   }
-  // Shows the pickers and the Print Day button that belong to the current filter.
+  // What is picked on the calendar box, as the calendar shows it (null = nothing: a filter button is on).
+  function calendarPick() {
+    if (currentFilter === 'today' && selectedDay) return { kind: 'day', from: selectedDay, to: selectedDay };
+    if (currentFilter === 'range' && rangeReady()) return { kind: rangeIsMonth ? 'month' : 'range', from: rangeFrom, to: rangeTo };
+    return null;
+  }
+  // The calendar box (its text and lit border) and the Print Day button follow the filter.
   function syncFilterExtras() {
     const isToday = currentFilter === 'today';
-    document.getElementById('dayPickWrap').hidden = !isToday;
-    document.getElementById('rangePickWrap').hidden = currentFilter !== 'range';
     const printDayBtn = document.getElementById('printDayBtn'); // removed for now (Print Day / Collected Sales taken off the filter bar)
     if (printDayBtn) printDayBtn.hidden = !isToday;
-    document.getElementById('backToToday').hidden = !(isToday && (selectedDay || monthFrom));
+    if (dayPicker) dayPicker.set(calendarPick());
   }
 
   $(document).ready(function () {
@@ -293,10 +281,9 @@
         url: '/payments/payments_data',
         type: 'GET',
         data: function(d){
-          d.filter = queryFilter(); d.shift = currentShift; d.method = currentMethod;
+          d.filter = currentFilter; d.shift = currentShift; d.method = currentMethod; d.payStatus = currentPayStatus;
           if (currentFilter === 'today' && selectedDay) d.day = selectedDay;
           if (currentFilter === 'range') { d.from = rangeFrom; d.to = rangeTo; }
-          if (monthPicked()) { d.from = monthFrom; d.to = monthTo; }
         },
         dataSrc: function (json) {
           updatePaymentsTotalRow(json.totalAmount);
@@ -357,6 +344,24 @@
       table.column(2, { search: 'applied', order: 'applied' }).nodes().each(function(cell, i){ cell.innerHTML = i + 1; });
     });
 
+    // Payment Status filter, next to "Show N entries": only the payments whose status is Paid / Unpaid / Partial (the server
+    // decides it the same way as the PAYMENT STATUS column; the count and Total Amount Paid follow).
+    $('#payments_tbl_wrapper .dataTables_length').append(
+      '<div class="pay-status-filter" role="group" aria-label="Payment status">' +
+        '<button type="button" class="pay-status-btn active" data-status="all">All</button>' +
+        '<button type="button" class="pay-status-btn pay-status-btn--paid" data-status="paid">Paid</button>' +
+        '<button type="button" class="pay-status-btn pay-status-btn--unpaid" data-status="unpaid">Unpaid</button>' +
+        '<button type="button" class="pay-status-btn pay-status-btn--partial" data-status="partial">Partial</button>' +
+      '</div>');
+    $('#payments_tbl_wrapper').on('click', '.pay-status-btn', function () {
+      const status = this.getAttribute('data-status');
+      if (status === currentPayStatus) return;
+      currentPayStatus = status;
+      $('#payments_tbl_wrapper .pay-status-btn').removeClass('active');
+      $(this).addClass('active');
+      table.ajax.reload();
+    });
+
     // (the filters only: "Print Day" sits in the same row but must not change what is shown)
     $('.dashboard-card .filter-btn-group .filter-btn[data-filter]').on('click', function(){
       $('.dashboard-card .filter-btn-group .filter-btn').removeClass('active');
@@ -364,157 +369,63 @@
       currentFilter = $(this).data('filter');
       currentShift = 'all';
       currentMethod = 'all';
-      // "Choose days" starts on this month so far; the calendar then picks any days.
-      if (currentFilter === 'range' && !(rangeFrom && rangeTo)) {
-        const now = new Date();
-        rangeFrom = ymd(new Date(now.getFullYear(), now.getMonth(), 1));
-        rangeTo = ymd(now);
-        if (rangePicker) rangePicker.setDate([rangeFrom, rangeTo], false);
-      }
+      // A filter button replaces whatever was picked on the calendar box.
+      selectedDay = '';
+      rangeFrom = '';
+      rangeTo = '';
+      rangeIsMonth = false;
+      if (dayPicker) dayPicker.clear();
       syncFilterExtras();
       $('.payment-sales-card--shift').removeClass('payment-sales-card--shift-active');
       $('.payment-sales-card__value--method-active').removeClass('payment-sales-card__value--method-active');
-      if (rangeReady()) table.ajax.reload();
+      table.ajax.reload();
       if (typeof updateSummaryCardsForFilter === 'function') {
         updateSummaryCardsForFilter(currentFilter);
       }
       updateShiftMethodBadge();
     });
 
-    // "Today": pick a past hotel day (no future days) to see its shift cards and payments, or click a month's name to see
-    // that whole month (the cage systems' calendar: three months side by side, this month on the right).
-    if (typeof flatpickr === 'function') {
-      dayPicker = flatpickr('#dayPicker', {
-        dateFormat: 'Y-m-d',
-        altInput: true,
-        altFormat: 'M j, Y',
-        altInputClass: 'date-range-input payment-date-input', // the visible input (flatpickr's default class is "form-control input")
-        maxDate: 'today',
-        disableMobile: true,
-        showMonths: window.innerWidth >= 992 ? 3 : 1,
-        monthSelectorType: 'static',
-        onReady: function (_d, _s, fp) { setupDayCalendar(fp); },
-        onOpen: function (_d, _s, fp) { showLatestMonths(fp); },
-        onMonthChange: function (_d, _s, fp) { keepMonthsUpToNow(fp); },
-        onYearChange: function (_d, _s, fp) { keepMonthsUpToNow(fp); },
-        onDayCreate: function (_d, _s, _fp, dayElem) { markPickedMonth(dayElem); },
-        onChange: function (_dates, dateStr) { setSelectedDay(dateStr || ''); }
-      });
-      // "Choose days": click the first day, then the last; nothing reloads until both are picked.
-      rangePicker = flatpickr('#rangePicker', {
-        mode: 'range',
-        dateFormat: 'Y-m-d',
-        altInput: true,
-        altFormat: 'M j, Y',
-        altInputClass: 'date-range-input payment-date-input payment-date-input--range',
-        disableMobile: true,
-        onChange: function (dates) {
-          if (dates.length !== 2) return;
-          rangeFrom = ymd(dates[0]);
-          rangeTo = ymd(dates[1]);
-          currentMethod = 'all';
-          $('.payment-sales-card__value--method-active').removeClass('payment-sales-card__value--method-active');
-          table.ajax.reload();
-          if (currentFilter === 'range') loadPeriodSummary();
-          updateShiftMethodBadge();
+    // The calendar box (public/js/utils/range-calendar.js, the same as the Booking lists'): first and last day = a range,
+    // a double click = that day only (its shift cards), a month's name = that whole month. No future days. It sits next to
+    // the filter buttons whatever filter is on.
+    if (typeof RangeCalendar === 'function' && typeof flatpickr === 'function') {
+      dayPicker = RangeCalendar('#dayPicker', {
+        onPick: function (pick) {
+          if (pick.kind === 'day') pickDay(pick.from);
+          else pickRange(pick.from, pick.to, pick.kind === 'month');
         }
       });
     }
 
-    $('#backToToday').on('click', function (e) {
-      e.preventDefault();
-      if (dayPicker) dayPicker.clear(false);
-      setSelectedDay('');
-    });
-
     syncFilterExtras();
   });
 
-  // "Pick a day" calendar. A month's name picks that whole month: its payments show at once (the period card and the table)
-  // and its days are highlighted; a day picks that day only. Months after this one cannot be picked (no future days).
-  function setupDayCalendar(fp) {
-    fp.calendarContainer.classList.add('pay-day-fp');
-    fp.calendarContainer.querySelectorAll('.cur-month').forEach(function (el) { el.title = 'Show the whole month'; });
-    fp.calendarContainer.addEventListener('click', function (e) {
-      const name = e.target.closest('.cur-month');
-      if (!name) return;
-      e.preventDefault();
-      e.stopPropagation();
-      const panels = Array.prototype.slice.call(fp.calendarContainer.querySelectorAll('.flatpickr-month'));
-      const index = panels.indexOf(name.closest('.flatpickr-month'));
-      if (index < 0) return;
-      const first = new Date(fp.currentYear, fp.currentMonth + index, 1);
-      const today = new Date();
-      if (first > today) return;
-      const monthEnd = new Date(first.getFullYear(), first.getMonth() + 1, 0);
-      setSelectedMonth(ymd(first), ymd(monthEnd < today ? monthEnd : today));
-      fp.clear(false); // no single day any more; redraws the days with the month highlighted
-      fp.altInput.value = periodTitle();
-      fp.close();
-    });
+  // A day picked on the calendar box: that day's shift cards and payments.
+  function pickDay(day) {
+    if (currentFilter === 'today' && selectedDay === day) return syncFilterExtras();
+    showCalendarPick('today', function () { selectedDay = day; });
   }
-  // Opens with this month in the right-most panel; a picked month (or a picked day's month) older than the months shown
-  // goes in the right-most panel instead.
-  function showLatestMonths(fp) {
-    const now = new Date();
-    const picked = monthFrom ? new Date(monthFrom + 'T00:00:00') : fp.selectedDates[0] || now;
-    const monthsBack = (now.getFullYear() - picked.getFullYear()) * 12 + now.getMonth() - picked.getMonth();
-    const at = monthsBack < fp.config.showMonths ? now : picked;
-    fp.jumpToDate(new Date(at.getFullYear(), at.getMonth() - (fp.config.showMonths - 1), 1));
-    keepMonthsUpToNow(fp);
+  // A range of days or a whole month picked on the calendar box: the period card (Total / Cash / Non-cash) and the table.
+  function pickRange(from, to, isMonth) {
+    if (currentFilter === 'range' && rangeFrom === from && rangeTo === to && rangeIsMonth === isMonth) return syncFilterExtras();
+    showCalendarPick('range', function () { rangeFrom = from; rangeTo = to; rangeIsMonth = isMonth; });
   }
-  // The right-most panel never goes past this month, and the › arrow is greyed out there.
-  function keepMonthsUpToNow(fp) {
-    const now = new Date();
-    const lastShown = fp.currentYear * 12 + fp.currentMonth + fp.config.showMonths - 1;
-    const thisMonth = now.getFullYear() * 12 + now.getMonth();
-    if (lastShown > thisMonth) fp.jumpToDate(new Date(now.getFullYear(), now.getMonth() - (fp.config.showMonths - 1), 1));
-    if (fp.nextMonthNav) fp.nextMonthNav.classList.toggle('flatpickr-disabled', lastShown >= thisMonth);
-  }
-  // The picked month's days look like a range: first and last day rounded, the days between shaded.
-  function markPickedMonth(dayElem) {
-    if (!monthFrom || !dayElem.dateObj) return;
-    if (dayElem.classList.contains('prevMonthDay') || dayElem.classList.contains('nextMonthDay')) return;
-    const key = ymd(dayElem.dateObj);
-    if (key < monthFrom || key > monthTo) return;
-    dayElem.classList.add(key === monthFrom ? 'startRange' : key === monthTo ? 'endRange' : 'inRange');
-    if (monthFrom === monthTo) dayElem.classList.add('endRange');
-  }
-
-  // "Today" + a month picked by its name on the calendar: the period card (Total / Cash / Non-cash) and the table show that month.
-  function setSelectedMonth(from, to) {
-    if (from === monthFrom && to === monthTo) return;
-    monthFrom = from;
-    monthTo = to;
+  // No filter button is lit while the calendar box is in use (the box is); the cards and the table follow what was picked.
+  function showCalendarPick(filter, setPicked) {
     selectedDay = '';
+    rangeFrom = '';
+    rangeTo = '';
+    rangeIsMonth = false;
+    setPicked();
+    currentFilter = filter;
     currentShift = 'all';
     currentMethod = 'all';
+    $('.dashboard-card .filter-btn-group .filter-btn').removeClass('active');
     $('.payment-sales-card--shift').removeClass('payment-sales-card--shift-active');
     $('.payment-sales-card__value--method-active').removeClass('payment-sales-card__value--method-active');
     syncFilterExtras();
-    if (currentFilter !== 'today') return;
     table.ajax.reload();
-    updateSummaryCardsForFilter('today');
-    updateShiftMethodBadge();
-  }
-
-  // "Today" + a picked day: the table, the shift cards and the Print buttons all follow it.
-  // Picking a day (or "× Today") after a month goes back from the month's period card to the shift cards.
-  function setSelectedDay(day) {
-    const hadMonth = Boolean(monthFrom);
-    if (day === selectedDay && !hadMonth) return;
-    selectedDay = day;
-    monthFrom = '';
-    monthTo = '';
-    currentShift = 'all';
-    currentMethod = 'all';
-    $('.payment-sales-card--shift').removeClass('payment-sales-card--shift-active');
-    $('.payment-sales-card__value--method-active').removeClass('payment-sales-card__value--method-active');
-    syncFilterExtras();
-    if (currentFilter !== 'today') return;
-    table.ajax.reload();
-    if (hadMonth) updateSummaryCardsForFilter('today');
-    else if (summaryMode === 'shift') applyShiftSummaryCards();
+    updateSummaryCardsForFilter(filter);
     updateShiftMethodBadge();
   }
 
@@ -668,7 +579,7 @@
   // in place of the old Daily / Weekly / Monthly cards.
   function updateSummaryCardsForFilter(filter) {
     captureOriginalCardMarkup();
-    const isToday = filter === 'today' && !monthPicked(); // a picked month shows the period card, as "Choose days"
+    const isToday = filter === 'today';
     SUMMARY_CARDS.forEach(function (c) {
       const card = document.querySelector(c.sel);
       if (card) card.style.display = isToday ? '' : 'none';
@@ -685,16 +596,15 @@
 
   let periodLoadSeq = 0;
   function loadPeriodSummary() {
-    if (currentFilter === 'today' && !monthPicked()) return;
+    if (currentFilter === 'today') return;
     const seq = ++periodLoadSeq;
     document.getElementById('period-title').textContent = periodTitle();
     ['period-total', 'period-cash', 'period-noncash'].forEach(function (id) {
       document.getElementById(id).textContent = rangeReady() ? '…' : '-';
     });
     if (!rangeReady()) return;
-    const params = new URLSearchParams({ filter: queryFilter() });
+    const params = new URLSearchParams({ filter: currentFilter });
     if (currentFilter === 'range') { params.set('from', rangeFrom); params.set('to', rangeTo); }
-    if (monthPicked()) { params.set('from', monthFrom); params.set('to', monthTo); }
     fetch('/payments/period-summary?' + params.toString())
       .then(function (r) { return r.json(); })
       .then(function (data) {
@@ -901,8 +811,8 @@
     if (!$length.length) return;
     let $badge = $('#shift-method-badge');
 
-    const shiftMethod = currentFilter === 'today' && !monthPicked() && currentShift !== 'all' && currentMethod !== 'all';
-    const periodMethod = (currentFilter !== 'today' || monthPicked()) && currentMethod !== 'all';
+    const shiftMethod = currentFilter === 'today' && currentShift !== 'all' && currentMethod !== 'all';
+    const periodMethod = currentFilter !== 'today' && currentMethod !== 'all';
     if (shiftMethod || periodMethod) {
       if (!$badge.length) {
         $badge = $('<span id="shift-method-badge" class="shift-method-badge"></span>');
@@ -1289,21 +1199,20 @@
 
   function showTodayPaidModal() {
     currentPaidRange = currentFilter;
-    currentPaidLabel = currentFilter === 'today' && !monthPicked() ? (selectedDay ? prettyDay(selectedDay) : 'Today') : periodTitle();
+    currentPaidLabel = currentFilter === 'today' ? (selectedDay ? prettyDay(selectedDay) : 'Today') : periodTitle();
     $('#todayPaidModal').modal('show');
     loadTodayPaidPayments();
   }
 
-  // The same period the page shows: the filter, the picked day on "Today", or the "Choose days" range.
+  // The same period the page shows: the filter, a day picked on the calendar box, or its range / month.
   function loadTodayPaidPayments() {
     const seq = ++paidLoadSeq;
     $('#todayPaidModalLabel').text(currentPaidLabel + ' Collected Sales');
     $('#todayPaidContent').html('<div class="text-center"><div class="spinner-border" role="status"><span class="sr-only">Loading...</span></div></div>');
 
-    const params = new URLSearchParams({ filter: queryFilter() });
+    const params = new URLSearchParams({ filter: currentFilter });
     if (currentFilter === 'today' && selectedDay) params.set('day', selectedDay);
     if (currentFilter === 'range') { params.set('from', rangeFrom); params.set('to', rangeTo); }
-    if (monthPicked()) { params.set('from', monthFrom); params.set('to', monthTo); }
 
     fetch('/payments/today-paid?' + params.toString())
       .then(r => r.json())
@@ -1578,7 +1487,7 @@
   [data-theme="white"] .payment-filter-row .filter-btn:not(.active) {
     color: #374151;
   }
-  /* The filter row also holds the "Today" day picker and the "Choose days" range picker */
+  /* The filter row also holds the calendar box */
   .payment-filter-row {
     flex-wrap: wrap;
     align-items: center;
@@ -1598,74 +1507,6 @@
     position: relative;
     display: inline-block;
   }
-  .payment-date-input {
-    background-color: #2a3135 !important;
-    border: 1px solid #3B3B3B !important;
-    color: #e0e0e0 !important;
-    border-radius: 4px;
-    padding: 8px 35px 8px 12px;
-    font-size: 12px;
-    width: 160px;
-    height: 35px;
-    cursor: pointer;
-    transition: border-color 0.3s ease;
-  }
-  .payment-date-input--range {
-    width: 230px;
-  }
-  /* "Pick a day" calendar: a month's name picks the whole month (as on the cage systems' calendars) */
-  .pay-day-fp .flatpickr-current-month .cur-month {
-    cursor: pointer;
-  }
-  /* With several months, flatpickr keeps the other months' days as invisible spacers (class "hidden") so the 1st falls on
-     its weekday; the theme's global .hidden { display: none } would drop them and shift every day to Sunday. */
-  .pay-day-fp .flatpickr-day.hidden {
-    display: inline-block !important;
-    visibility: hidden;
-  }
-  .pay-day-fp .flatpickr-current-month .cur-month:hover {
-    text-decoration: underline;
-  }
-  /* Same colours as the cage systems' calendar (gd-cage custom-flatpickr.css / hope-ui): grey-blue month names, the picked
-     month as a light blue band with blue numbers, its first and last day rounded, a single picked day solid blue. */
-  .pay-day-fp .flatpickr-months .flatpickr-month {
-    color: #8a92a6;
-    fill: #8a92a6;
-  }
-  .pay-day-fp .flatpickr-day.inRange,
-  .pay-day-fp .flatpickr-day.startRange,
-  .pay-day-fp .flatpickr-day.endRange {
-    background: #d8ddfa;
-    border-color: #d8ddfa;
-    color: #3a57e8;
-  }
-  .pay-day-fp .flatpickr-day.inRange {
-    border-radius: 0;
-    box-shadow: -5px 0 0 #d8ddfa, 5px 0 0 #d8ddfa;
-  }
-  .pay-day-fp .flatpickr-day.startRange {
-    border-radius: 50% 0 0 50%;
-    box-shadow: 5px 0 0 #d8ddfa;
-  }
-  .pay-day-fp .flatpickr-day.endRange {
-    border-radius: 0 50% 50% 0;
-    box-shadow: -5px 0 0 #d8ddfa;
-  }
-  .pay-day-fp .flatpickr-day.startRange.endRange {
-    border-radius: 50%;
-    box-shadow: none;
-  }
-  .pay-day-fp .flatpickr-day.selected,
-  .pay-day-fp .flatpickr-day.selected:hover {
-    background: #3a57e8;
-    border-color: #3a57e8;
-    color: #fff;
-  }
-  .payment-date-input:focus {
-    border-color: #007bff !important;
-    box-shadow: 0 0 0 0.2rem rgba(0, 123, 255, 0.25);
-    outline: none;
-  }
   .date-picker-icon {
     position: absolute;
     right: 10px;
@@ -1673,18 +1514,6 @@
     transform: translateY(-50%);
     color: #e0e0e0;
     pointer-events: none;
-  }
-  /* "× Today": back to the day running now (same small Clear button as the Booking pages) */
-  .payment-date-clear {
-    height: 25px;
-    padding: 0 12px;
-    font-size: 10px;
-    border-radius: 4px;
-    white-space: nowrap;
-  }
-  .payment-date-clear,
-  .payment-date-clear i {
-    color: #ffffff !important;
   }
   /* Print Day: an action, not a filter - its own outlined button next to the day picker, sized to the date field */
   .shift-print-btn.payment-print-day { /* two classes: beats .shift-print-btn's display:none further down */
@@ -1967,6 +1796,68 @@
     font-weight: 600;
     vertical-align: middle;
   }
+
+  /* Payment Status filter (next to "Show N entries"): one row of small buttons, the picked one in its status colour */
+  .pay-status-filter {
+    display: inline-flex;
+    margin-left: 16px;
+    vertical-align: top; /* level with the select (middle sat it 1px low) */
+  }
+  .pay-status-btn {
+    height: 35px; /* as tall as the "Show N entries" select */
+    padding: 0 14px;
+    border: 1px solid #41474c;
+    background: #2a3135;
+    color: #cfd8dc;
+    font-size: 12px;
+    font-weight: 500;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  .pay-status-btn + .pay-status-btn {
+    margin-left: -1px;
+  }
+  .pay-status-btn:first-child {
+    border-radius: 4px 0 0 4px;
+  }
+  .pay-status-btn:last-child {
+    border-radius: 0 4px 4px 0;
+  }
+  .pay-status-btn:hover {
+    color: #ffffff;
+  }
+  .pay-status-btn.active {
+    position: relative;
+    z-index: 1;
+    font-weight: 600;
+    background: var(--property-accent, #0d6efd);
+    border-color: var(--property-accent, #0d6efd);
+    color: #ffffff;
+  }
+  .pay-status-btn--paid.active {
+    background: rgba(102, 187, 106, 0.18);
+    border-color: #66bb6a;
+    color: #66bb6a;
+  }
+  .pay-status-btn--unpaid.active {
+    background: rgba(239, 83, 80, 0.18);
+    border-color: #ef5350;
+    color: #ef5350;
+  }
+  .pay-status-btn--partial.active {
+    background: rgba(255, 183, 77, 0.18);
+    border-color: #ffb74d;
+    color: #ffb74d;
+  }
+  [data-theme="white"] .pay-status-btn:not(.active) {
+    background: #ffffff;
+    border-color: #d1d5db;
+    color: #374151;
+  }
+  /* light theme: darker status colours so the text reads on white */
+  [data-theme="white"] .pay-status-btn--paid.active { border-color: #2e7d32; color: #2e7d32; }
+  [data-theme="white"] .pay-status-btn--unpaid.active { border-color: #c62828; color: #c62828; }
+  [data-theme="white"] .pay-status-btn--partial.active { border-color: #b26a00; color: #b26a00; }
 
   .shift-method-badge--cash {
     background: rgba(102, 187, 106, 0.18);

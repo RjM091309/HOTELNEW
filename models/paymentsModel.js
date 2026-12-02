@@ -122,6 +122,23 @@ const paymentsModel = {
     return rows;
   },
 
+  // The Payments table's Payment Status filter, as a condition on the same BALANCE / TOTAL_AMOUNT the table shows, decided
+  // the same way as its status label (views/payments/payments.ejs): Paid = nothing left to pay (not the "Credit" rows: a
+  // credit / marker payment on a bill whose credit is not settled yet), Partial = some left but less than the total,
+  // Unpaid = the whole total left. Only these three values; anything else = no condition.
+  paymentStatusCondition: (status) => {
+    const owed = `(${BILL_TOTAL} - ${BILL_LESS} - ${BILL_PAID})`;
+    const balance = `IF(ABS(${owed}) < 1, 0, ${owed})`;
+    const total = PESOS(BILL_TOTAL);
+    const onCredit = `(LOWER(p.PAYMENT_METHOD) IN ('credit', 'marker') AND EXISTS (
+      SELECT 1 FROM payments p_credit JOIN booking s ON s.IDNo = p_credit.BOOKING_ID
+      WHERE ${ON_BILL('s')} AND p_credit.PAYMENT_METHOD IN ('credit', 'marker') AND p_credit.SETTLED_DATE IS NULL))`;
+    if (status === 'paid') return `AND ${balance} <= 0 AND NOT ${onCredit}`;
+    if (status === 'partial') return `AND ${balance} > 0 AND ${balance} < ${total}`;
+    if (status === 'unpaid') return `AND ${balance} > 0 AND ${balance} >= ${total}`;
+    return '';
+  },
+
   // The Payments menu: one row per payment (see PAYMENT_ROWS). TOTAL_AMOUNT / TOTAL_PAID / BALANCE are those of the
   // bill the payment is on and repeat on every row of that bill.
   countDatatable: async (searchCondition, searchParams, propertyId) => {

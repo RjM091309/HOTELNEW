@@ -659,10 +659,13 @@ class TelegramController {
     // Daily Settlement Methods
     static async getDailySettlementPage(req, res) {
         try {
-            res.render('telegram/settlement', {
-                title: 'Daily Settlement',
-                subTitle: 'Daily Settlement Report',
+            // Analytics: the k-grand Management figures, with the Daily Settlement report as the page's second tab.
+            res.render('telegram/analytics', {
+                title: 'Analytics',
+                subTitle: 'Analytics',
                 activePage: 'daily_settlement',
+                // the hotel's date (the server's), so the page opens on the hotel's week / month / year whatever the viewer's clock
+                serverToday: require('../models/analyticsModel').ymd(new Date()),
                 user: req.user
             });
         } catch (error) {

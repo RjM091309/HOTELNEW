@@ -191,7 +191,7 @@ const paymentsController = {
 
   tableData: async (req, res) => {
     try {
-      const { start = 0, length = 10, search = { value: '' }, order = [{ column: 1, dir: 'desc' }], filter = 'all', shift = 'all', method = 'all' } = req.query;
+      const { start = 0, length = 10, search = { value: '' }, order = [{ column: 1, dir: 'desc' }], filter = 'all', shift = 'all', method = 'all', payStatus = 'all' } = req.query;
       const searchValue = search.value || '';
       const orderColumn = order[0]?.column || 1;
       const orderDir = order[0]?.dir || 'desc';
@@ -268,6 +268,11 @@ const paymentsController = {
         searchCondition += ` AND LOWER(p.PAYMENT_METHOD) = 'cash'`;
       } else if (method === 'noncash') {
         searchCondition += ` AND LOWER(p.PAYMENT_METHOD) != 'cash'`;
+      }
+
+      // Payment Status filter above the table (Paid / Unpaid / Partial): the rows whose status label is that one.
+      if (['paid', 'unpaid', 'partial'].includes(payStatus)) {
+        searchCondition += ` ${paymentsModel.paymentStatusCondition(payStatus)}`;
       }
 
       const totalRecords = await paymentsModel.countDatatable(searchCondition, searchParams, req.propertyId);

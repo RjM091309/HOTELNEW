@@ -1,6 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const TelegramController = require('../controller/c_telegram');
+const AnalyticsController = require('../controller/c_analytics');
 
 // Telegram Bot Management Routes (Protected)
 router.get('/settings', TelegramController.getTelegramSettingsPage);
@@ -17,6 +18,9 @@ router.delete('/webhook', TelegramController.deleteWebhook);
 router.post('/polling/start', TelegramController.startPolling);
 router.post('/polling/stop', TelegramController.stopPolling);
 router.get('/polling/status', TelegramController.getPollingStatus);
+
+// Analytics (sidebar "Analytics"; the page also holds the Daily Settlement report as its second tab)
+router.get('/analytics/data', AnalyticsController.data);
 
 // Daily Settlement Routes
 router.get('/settlement', TelegramController.getDailySettlementPage);

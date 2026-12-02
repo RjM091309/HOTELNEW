@@ -1,0 +1,1075 @@
+<!-- ======================================== -->
+<!-- ANALYTICS PAGE (sidebar "Analytics", /telegram/settlement)                                                      -->
+<!-- The k-grand Management page's figures from this system's data (data: /telegram/analytics/data, c_analytics.js), -->
+<!-- Weekly / Monthly / Yearly on the trend card is the page's period; the Room Revenue card has its own switch.       -->
+<!-- (The Daily Settlement report, views/telegram/settlement.ejs, is not shown on this page for now.)                 -->
+<!-- ======================================== -->
+<div id="analyticsPane" class="an" data-today="<%= typeof serverToday !== 'undefined' ? serverToday : '' %>">
+    <div class="an-head">
+        <div>
+            <h2 class="an-title">Analytics</h2>
+            <p class="an-desc">Sales, expenses and profit for the owner and managers — click a bar to see what made it up.</p>
+        </div>
+        <div class="an-nav">
+            <button type="button" class="an-nav__btn" data-an-step="-1" aria-label="Previous"><i class="fa fa-chevron-left"></i></button>
+            <span class="an-nav__label" id="anWindowLabel">…</span>
+            <button type="button" class="an-nav__btn" data-an-step="1" aria-label="Next"><i class="fa fa-chevron-right"></i></button>
+            <button type="button" class="an-nav__now" id="anNow" hidden>This month</button>
+        </div>
+    </div>
+
+    <div class="an-error" id="anError" hidden></div>
+
+    <!-- Total sales / expenses / profit -->
+    <div class="an-summary">
+        <div class="an-sum" style="--c: rgb(139, 92, 246)">
+            <div class="an-sum__icon"><i class="fa fa-line-chart"></i></div>
+            <div class="an-card an-sum__card">
+                <div class="an-sum__ratio" id="anSalesRatio" hidden></div>
+                <div class="an-sum__title">Total sales</div>
+                <div class="an-sum__value" id="anSales">…</div>
+                <div class="an-sum__sub" id="anSalesSub"></div>
+            </div>
+        </div>
+        <div class="an-sum" style="--c: rgb(245, 158, 11)">
+            <div class="an-sum__icon"><i class="fa fa-arrow-down"></i></div>
+            <div class="an-card an-sum__card">
+                <div class="an-sum__ratio" id="anExpRatio" hidden></div>
+                <div class="an-sum__title">Total expenses</div>
+                <div class="an-sum__value" id="anExp">…</div>
+                <div class="an-sum__sub" id="anExpSub"></div>
+            </div>
+        </div>
+        <div class="an-sum" style="--c: rgb(34, 197, 94)">
+            <div class="an-sum__icon"><i class="fa fa-money"></i></div>
+            <div class="an-card an-sum__card">
+                <div class="an-sum__ratio" id="anProfitRatio" hidden></div>
+                <div class="an-sum__title">Total profit</div>
+                <div class="an-sum__value" id="anProfit">…</div>
+                <div class="an-sum__sub" id="anProfitSub"></div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Overall Performance Trend -->
+    <div class="an-card an-trend">
+        <div class="an-card__head">
+            <div>
+                <h3 class="an-h3">Overall Performance Trend</h3>
+                <p class="an-sub" id="anTrendSub">Click a sales or expenses bar to break it down</p>
+            </div>
+            <div class="an-seg" role="group" aria-label="Period">
+                <button type="button" data-an-period="weekly">Weekly</button>
+                <button type="button" data-an-period="monthly" class="active">Monthly</button>
+                <button type="button" data-an-period="yearly">Yearly</button>
+            </div>
+        </div>
+        <div class="an-trend__chart">
+            <canvas id="anTrendChart"></canvas>
+            <div class="an-empty an-empty--over" id="anTrendEmpty" hidden>
+                <strong>No sales or expenses in this period</strong>
+                <span>Payments taken on bookings and expenses recorded on the Expenses page show up here.</span>
+            </div>
+        </div>
+        <div class="an-legend">
+            <span><i style="background: rgb(245, 158, 11)"></i> Total Expenses</span>
+            <span><i style="background: rgb(139, 92, 246)"></i> Total Sales</span>
+            <strong id="anDailyAvg"></strong>
+        </div>
+    </div>
+
+    <!-- Tonight / Next 7 days / To collect / Cancelled -->
+    <div class="an-kpis" id="anKpis"></div>
+
+    <div class="an-grid">
+        <!-- Bookings by Source -->
+        <div class="an-card">
+            <div class="an-card__head">
+                <div class="an-share-head">
+                    <span class="an-share-icon" style="--c: #3b82f6"><i class="fa fa-share-alt"></i></span>
+                    <div>
+                        <h3 class="an-h4">Bookings by Source</h3>
+                        <p class="an-sub">Where your guests are coming from · click a slice for its bookings</p>
+                    </div>
+                </div>
+            </div>
+            <div class="an-source" id="anSource">
+                <div class="an-donut">
+                    <canvas id="anSourceChart"></canvas>
+                    <div class="an-donut__center"><strong id="anSourceCenter">0</strong><span id="anSourceCaption">Bookings</span></div>
+                </div>
+                <ul class="an-source__list" id="anSourceList"></ul>
+            </div>
+            <p class="an-empty" id="anSourceEmpty" hidden>No bookings arriving in this period.</p>
+        </div>
+
+        <!-- Sales by Payment Method -->
+        <div class="an-card">
+            <div class="an-card__head">
+                <div class="an-share-head">
+                    <span class="an-share-icon" style="--c: #10b981"><i class="fa fa-credit-card"></i></span>
+                    <div>
+                        <h3 class="an-h4">Sales by Payment Method</h3>
+                        <p class="an-sub">Total sales amount per payment method · click one for its payments</p>
+                    </div>
+                </div>
+            </div>
+            <ul class="an-methods" id="anMethods"></ul>
+        </div>
+
+        <!-- Room Revenue by Room Type -->
+        <div class="an-card">
+            <div class="an-card__head">
+                <div class="an-share-head">
+                    <span class="an-share-icon" style="--c: #6366f1"><i class="fa fa-bed"></i></span>
+                    <div>
+                        <h3 class="an-h4">Room Revenue by Room Type</h3>
+                        <p class="an-sub" id="anTypesSub">nights stayed × the booked rate, after discounts</p>
+                    </div>
+                </div>
+                <!-- its own period: follows the page's when that changes, and can pick another -->
+                <div class="an-seg an-seg--sm" role="group" aria-label="Room revenue period">
+                    <button type="button" data-an-types-period="weekly">Weekly</button>
+                    <button type="button" data-an-types-period="monthly" class="active">Monthly</button>
+                    <button type="button" data-an-types-period="yearly">Yearly</button>
+                </div>
+            </div>
+            <div class="an-types__chart"><canvas id="anTypesChart"></canvas></div>
+            <ul class="an-types__list" id="anTypesList"></ul>
+            <p class="an-empty" id="anTypesEmpty" hidden>No room nights in this period.</p>
+        </div>
+
+        <!-- Top Expense Categories -->
+        <div class="an-card">
+            <div class="an-card__head">
+                <div class="an-share-head">
+                    <span class="an-share-icon" style="--c: rgb(245, 158, 11)"><i class="fa fa-file-text-o"></i></span>
+                    <div>
+                        <h3 class="an-h4">Top Expense Categories</h3>
+                        <p class="an-sub">Click a category to see its expenses</p>
+                    </div>
+                </div>
+            </div>
+            <ul class="an-bars" id="anCategories"></ul>
+        </div>
+    </div>
+
+    <!-- Unpaid balances -->
+    <div class="an-card an-unpaid" id="anUnpaidCard">
+        <div class="an-card__head">
+            <div>
+                <h3 class="an-h4">Unpaid balances</h3>
+                <p class="an-sub">In-house and checked-out guests who still owe money · click one to open the booking</p>
+            </div>
+            <div class="an-unpaid__total">
+                <strong id="anUnpaidTotal">₱0</strong>
+                <span id="anUnpaidCount">0 bills</span>
+            </div>
+        </div>
+        <div class="an-unpaid__wrap" id="anUnpaidWrap">
+            <table class="an-table">
+                <thead><tr><th>Booking</th><th>Guest</th><th>Room</th><th>Stay</th><th>Status</th><th class="r">Balance</th></tr></thead>
+                <tbody id="anUnpaidBody"></tbody>
+            </table>
+        </div>
+        <p class="an-empty" id="anUnpaidEmpty" hidden>Every in-house and checked-out bill is paid.</p>
+    </div>
+</div>
+
+<!-- Breakdowns (a bar, a method, a source, a category, the cancellations) -->
+<div class="modal fade" id="anModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-xl modal-dialog-scrollable">
+        <div class="modal-content an-modal">
+            <div class="modal-header">
+                <div>
+                    <h5 class="modal-title" id="anModalTitle"></h5>
+                    <div class="an-sub" id="anModalSub"></div>
+                </div>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body" id="anModalBody"></div>
+        </div>
+    </div>
+</div>
+
+<style>
+  /* ---------- page palette: dark by default, light with the light theme ---------- */
+  .an, .an-modal {
+    --an-card: #262d31;
+    --an-card-2: #2e363b;
+    --an-line: rgba(255, 255, 255, 0.10);
+    --an-ink: #eef2f4;
+    --an-soft: #c3ccd1;
+    --an-faint: #8c989f;
+    --an-muted: rgba(255, 255, 255, 0.07);
+    --an-hover: rgba(255, 255, 255, 0.05);
+    --an-good-bg: rgba(16, 185, 129, 0.15); --an-good: #34d399;
+    --an-bad-bg: rgba(239, 68, 68, 0.15); --an-bad: #f87171;
+  }
+  [data-theme="white"] .an, [data-theme="white"] .an-modal {
+    --an-card: #ffffff;
+    --an-card-2: #f8fafc;
+    --an-line: #e5e7eb;
+    --an-ink: #111827;
+    --an-soft: #374151;
+    --an-faint: #6b7280;
+    --an-muted: #f1f5f9;
+    --an-hover: #f8fafc;
+    --an-good-bg: #ecfdf5; --an-good: #047857;
+    --an-bad-bg: #fef2f2; --an-bad: #b91c1c;
+  }
+  .an { color: var(--an-ink); }
+  .an-card {
+    background: var(--an-card);
+    border: 1px solid var(--an-line);
+    border-radius: 12px;
+    padding: 18px 20px;
+  }
+  .an-h3 { margin: 0; font-size: 16px; font-weight: 700; color: var(--an-ink); }
+  .an-h4 { margin: 0; font-size: 14px; font-weight: 700; color: var(--an-ink); }
+  .an-sub { margin: 2px 0 0; font-size: 12px; color: var(--an-faint); }
+  .an-empty { margin: 0; padding: 24px 8px; text-align: center; font-size: 12px; color: var(--an-faint); }
+  .an-card__head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
+
+  /* ---------- header: title, period and ‹ › ---------- */
+  .an-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 18px; }
+  .an-title { margin: 0; font-size: 22px; font-weight: 700; color: var(--an-ink); }
+  .an-desc { margin: 2px 0 0; font-size: 13px; color: var(--an-faint); }
+  .an-nav { display: flex; align-items: center; gap: 6px; }
+  .an-nav__btn, .an-nav__now {
+    height: 36px; border: 1px solid var(--an-line); border-radius: 8px; background: var(--an-card); color: var(--an-soft); cursor: pointer;
+  }
+  .an-nav__btn { width: 36px; display: grid; place-items: center; }
+  .an-nav__now { padding: 0 12px; font-size: 12px; font-weight: 600; margin-left: 4px; }
+  .an-nav__btn:hover, .an-nav__now:hover { color: var(--an-ink); }
+  .an-nav__label { min-width: 170px; text-align: center; font-size: 14px; font-weight: 600; color: var(--an-ink); }
+  .an-error { margin-bottom: 14px; padding: 8px 12px; border-radius: 8px; background: var(--an-bad-bg); color: var(--an-bad); font-size: 12px; }
+
+  /* ---------- summary cards: a coloured icon tile half over the card's left edge ---------- */
+  .an-summary { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px; }
+  .an-sum { position: relative; padding-left: 20px; }
+  .an-sum__icon {
+    position: absolute; left: 0; top: 50%; z-index: 1; transform: translateY(-50%);
+    width: 72px; height: 72px; border-radius: 14px; display: grid; place-items: center;
+    background: var(--c); color: #fff; font-size: 26px; box-shadow: 0 6px 16px rgba(0, 0, 0, 0.25);
+  }
+  .an-sum__card { position: relative; min-height: 104px; display: flex; flex-direction: column; justify-content: center; padding: 14px 16px 14px 76px; }
+  .an-sum__title { font-size: 11px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--an-faint); padding-right: 92px; }
+  .an-sum__value { margin-top: 2px; font-size: 24px; font-weight: 700; color: var(--an-ink); white-space: nowrap; }
+  .an-sum__sub { margin-top: 4px; min-height: 18px; }
+  .an-sum__ratio { position: absolute; right: 16px; top: 12px; text-align: right; }
+  .an-sum__ratio strong { display: block; font-size: 19px; font-weight: 700; color: var(--c); }
+  .an-sum__ratio span { font-size: 10px; color: var(--an-faint); }
+  .an-change { display: inline-flex; align-items: center; gap: 6px; font-size: 11px; color: var(--an-faint); }
+  .an-change b { display: inline-block; padding: 1px 6px; border-radius: 6px; font-weight: 700; }
+  .an-change--good b { background: var(--an-good-bg); color: var(--an-good); }
+  .an-change--bad b { background: var(--an-bad-bg); color: var(--an-bad); }
+
+  /* ---------- trend chart ---------- */
+  .an-trend { margin-top: 20px; }
+  .an-seg { display: inline-flex; padding: 4px; border-radius: 12px; border: 1px solid var(--an-line); background: var(--an-muted); }
+  .an-seg button {
+    border: 0; background: transparent; color: var(--an-soft); font-size: 13px; font-weight: 600; padding: 6px 12px; border-radius: 8px; cursor: pointer;
+  }
+  .an-seg button.active { background: var(--an-card); color: #3b82f6; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.2); }
+  .an-seg { flex: 0 0 auto; }
+  .an-seg--sm { padding: 3px; border-radius: 10px; }
+  .an-seg--sm button { font-size: 12px; padding: 5px 10px; border-radius: 7px; }
+  .an-trend__chart { position: relative; height: 320px; }
+  .an-empty--over { position: absolute; inset: 0; display: flex; flex-direction: column; justify-content: center; gap: 4px; }
+  .an-empty--over strong { color: var(--an-ink); font-size: 14px; }
+  .an-legend { margin-top: 12px; display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 6px 32px; font-size: 13px; color: var(--an-soft); }
+  .an-legend span { display: inline-flex; align-items: center; gap: 6px; }
+  .an-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; }
+  .an-legend strong { color: var(--an-soft); }
+
+  /* ---------- KPIs ---------- */
+  .an-kpis { margin-top: 20px; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
+  .an-kpi { display: block; width: 100%; text-align: left; padding: 16px; cursor: default; color: inherit; font: inherit; }
+  .an-kpi[data-an-kpi] { cursor: pointer; transition: transform 0.15s ease, box-shadow 0.15s ease; }
+  .an-kpi[data-an-kpi]:hover { transform: translateY(-2px); box-shadow: 0 6px 16px rgba(0, 0, 0, 0.25); }
+  .an-kpi__top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .an-kpi__label { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 12px; font-weight: 500; color: var(--an-soft); }
+  .an-kpi__label span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .an-kpi__icon { width: 28px; height: 28px; border-radius: 8px; display: grid; place-items: center; flex: 0 0 28px; color: var(--c); background: color-mix(in srgb, var(--c) 14%, transparent); }
+  .an-kpi__value { flex: 0 0 auto; font-size: 19px; font-weight: 700; color: var(--c); white-space: nowrap; }
+  .an-kpi__hint { margin-top: 8px; font-size: 11px; color: var(--an-faint); }
+
+  /* ---------- the four cards ---------- */
+  .an-grid { margin-top: 20px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
+  .an-share-head { display: flex; align-items: flex-start; gap: 12px; }
+  .an-share-icon { width: 40px; height: 40px; flex: 0 0 40px; border-radius: 10px; display: grid; place-items: center; font-size: 17px; color: var(--c); background: color-mix(in srgb, var(--c) 14%, transparent); }
+  /* the donut and its list side by side in the middle of the card (no wide gap between a name and its count) */
+  .an-source { display: flex; align-items: center; justify-content: center; gap: 40px; }
+  .an-donut { position: relative; width: 176px; height: 176px; flex: 0 0 176px; }
+  .an-donut__center { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; pointer-events: none; }
+  .an-donut__center strong { font-size: 18px; color: var(--an-ink); }
+  .an-donut__center span { max-width: 90px; font-size: 10px; color: var(--an-faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .an-source__list, .an-methods, .an-bars, .an-types__list { list-style: none; margin: 0; padding: 0; }
+  .an-source__list { flex: 1 1 auto; width: 100%; max-width: 384px; min-width: 0; display: flex; flex-direction: column; }
+  .an-source__list li + li { border-top: 1px solid var(--an-line); }
+  .an-source__list .an-row-btn { padding: 10px 8px; }
+  .an-source__list .an-row-btn.is-lit { background: var(--an-hover); }
+  .an-row-btn {
+    display: flex; align-items: center; gap: 10px; width: 100%; border: 0; background: transparent; color: inherit; font: inherit;
+    padding: 6px 8px; border-radius: 8px; text-align: left; cursor: pointer;
+  }
+  .an-row-btn:hover { background: var(--an-hover); }
+  .an-dot { width: 10px; height: 10px; border-radius: 50%; flex: 0 0 10px; }
+  .an-source__name { flex: 1; min-width: 0; font-size: 13px; color: var(--an-ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .an-source__n { flex: 0 0 auto; font-size: 13px; font-weight: 600; color: var(--an-ink); white-space: nowrap; }
+  .an-source__n small { font-size: 11px; font-weight: 400; color: var(--an-faint); }
+  .an-source__pct { flex: 0 0 48px; text-align: right; font-size: 12px; color: var(--an-soft); }
+  .an-methods { display: flex; flex-direction: column; gap: 8px; }
+  .an-method__name { flex: 0 0 120px; font-size: 12px; color: var(--an-ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .an-track { flex: 1; min-width: 0; height: 10px; border-radius: 99px; background: var(--an-muted); overflow: hidden; }
+  .an-track > span { display: block; height: 100%; border-radius: 99px; transition: width 0.9s cubic-bezier(0.22, 1, 0.36, 1); }
+  @media (prefers-reduced-motion: reduce) { .an-track > span { transition: none; } }
+  .an-method__amt { flex: 0 0 96px; text-align: right; font-size: 12px; font-weight: 600; color: var(--an-ink); white-space: nowrap; }
+  .an-method__pct { flex: 0 0 40px; text-align: right; font-size: 12px; color: var(--an-faint); }
+  .an-bars { display: flex; flex-direction: column; gap: 6px; }
+  .an-bars .an-row-btn { display: block; }
+  .an-bar__top { display: flex; justify-content: space-between; gap: 12px; margin-bottom: 4px; font-size: 12px; }
+  .an-bar__top span { color: var(--an-ink); font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .an-bar__top b { color: var(--an-ink); white-space: nowrap; }
+  .an-bars .an-track { height: 8px; }
+  .an-types__chart { position: relative; height: 200px; }
+  .an-types__list { margin-top: 12px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2px 12px; }
+  .an-type { font-size: 12px; }
+  .an-type.off { opacity: 0.4; }
+  .an-type__name { flex: 1; min-width: 0; color: var(--an-ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .an-type__amt { flex: 0 0 auto; font-weight: 600; color: var(--an-ink); white-space: nowrap; }
+  .an-type__avg { flex: 0 0 auto; color: var(--an-faint); white-space: nowrap; }
+
+  /* ---------- unpaid balances ---------- */
+  .an-unpaid { margin-top: 20px; padding: 0; }
+  .an-unpaid .an-card__head { padding: 18px 20px 0; }
+  .an-unpaid__total { text-align: right; }
+  .an-unpaid__total strong { display: block; font-size: 18px; font-weight: 700; color: var(--an-bad); }
+  .an-unpaid__total span { font-size: 11px; color: var(--an-faint); }
+  .an-unpaid__wrap { max-height: 480px; overflow: auto; }
+  .an-table { width: 100%; min-width: 720px; border-collapse: separate; border-spacing: 0; font-size: 13px; }
+  .an-table th {
+    position: sticky; top: 0; z-index: 1; background: var(--an-card); padding: 10px 14px; border-bottom: 1px solid var(--an-line);
+    font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.03em; color: var(--an-faint); text-align: left; white-space: nowrap;
+  }
+  .an-table td { padding: 10px 14px; border-bottom: 1px solid var(--an-line); color: var(--an-ink); white-space: nowrap; }
+  .an-table .r { text-align: right; }
+  .an-table tbody tr[data-an-open] { cursor: pointer; }
+  .an-table tbody tr[data-an-open]:hover td { background: var(--an-hover); }
+  .an-bal { font-weight: 600; color: var(--an-bad); }
+  .an-table tfoot td { font-weight: 700; border-bottom: 0; }
+
+  /* ---------- breakdown window ---------- */
+  .an-modal { background: var(--an-card); color: var(--an-ink); border: 1px solid var(--an-line); }
+  .an-modal .modal-header { border-bottom: 1px solid var(--an-line); align-items: flex-start; }
+  .an-modal .modal-title { color: var(--an-ink); font-weight: 700; }
+  [data-theme="dark"] .an-modal .btn-close, html:not([data-theme="white"]) .an-modal .btn-close { filter: invert(1) grayscale(1) brightness(2); }
+  .an-modal .modal-body { padding: 16px 20px 20px; }
+  .an-chips { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+  .an-chip { padding: 6px 10px; border-radius: 8px; background: var(--an-muted); font-size: 12px; color: var(--an-soft); }
+  .an-chip b { color: var(--an-ink); margin-left: 4px; }
+
+  @media (max-width: 1199px) {
+    .an-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
+  @media (max-width: 991px) {
+    .an-summary, .an-grid { grid-template-columns: minmax(0, 1fr); }
+    .an-source { flex-direction: column; gap: 20px; }
+    .an-donut { margin: 0 auto; }
+  }
+  @media (max-width: 575px) {
+    .an-kpis { grid-template-columns: minmax(0, 1fr); }
+    .an-types__list { grid-template-columns: minmax(0, 1fr); }
+    .an-method__name { flex-basis: 84px; }
+  }
+</style>
+
+<script src="/plugins/chart-js/Chart.min.js"></script>
+<script>
+(function () {
+  // ---------- constants (as the k-grand Management page) ----------
+  var SALES = 'rgb(139, 92, 246)', EXPENSES = 'rgb(245, 158, 11)', PROFIT = 'rgb(34, 197, 94)', LOSS = '#ef4444';
+  var SLICE_COLORS = ['#3b82f6', '#10b981', '#f59e0b', '#f43f5e', '#8b5cf6', '#0ea5e9', '#ec4899', '#14b8a6'];
+  var TYPE_COLORS = ['#10b981', '#6366f1', '#f59e0b', '#ec4899', '#0ea5e9', '#8b5cf6', '#ef4444', '#14b8a6'];
+  var AHEAD = 7;
+  var UNCATEGORIZED = 'Uncategorized';
+  var METHOD_LABELS = { cash: 'Cash', credit_card: 'Credit Card', credit: 'Credit', marker: 'Credit', bank_transfer: 'Bank Transfer', korean_bank: 'Korean Bank', agoda: 'AGODA', expedia: 'EXPEDIA', gcash: 'GCash' };
+  var CHANNEL_LABELS = { 'walk-in': 'Walk-in', agency: 'Agency', contracted: 'Contracted', manual_rate: 'Manual rate', 'booking-channel': 'OTA', 'booking channel': 'OTA', '': 'Direct' };
+  var MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  var DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+
+  // The page's period (Weekly / Monthly / Yearly on the trend card) and the Room Revenue card's own (it follows the page's
+  // when that changes, and can pick another).
+  var period = 'monthly';
+  var typesPeriod = 'monthly';
+  // The hotel's date (the server's, given with the page): the page opens on the hotel's week / month / year, not the
+  // viewer's clock (a browser in another time zone, or set wrong, would open on another month).
+  var SERVER_TODAY = (function () { var k = document.getElementById('analyticsPane').getAttribute('data-today') || ''; return /^\d{4}-\d{2}-\d{2}$/.test(k) ? k : ''; })();
+  var anchor = SERVER_TODAY ? new Date(SERVER_TODAY + 'T00:00:00') : new Date();
+  // Charts and bars grow in (not when only the light / dark theme changed, nor with the device's "reduce motion").
+  var MOTION = !(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+  var data = null;
+  var loadSeq = 0;
+  var charts = {};
+  var hiddenTypes = {};
+
+  // ---------- small helpers ----------
+  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+  function ymd(d) { return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
+  function parse(k) { return new Date(k + 'T00:00:00'); }
+  function addDays(k, n) { var d = parse(k); d.setDate(d.getDate() + n); return ymd(d); }
+  function daysBetween(a, b) { return Math.round((parse(b) - parse(a)) / 86400000); }
+  function money(n) { var v = Math.round(Number(n) || 0); return (v < 0 ? '-₱' : '₱') + Math.abs(v).toLocaleString('en-US'); }
+  function short(n) {
+    var a = Math.abs(n), s = n < 0 ? '-' : '';
+    if (a >= 1e6) return s + '₱' + (a / 1e6).toFixed(a >= 1e7 ? 0 : 1).replace(/\.0$/, '') + 'M';
+    if (a >= 1e3) return s + '₱' + (a / 1e3).toFixed(a >= 1e4 ? 0 : 1).replace(/\.0$/, '') + 'K';
+    return s + '₱' + Math.round(a);
+  }
+  function pct(v, total) { return total ? Math.round((v / total) * 100) : 0; }
+  function fmtDay(k, withYear) { var d = parse(k); return MONTHS[d.getMonth()] + ' ' + d.getDate() + (withYear ? ', ' + d.getFullYear() : ''); }
+  function sum(rows, f) { return rows.reduce(function (s, r) { return s + f(r); }, 0); }
+  function inRange(rows, a, b) { return rows.filter(function (r) { return r.day >= a && r.day <= b; }); }
+  function methodLabel(m) { return METHOD_LABELS[m] || String(m || 'Other').replace(/_/g, ' ').replace(/\b\w/g, function (c) { return c.toUpperCase(); }); }
+  function sourceLabel(b) { return b.channel === 'agency' ? (b.agency || 'Agency') : (CHANNEL_LABELS[b.channel] || b.channel); }
+  function statusLabel(s) { return { pending: 'Pending', 'check-In': 'Check In', 'check-Out': 'Check Out', maintenance: 'Maintenance' }[s] || s; } // as the Booking list names them
+  function property() { return window.__tabProperty || document.documentElement.getAttribute('data-property-theme') || ''; }
+  function css(name) { return getComputedStyle(document.getElementById('analyticsPane')).getPropertyValue(name).trim(); }
+
+  // ---------- the period shown (weeks from Sunday, as the Payments page's This Week) ----------
+  function windowOf(p, at) {
+    if (p === 'weekly') { var s = new Date(at.getFullYear(), at.getMonth(), at.getDate() - at.getDay()); return { start: s, end: new Date(s.getFullYear(), s.getMonth(), s.getDate() + 6) }; }
+    if (p === 'yearly') return { start: new Date(at.getFullYear(), 0, 1), end: new Date(at.getFullYear(), 11, 31) };
+    return { start: new Date(at.getFullYear(), at.getMonth(), 1), end: new Date(at.getFullYear(), at.getMonth() + 1, 0) };
+  }
+  function step(p, at, n) {
+    if (p === 'weekly') return new Date(at.getFullYear(), at.getMonth(), at.getDate() + 7 * n);
+    if (p === 'yearly') return new Date(at.getFullYear() + n, at.getMonth(), 1);
+    return new Date(at.getFullYear(), at.getMonth() + n, 1);
+  }
+  function windowLabel(p, w) {
+    if (p === 'weekly') return fmtDay(ymd(w.start), w.start.getFullYear() !== w.end.getFullYear()) + ' – ' + fmtDay(ymd(w.end), true);
+    if (p === 'yearly') return String(w.start.getFullYear());
+    return w.start.toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
+  }
+  function current() {
+    var w = windowOf(period, anchor), prev = windowOf(period, step(period, anchor, -1));
+    var today = data ? data.today : SERVER_TODAY || ymd(new Date());
+    var from = ymd(w.start), to = ymd(w.end);
+    var prevLabel = period === 'weekly'
+      ? (from <= today && today <= to ? 'last week' : 'week of ' + fmtDay(ymd(prev.start)))
+      : period === 'monthly' ? MONTHS[prev.start.getMonth()] + ' ' + prev.start.getFullYear() : String(prev.start.getFullYear());
+    // The Room Revenue card's window (its own switch, around the same day), and the bookings to fetch so that any of its
+    // three (week, month, year) can be shown without loading again.
+    var tw = windowOf(typesPeriod, anchor);
+    var spans = ['weekly', 'monthly', 'yearly'].map(function (p) { return windowOf(p, anchor); });
+    var roomsFrom = spans.map(function (x) { return ymd(x.start); }).sort()[0];
+    var roomsTo = spans.map(function (x) { return ymd(x.end); }).sort()[2];
+    return { w: w, from: from, to: to, prevFrom: ymd(prev.start), prevTo: ymd(prev.end), label: windowLabel(period, w), prevLabel: prevLabel, today: today,
+             types: { from: ymd(tw.start), to: ymd(tw.end), label: windowLabel(typesPeriod, tw) }, roomsFrom: roomsFrom, roomsTo: roomsTo };
+  }
+  function syncSwitches() {
+    document.querySelectorAll('[data-an-period]').forEach(function (b) { b.classList.toggle('active', b.getAttribute('data-an-period') === period); });
+    document.querySelectorAll('[data-an-types-period]').forEach(function (b) { b.classList.toggle('active', b.getAttribute('data-an-types-period') === typesPeriod); });
+  }
+
+  // ---------- loading ----------
+  function load() {
+    var c = current();
+    var seq = ++loadSeq;
+    document.getElementById('anWindowLabel').textContent = c.label;
+    var nowBtn = document.getElementById('anNow');
+    nowBtn.textContent = period === 'weekly' ? 'This week' : period === 'monthly' ? 'This month' : 'This year';
+    nowBtn.hidden = c.from <= c.today && c.today <= c.to;
+    syncSwitches();
+    var q = new URLSearchParams({ from: c.from, to: c.to, prevFrom: c.prevFrom, prevTo: c.prevTo, roomsFrom: c.roomsFrom, roomsTo: c.roomsTo });
+    fetch('/telegram/analytics/data?' + q.toString())
+      .then(function (r) { return r.json(); })
+      .then(function (json) {
+        if (seq !== loadSeq) return;
+        var err = document.getElementById('anError');
+        if (!json || !json.success) { err.textContent = (json && json.message) || 'The figures could not be loaded.'; err.hidden = false; return; }
+        err.hidden = true;
+        data = json;
+        render();
+      })
+      .catch(function () {
+        if (seq !== loadSeq) return;
+        var err = document.getElementById('anError');
+        err.textContent = 'The figures could not be loaded.';
+        err.hidden = false;
+      });
+  }
+
+  // ---------- what the figures are made of ----------
+  // The room-type chart and the week ahead: each booking's room revenue spread evenly over its nights.
+  function nightsOf(b) {
+    var span = Math.max(1, daysBetween(b.checkIn, b.checkOut));
+    var out = [];
+    for (var i = 0; i < span; i++) out.push(addDays(b.checkIn, i));
+    return { days: out, perNight: b.roomRevenue / span };
+  }
+  function live(b) { return !b.cancelled && b.status !== 'maintenance'; }
+
+  function compute() {
+    var c = current();
+    var t = c.today;
+    var salesNow = inRange(data.sales, c.from, c.to), salesBefore = inRange(data.sales, c.prevFrom, c.prevTo);
+    var expNow = inRange(data.expenses, c.from, c.to), expBefore = inRange(data.expenses, c.prevFrom, c.prevTo);
+    var totals = {
+      now: { sales: sum(salesNow, function (x) { return x.amount; }), expenses: sum(expNow, function (x) { return x.amount; }) },
+      before: { sales: sum(salesBefore, function (x) { return x.amount; }), expenses: sum(expBefore, function (x) { return x.amount; }) }
+    };
+    totals.now.profit = totals.now.sales - totals.now.expenses;
+    totals.before.profit = totals.before.sales - totals.before.expenses;
+
+    // One bar per day (a month per bar on Yearly).
+    var points = [];
+    if (period === 'yearly') {
+      for (var m = 0; m < 12; m++) {
+        var s = new Date(c.w.start.getFullYear(), m, 1), e = new Date(c.w.start.getFullYear(), m + 1, 0);
+        points.push({ label: MONTHS[m], from: ymd(s), to: ymd(e), dow: null });
+      }
+    } else {
+      for (var k = c.from; k <= c.to; k = addDays(k, 1)) {
+        var d = parse(k);
+        points.push({ label: period === 'weekly' ? DAYS[d.getDay()] : String(d.getDate()), from: k, to: k, dow: d.getDay() });
+      }
+    }
+    points.forEach(function (p) {
+      p.sales = sum(inRange(salesNow, p.from, p.to), function (x) { return x.amount; });
+      p.expenses = sum(inRange(expNow, p.from, p.to), function (x) { return x.amount; });
+    });
+    var lastDay = c.to < t ? c.to : t;
+    var daysSoFar = c.from > t ? 0 : daysBetween(c.from, lastDay) + 1;
+    var dailyAverage = daysSoFar ? sum(inRange(salesNow, c.from, lastDay), function (x) { return x.amount; }) / daysSoFar : null;
+
+    // Tonight: rooms with a guest tonight (in house or arriving), the ones blocked (a maintenance block, or a room that cannot
+    // be sold: Out of order / Tenant) and what is left to sell.
+    var bookedRooms = {}, blockedRooms = {};
+    data.bookings.forEach(function (b) {
+      if (b.cancelled || !(b.checkIn <= t && t < b.checkOut)) return;
+      if (b.status === 'maintenance') blockedRooms[b.room] = 1;
+      else if (b.status === 'pending' || b.status === 'check-In') bookedRooms[b.room] = 1;
+    });
+    (data.closedRooms || []).forEach(function (r) { if (!bookedRooms[r]) blockedRooms[r] = 1; });
+    var booked = Object.keys(bookedRooms).length, blocked = Object.keys(blockedRooms).length;
+    var tonight = { booked: booked, blocked: blocked, free: Math.max(0, data.rooms - booked - blocked), total: data.rooms, occupancy: data.rooms ? (booked / data.rooms) * 100 : null };
+
+    // The next 7 nights from tonight: room nights already booked and what they are worth. The nights still open leave out the
+    // rooms that cannot be sold (Out of order / Tenant), unless one is booked that night.
+    var aheadLast = addDays(t, AHEAD - 1), nights = 0, value = 0, bookedOn = {};
+    data.bookings.forEach(function (b) {
+      if (!live(b) || (b.status !== 'pending' && b.status !== 'check-In')) return;
+      var n = nightsOf(b);
+      n.days.forEach(function (d) {
+        if (d < t || d > aheadLast) return;
+        nights++;
+        value += n.perNight;
+        (bookedOn[d] || (bookedOn[d] = {}))[b.room] = 1;
+      });
+    });
+    var available = data.rooms * AHEAD;
+    for (var night = t; night <= aheadLast; night = addDays(night, 1)) {
+      (data.closedRooms || []).forEach(function (r) { if (!(bookedOn[night] && bookedOn[night][r])) available--; });
+    }
+    available = Math.max(0, available);
+    var ahead = { nights: nights, value: value, available: available, occupancy: available ? (nights / available) * 100 : null };
+
+    // Bills still owed by guests in house or gone: worked out on the server from the Booking lists' balances (one line per
+    // single booking, one per group with its whole bill).
+    var unpaidRows = (data.unpaid || []).slice();
+    var unpaid = { rows: unpaidRows, count: unpaidRows.length, total: sum(unpaidRows, function (x) { return x.balance; }) };
+
+    var cancel = { rows: data.cancellations, count: data.cancellations.length, lost: sum(data.cancellations, function (x) { return x.lost; }), kept: sum(data.cancellations, function (x) { return x.kept; }) };
+
+    // Sales by payment method (credit and marker as one "Credit").
+    var byMethod = {};
+    salesNow.forEach(function (x) { var l = methodLabel(x.method); var e = byMethod[l] || (byMethod[l] = { label: l, value: 0, count: 0, methods: {} }); e.value += x.amount; e.count++; e.methods[x.method] = 1; });
+    byMethod = Object.keys(byMethod).map(function (k) { return byMethod[k]; }).filter(function (r) { return r.value > 0; }).sort(function (a, b) { return b.value - a.value; });
+
+    // Top expense categories (main category).
+    var byCat = {};
+    expNow.forEach(function (x) { var l = x.main || UNCATEGORIZED; byCat[l] = (byCat[l] || 0) + x.amount; });
+    byCat = Object.keys(byCat).map(function (k) { return { label: k, value: byCat[k] }; }).sort(function (a, b) { return b.value - a.value; }).slice(0, 8);
+
+    // Bookings by source: arriving in the period, none cancelled, no maintenance block.
+    var arrivals = data.bookings.filter(function (b) { return live(b) && b.checkIn >= c.from && b.checkIn <= c.to; });
+    var bySource = {};
+    arrivals.forEach(function (b) { var l = sourceLabel(b); var e = bySource[l] || (bySource[l] = { label: l, value: 0, count: 0 }); e.value += b.total; e.count++; });
+    bySource = Object.keys(bySource).map(function (k) { return bySource[k]; }).sort(function (a, b) { return b.count - a.count || b.value - a.value; });
+
+    // Room revenue by room type: the nights already stayed (up to last night, as k-grand: tonight and later are not earned
+    // yet), per day (per month on Yearly) and per type, over the card's own window (c.types).
+    var lastNight = addDays(t, -1);
+    var types = {};
+    data.bookings.forEach(function (b) {
+      if (!live(b)) return;
+      var n = nightsOf(b);
+      n.days.forEach(function (d) {
+        if (d < c.types.from || d > c.types.to || d > lastNight) return;
+        var e = types[b.roomType] || (types[b.roomType] = { name: b.roomType, total: 0, nights: 0, byKey: {} });
+        var key = typesPeriod === 'yearly' ? d.slice(0, 7) : d;
+        e.total += n.perNight; e.nights++; e.byKey[key] = (e.byKey[key] || 0) + n.perNight;
+      });
+    });
+    types = Object.keys(types).map(function (k) { return types[k]; }).sort(function (a, b) { return b.total - a.total; });
+
+    return { c: c, totals: totals, points: points, dailyAverage: dailyAverage, tonight: tonight, ahead: ahead, unpaid: unpaid, cancel: cancel,
+             byMethod: byMethod, byCat: byCat, bySource: bySource, arrivals: arrivals, types: types, lastNight: lastNight, salesNow: salesNow, expNow: expNow };
+  }
+
+  // ---------- drawing ----------
+  function change(now, before, goodWhenUp, against) {
+    if (!before) return '';
+    var p = ((now - before) / Math.abs(before)) * 100;
+    if (!isFinite(p)) return '';
+    var up = p >= 0, good = up === goodWhenUp;
+    return '<span class="an-change ' + (good ? 'an-change--good' : 'an-change--bad') + '" title="Compared with ' + esc(against) + '"><b>' + (up ? '▲' : '▼') + ' ' +
+      Math.abs(p).toLocaleString('en-US', { maximumFractionDigits: 1 }) + '%</b> vs ' + esc(against) + '</span>';
+  }
+  function ratio(id, value, label, color) {
+    var el = document.getElementById(id);
+    if (value == null) { el.hidden = true; return; }
+    el.hidden = false;
+    el.innerHTML = '<strong' + (color ? ' style="color:' + color + '"' : '') + '>' + esc(value) + '</strong><span>' + esc(label) + '</span>';
+  }
+
+  // opts.quiet: no grow-in (the light / dark switch only redraws the colours).
+  function render(opts) {
+    if (!data) return;
+    var animate = MOTION && !(opts && opts.quiet);
+    var f = compute(), c = f.c, T = f.totals;
+    // summary cards
+    document.getElementById('anSales').textContent = money(T.now.sales);
+    document.getElementById('anSalesSub').innerHTML = change(T.now.sales, T.before.sales, true, c.prevLabel);
+    document.getElementById('anExp').textContent = money(T.now.expenses);
+    document.getElementById('anExpSub').innerHTML = change(T.now.expenses, T.before.expenses, false, c.prevLabel);
+    ratio('anExpRatio', T.now.sales ? ((T.now.expenses / T.now.sales) * 100).toFixed(1) + '%' : null, 'of sales');
+    var profitEl = document.getElementById('anProfit');
+    profitEl.textContent = money(T.now.profit);
+    profitEl.style.color = T.now.profit < 0 ? LOSS : '';
+    document.getElementById('anProfitSub').innerHTML = change(T.now.profit, T.before.profit, true, c.prevLabel);
+    var margin = T.now.sales ? (T.now.profit / T.now.sales) * 100 : null;
+    ratio('anProfitRatio', margin == null ? null : margin.toFixed(1) + '%', 'margin', margin != null && margin < 0 ? LOSS : null);
+
+    document.getElementById('anNow').hidden = c.from <= c.today && c.today <= c.to;
+    window.__anLast = f;
+    safe('trend', function () { drawTrend(f, animate); });
+    safe('figures', function () { drawKpis(f); });
+    safe('sources', function () { drawSource(f, animate); });
+    safe('payment methods', function () { drawMethods(f, animate); });
+    safe('room types', function () { drawTypes(f, animate); });
+    safe('expense categories', function () { drawCategories(f, animate); });
+    safe('unpaid balances', function () { drawUnpaid(f); });
+  }
+  // A card that cannot be drawn is left as it is; the other cards are still drawn.
+  function safe(name, draw) {
+    try { draw(); } catch (err) { if (window.console) console.error('Analytics: the ' + name + ' card could not be drawn', err); }
+  }
+  // A fresh chart on a canvas (whatever chart was on it is removed first, even one left by a failed draw).
+  function chartOn(id, config) {
+    var canvas = document.getElementById(id);
+    var old = window.Chart && Chart.getChart ? Chart.getChart(canvas) : null;
+    if (old) old.destroy();
+    try {
+      return new Chart(canvas, config);
+    } catch (err) {
+      var stuck = Chart.getChart ? Chart.getChart(canvas) : null;
+      if (stuck) stuck.destroy();
+      throw err;
+    }
+  }
+  // The Room Revenue card's own switch: only that card is drawn again (its bookings came with the page's).
+  function renderTypes() {
+    if (!data) return;
+    var f = compute();
+    window.__anLast = f;
+    safe('room types', function () { drawTypes(f, MOTION); });
+  }
+
+  // ---------- grow-in animations ----------
+  // Bars grow from the zero line one after another.
+  function barAnimation(count) {
+    var done = false, gap = Math.min(40, 600 / Math.max(1, count));
+    return {
+      duration: 700, easing: 'easeOutQuart',
+      onComplete: function () { done = true; },
+      delay: function (ctx) { return ctx.type === 'data' && ctx.mode === 'default' && !done ? ctx.dataIndex * gap : 0; }
+    };
+  }
+  // Lines are drawn from left to right, point by point - on the first draw only (state.done is set when it ends, or when a
+  // room type is hidden): a resize or a hidden type afterwards places the points at once. Chart.js also asks for these
+  // options with the whole dataset's context (ctx.type 'dataset'): only the points' are animated.
+  function lineAnimation(n, state) {
+    var each = 900 / Math.max(1, n);
+    function first(ctx) { return !state.done && ctx.type === 'data'; }
+    function prevY(ctx) {
+      var prev = ctx.index > 0 && ctx.chart.getDatasetMeta(ctx.datasetIndex).data[ctx.index - 1];
+      return prev ? prev.getProps(['y'], true).y : ctx.chart.scales.y.getPixelForValue(0);
+    }
+    return {
+      x: { type: 'number', easing: 'linear',
+           duration: function (ctx) { return first(ctx) ? each : 0; },
+           from: function (ctx) { return first(ctx) ? NaN : undefined; },
+           delay: function (ctx) { if (!first(ctx) || ctx.xStarted) return 0; ctx.xStarted = true; return ctx.index * each; } },
+      y: { type: 'number', easing: 'linear',
+           duration: function (ctx) { return first(ctx) ? each : 0; },
+           from: function (ctx) { return first(ctx) ? prevY(ctx) : undefined; },
+           delay: function (ctx) { if (!first(ctx) || ctx.yStarted) return 0; ctx.yStarted = true; return ctx.index * each; } }
+    };
+  }
+  // A bar of a bar list: drawn at 0 and grown to its width (growBars), one after another, when animating.
+  function bar(widthPct, color, i, animate) {
+    var w = (Number(widthPct) || 0).toFixed(2) + '%';
+    return animate
+      ? '<span style="width:0;background:' + color + ';transition-delay:' + i * 70 + 'ms" data-w="' + w + '"></span>'
+      : '<span style="width:' + w + ';background:' + color + '"></span>';
+  }
+  function growBars(root) {
+    requestAnimationFrame(function () { requestAnimationFrame(function () {
+      root.querySelectorAll('[data-w]').forEach(function (s) { s.style.width = s.getAttribute('data-w'); });
+    }); });
+  }
+
+  function drawTrend(f, animate) {
+    var pts = f.points, t = f.c.today;
+    document.getElementById('anDailyAvg').textContent = f.dailyAverage == null ? '' : 'Daily Average : ' + money(f.dailyAverage);
+    var has = pts.some(function (p) { return p.sales !== 0 || p.expenses !== 0; });
+    document.getElementById('anTrendEmpty').hidden = has;
+    var tick = css('--an-faint'), strong = css('--an-ink'), grid = css('--an-line');
+    var cfg = {
+      type: 'bar',
+      data: {
+        labels: pts.map(function (p) { return p.label; }),
+        datasets: [
+          { label: 'Sales', data: pts.map(function (p) { return p.sales; }), backgroundColor: SALES, borderRadius: 6, maxBarThickness: period === 'monthly' ? 16 : 36, stack: 's' },
+          { label: 'Expenses', data: pts.map(function (p) { return -p.expenses; }), backgroundColor: EXPENSES, borderRadius: 6, maxBarThickness: period === 'monthly' ? 16 : 36, stack: 's' }
+        ]
+      },
+      options: {
+        responsive: true, maintainAspectRatio: false, animation: animate ? barAnimation(pts.length) : false,
+        plugins: {
+          legend: { display: false },
+          tooltip: {
+            mode: 'index', intersect: false,
+            callbacks: {
+              title: function (items) { var p = pts[items[0].dataIndex]; return period === 'yearly' ? parse(p.from).toLocaleDateString('en-US', { month: 'long', year: 'numeric' }) : parse(p.from).toLocaleDateString('en-US', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }); },
+              label: function (item) { return ' ' + item.dataset.label + ': ' + money(Math.abs(item.raw)); },
+              footer: function (items) { var p = pts[items[0].dataIndex]; return 'Profit: ' + money(p.sales - p.expenses); }
+            }
+          }
+        },
+        scales: {
+          x: { stacked: true, grid: { display: false },
+               ticks: { autoSkip: false, maxRotation: 0, font: function (ctx) { var p = pts[ctx.index]; return { size: 11, weight: p && (p.dow === 0 || p.dow === 6 || (p.from === t && p.to === t)) ? '800' : '500' }; },
+                        color: function (ctx) { var p = pts[ctx.index]; if (!p) return tick; if (p.from === t && p.to === t) return strong; return p.dow === 6 ? '#ef4444' : p.dow === 0 ? '#22c55e' : tick; } } },
+          y: { stacked: true, grid: { color: grid },
+               ticks: { font: { size: 11, weight: '600' }, callback: function (v) { return short(Math.abs(v)); }, color: function (ctx) { var v = ctx.tick && ctx.tick.value; return v < 0 ? EXPENSES : v > 0 ? SALES : tick; } } }
+        },
+        onClick: function (evt, els) {
+          if (!els.length) return;
+          var p = pts[els[0].index];
+          if (els[0].datasetIndex === 0) showSales(period === 'yearly' ? parse(p.from).toLocaleDateString('en-US', { month: 'long', year: 'numeric' }) : fmtDay(p.from, true), p.from, p.to, null);
+          else showExpenses(period === 'yearly' ? parse(p.from).toLocaleDateString('en-US', { month: 'long', year: 'numeric' }) : fmtDay(p.from, true), p.from, p.to, null);
+        },
+        onHover: function (evt, els) { evt.native.target.style.cursor = els.length ? 'pointer' : 'default'; }
+      }
+    };
+    charts.trend = null;
+    charts.trend = chartOn('anTrendChart', cfg);
+  }
+
+  function kpi(key, icon, color, label, value, hint, formula) {
+    var tag = key ? 'button type="button" data-an-kpi="' + key + '"' : 'div';
+    return '<' + tag + ' class="an-card an-kpi" style="--c:' + color + '">' +
+      '<div class="an-kpi__top"><div class="an-kpi__label" title="' + esc(formula) + '"><span class="an-kpi__icon"><i class="fa ' + icon + '"></i></span><span>' + esc(label) + '</span></div>' +
+      '<span class="an-kpi__value">' + esc(value) + '</span></div><div class="an-kpi__hint">' + esc(hint) + '</div></' + (key ? 'button' : 'div') + '>';
+  }
+  function drawKpis(f) {
+    var n = f.tonight, a = f.ahead, u = f.unpaid, x = f.cancel;
+    document.getElementById('anKpis').innerHTML =
+      kpi('tonight', 'fa-bed', '#0ea5e9', 'Tonight', n.occupancy == null ? '—' : Math.round(n.occupancy) + '%',
+        n.booked + ' of ' + n.total + ' rooms booked · ' + n.free + ' free to sell' + (n.blocked ? ' · ' + n.blocked + ' blocked' : ''),
+        'Rooms with a guest tonight (in house or arriving) ÷ all rooms') +
+      kpi('ahead', 'fa-calendar', '#6366f1', 'Next ' + AHEAD + ' days', money(a.value),
+        (a.occupancy == null ? '—' : Math.round(a.occupancy) + '%') + ' booked · ' + (a.available - a.nights) + ' room nights still open',
+        'Room revenue already booked for tonight and the next ' + (AHEAD - 1) + ' nights (confirmed and in-house stays, after discounts)') +
+      kpi('collect', 'fa-credit-card', '#ef4444', 'To collect', money(u.total),
+        u.count ? u.count + ' bill' + (u.count === 1 ? '' : 's') + ' with a balance · see the list below' : 'Every in-house and checked-out bill is paid',
+        'Balances still owed by in-house and checked-out guests') +
+      kpi('cancelled', 'fa-calendar-times-o', '#f43f5e', 'Cancelled', money(x.lost),
+        x.count ? x.count + ' booking' + (x.count === 1 ? '' : 's') + ' cancelled in ' + f.c.label + (x.kept > 0 ? ' · ' + money(x.kept) + ' kept in fees' : '') : 'No cancellations in ' + f.c.label,
+        'Bookings cancelled in the period shown (by the day they were cancelled): the room value they had, after discounts');
+  }
+
+  // Top 5: the four biggest and the rest as "Other".
+  function topFive(all) {
+    if (all.length <= 5) return all.slice();
+    var rest = all.slice(4).reduce(function (o, r) {
+      o.value += r.value; o.count += r.count; o.members = o.members.concat(r.members || [r.label]);
+      Object.keys(r.methods || {}).forEach(function (m) { o.methods[m] = 1; });
+      return o;
+    }, { label: 'Other', value: 0, count: 0, members: [], methods: {}, isRest: true });
+    return all.slice(0, 4).concat([rest]);
+  }
+
+  function drawSource(f, animate) {
+    var lines = topFive(f.bySource), count = sum(f.bySource, function (r) { return r.count; });
+    var empty = !lines.length;
+    var listEl = document.getElementById('anSourceList');
+    document.getElementById('anSource').hidden = empty;
+    document.getElementById('anSourceEmpty').hidden = !empty;
+    listEl.innerHTML = lines.map(function (r, i) {
+      return '<li><button type="button" class="an-row-btn" data-an-source="' + i + '" title="Show its bookings"><span class="an-dot" style="background:' + SLICE_COLORS[i % SLICE_COLORS.length] + '"></span>' +
+        '<span class="an-source__name">' + esc(r.label) + '</span><span class="an-source__n">' + r.count + ' <small>booking' + (r.count === 1 ? '' : 's') + '</small></span>' +
+        '<span class="an-source__pct">' + pct(r.count, count) + '%</span></button></li>';
+    }).join('');
+    // A slice and its line light up together; the middle shows the one pointed at (else the total).
+    function lit(i, fromList) {
+      var r = lines[i];
+      document.getElementById('anSourceCenter').textContent = r ? r.count : count;
+      document.getElementById('anSourceCaption').textContent = r ? r.label : count === 1 ? 'Booking' : 'Bookings';
+      listEl.querySelectorAll('.an-row-btn').forEach(function (b, j) { b.classList.toggle('is-lit', j === i); });
+      if (fromList && charts.source) { charts.source.setActiveElements(r ? [{ datasetIndex: 0, index: i }] : []); charts.source.update(); }
+    }
+    if (charts.source) charts.source.destroy();
+    charts.source = null;
+    lit(-1, false);
+    if (empty) return;
+    window.__anSourceLines = lines;
+    listEl.querySelectorAll('.an-row-btn').forEach(function (b, i) {
+      b.addEventListener('mouseenter', function () { lit(i, true); });
+      b.addEventListener('mouseleave', function () { lit(-1, true); });
+    });
+    charts.source = chartOn('anSourceChart', {
+      type: 'doughnut',
+      data: { labels: lines.map(function (r) { return r.label; }), datasets: [{ data: lines.map(function (r) { return r.count; }), backgroundColor: lines.map(function (_, i) { return SLICE_COLORS[i % SLICE_COLORS.length]; }), borderWidth: 0, hoverOffset: 6 }] },
+      options: {
+        responsive: true, maintainAspectRatio: false, cutout: '58%', layout: { padding: 6 },
+        animation: animate ? { animateRotate: true, animateScale: false, duration: 800, easing: 'easeOutQuart' } : false,
+        plugins: { legend: { display: false }, tooltip: { callbacks: { label: function (item) { return ' ' + item.label + ': ' + item.raw + ' (' + pct(item.raw, count) + '%)'; } } } },
+        onClick: function (evt, els) { if (els.length) showSource(lines[els[0].index], f); },
+        onHover: function (evt, els) { evt.native.target.style.cursor = els.length ? 'pointer' : 'default'; lit(els.length ? els[0].index : -1, false); }
+      }
+    });
+    // Chart.js does not call onHover when the pointer leaves the canvas: the middle and the list go back to the total here
+    // (a property, so each redraw replaces it instead of adding another).
+    document.getElementById('anSourceChart').onmouseleave = function () { lit(-1, false); };
+    window.__anSourceLines = lines;
+  }
+
+  function drawMethods(f, animate) {
+    var lines = topFive(f.byMethod), total = sum(f.byMethod, function (r) { return r.value; });
+    var el = document.getElementById('anMethods');
+    if (!lines.length) { el.innerHTML = '<li class="an-empty">No payments in this period.</li>'; return; }
+    el.innerHTML = lines.map(function (r, i) {
+      return '<li><button type="button" class="an-row-btn" data-an-method="' + i + '" title="Show its payments"><span class="an-method__name">' + esc(r.label) + '</span>' +
+        '<span class="an-track">' + bar(total ? (r.value / total) * 100 : 0, SLICE_COLORS[i % SLICE_COLORS.length], i, animate) + '</span>' +
+        '<span class="an-method__amt">' + money(r.value) + '</span><span class="an-method__pct">' + pct(r.value, total) + '%</span></button></li>';
+    }).join('');
+    if (animate) growBars(el);
+    window.__anMethodLines = lines;
+  }
+
+  function drawTypes(f, animate) {
+    var types = f.types, w = f.c.types;
+    syncSwitches();
+    var keys = [];
+    if (typesPeriod === 'yearly') { for (var m = 0; m < 12; m++) keys.push(w.from.slice(0, 4) + '-' + String(m + 1).padStart(2, '0')); }
+    else { for (var k = w.from; k <= w.to; k = addDays(k, 1)) keys.push(k); }
+    var labels = keys.map(function (k) { if (typesPeriod === 'yearly') return MONTHS[Number(k.slice(5, 7)) - 1]; var d = parse(k); return typesPeriod === 'weekly' ? DAYS[d.getDay()] : String(d.getDate()); });
+    document.getElementById('anTypesSub').textContent = w.label + ' · nights stayed × the booked rate, after discounts';
+    // A point after last night has nothing stayed yet: no line there (as k-grand), rather than a drop to 0.
+    var lastNight = f.lastNight;
+    var notYet = w.from > lastNight;
+    var empty = !types.length;
+    var emptyEl = document.getElementById('anTypesEmpty');
+    emptyEl.textContent = notYet ? 'No nights stayed yet in this period.' : 'No room nights in this period.';
+    emptyEl.hidden = !empty;
+    document.querySelector('.an-types__chart').hidden = empty;
+    document.getElementById('anTypesList').innerHTML = types.map(function (t, i) {
+      var avg = t.nights ? t.total / t.nights : null;
+      return '<li><button type="button" class="an-row-btn an-type' + (hiddenTypes[t.name] ? ' off' : '') + '" data-an-type="' + esc(t.name) + '" title="' + (hiddenTypes[t.name] ? 'Show' : 'Hide') + '">' +
+        '<span class="an-dot" style="background:' + TYPE_COLORS[i % TYPE_COLORS.length] + '"></span><span class="an-type__name">' + esc(t.name) + '</span>' +
+        '<span class="an-type__amt">' + money(t.total) + '</span><span class="an-type__avg">· ' + (avg == null ? '—' : short(avg) + '/night') + '</span></button></li>';
+    }).join('');
+    if (charts.types) charts.types.destroy();
+    charts.types = null;
+    if (empty) return;
+    var grid = css('--an-line'), tick = css('--an-faint');
+    var lineState = { done: false };
+    charts.types = chartOn('anTypesChart', {
+      type: 'line',
+      data: { labels: labels, datasets: types.map(function (t, i) {
+        var color = TYPE_COLORS[i % TYPE_COLORS.length];
+        return {
+          label: t.name,
+          data: keys.map(function (k) { return (typesPeriod === 'yearly' ? k + '-01' : k) > lastNight ? null : t.byKey[k] || 0; }),
+          borderColor: color, backgroundColor: color, borderWidth: 2, pointRadius: 0, pointHoverRadius: 4, tension: 0.3, hidden: !!hiddenTypes[t.name]
+        };
+      }) },
+      options: {
+        responsive: true, maintainAspectRatio: false, interaction: { mode: 'index', intersect: false },
+        animation: animate ? { duration: 900, onComplete: function () { lineState.done = true; } } : false,
+        animations: animate ? lineAnimation(keys.length, lineState) : {},
+        plugins: { legend: { display: false }, tooltip: { callbacks: { label: function (item) { return ' ' + item.dataset.label + ': ' + money(item.raw); } } } },
+        scales: { x: { grid: { display: false }, ticks: { color: tick, font: { size: 10 }, maxRotation: 0, autoSkip: true } },
+                  y: { beginAtZero: true, grid: { color: grid }, ticks: { color: tick, font: { size: 10 }, callback: function (v) { return short(v); } } } }
+      }
+    });
+    charts.types.$anState = lineState;
+  }
+
+  function drawCategories(f, animate) {
+    var rows = f.byCat, el = document.getElementById('anCategories');
+    if (!rows.length) { el.innerHTML = '<li class="an-empty">No expenses in this period.</li>'; return; }
+    var max = Math.max.apply(null, [1].concat(rows.map(function (r) { return Math.abs(r.value); })));
+    el.innerHTML = rows.map(function (r, i) {
+      return '<li><button type="button" class="an-row-btn" data-an-category="' + esc(r.label) + '" title="Show breakdown"><div class="an-bar__top"><span>' + esc(r.label) + '</span><b>' + money(r.value) + '</b></div>' +
+        '<div class="an-track">' + bar((Math.abs(r.value) / max) * 100, EXPENSES, i, animate) + '</div></button></li>';
+    }).join('');
+    if (animate) growBars(el);
+  }
+
+  function drawUnpaid(f) {
+    var u = f.unpaid;
+    document.getElementById('anUnpaidTotal').textContent = money(u.total);
+    document.getElementById('anUnpaidCount').textContent = u.count + ' bill' + (u.count === 1 ? '' : 's');
+    document.getElementById('anUnpaidWrap').hidden = !u.count;
+    document.getElementById('anUnpaidEmpty').hidden = !!u.count;
+    document.getElementById('anUnpaidBody').innerHTML = u.rows.map(function (b) {
+      return '<tr data-an-open="' + esc(b.id) + '"><td>' + esc(b.code) + '</td><td>' + esc(b.guest) + '</td><td>' + esc(b.room) + '</td>' +
+        '<td>' + esc(fmtDay(b.checkIn)) + ' – ' + esc(fmtDay(b.checkOut, true)) + '</td><td>' + esc(statusLabel(b.status)) + '</td>' +
+        '<td class="r an-bal">' + money(b.balance) + '</td></tr>';
+    }).join('');
+  }
+
+  // ---------- breakdown windows ----------
+  function openModal(title, sub, html) {
+    document.getElementById('anModalTitle').textContent = title;
+    document.getElementById('anModalSub').textContent = sub;
+    document.getElementById('anModalBody').innerHTML = html;
+    $('#anModal').modal('show');
+  }
+  function table(head, rows, foot) {
+    return '<div class="an-unpaid__wrap" style="max-height:60vh"><table class="an-table" style="min-width:600px"><thead><tr>' + head + '</tr></thead><tbody>' + rows + '</tbody>' + (foot ? '<tfoot><tr>' + foot + '</tr></tfoot>' : '') + '</table></div>';
+  }
+  function showSales(title, a, b, methods) {
+    var f = window.__anLast;
+    var rows = inRange(data.sales, a, b).filter(function (x) { return !methods || methods[x.method]; }).sort(function (x, y) { return (x.day + x.time) < (y.day + y.time) ? -1 : 1; });
+    var byM = {};
+    rows.forEach(function (x) { var l = methodLabel(x.method); byM[l] = (byM[l] || 0) + x.amount; });
+    var chips = Object.keys(byM).map(function (l) { return '<span class="an-chip">' + esc(l) + '<b>' + money(byM[l]) + '</b></span>'; }).join('');
+    var body = rows.length
+      ? '<div class="an-chips">' + chips + '</div>' + table('<th>Date</th><th>Guest</th><th>Room</th><th>Booking / Receipt</th><th>Method</th><th class="r">Amount</th>',
+          rows.map(function (x) { return '<tr><td>' + esc(fmtDay(x.day)) + ' ' + esc(x.time) + '</td><td>' + esc(x.guest) + '</td><td>' + esc(x.room) + '</td><td>' + esc(x.code) + '</td><td>' + esc(methodLabel(x.method)) + '</td><td class="r">' + money(x.amount) + '</td></tr>'; }).join(''),
+          '<td colspan="5">Total</td><td class="r">' + money(sum(rows, function (x) { return x.amount; })) + '</td>')
+      : '<p class="an-empty">No payments.</p>';
+    openModal(methods ? title : 'Sales breakdown', methods ? 'Payments · ' + f.c.label : title, body);
+  }
+  function showExpenses(title, a, b, category) {
+    var f = window.__anLast;
+    var rows = inRange(data.expenses, a, b).filter(function (x) { return !category || (x.main || UNCATEGORIZED) === category; });
+    var body = rows.length
+      ? table('<th>Date</th><th>Category</th><th>Company / Description</th><th class="r">Amount</th>',
+          rows.map(function (x) { return '<tr><td>' + esc(fmtDay(x.day)) + '</td><td>' + esc((x.main || UNCATEGORIZED) + (x.sub ? ' › ' + x.sub : '')) + '</td><td style="white-space:normal">' + esc([x.company, x.description].filter(Boolean).join(' · ')) + '</td><td class="r">' + money(x.amount) + '</td></tr>'; }).join(''),
+          '<td colspan="3">Total</td><td class="r">' + money(sum(rows, function (x) { return x.amount; })) + '</td>')
+      : '<p class="an-empty">No expenses.</p>';
+    openModal(category || 'Expenses breakdown', category ? 'Expenses · ' + f.c.label : title, body);
+  }
+  function showSource(line, f) {
+    var members = {};
+    (line.members || [line.label]).forEach(function (m) { members[m] = 1; });
+    var rows = f.arrivals.filter(function (b) { return members[sourceLabel(b)]; }).sort(function (a, b) { return a.checkIn < b.checkIn ? -1 : 1; });
+    var body = table('<th>Booking</th><th>Guest</th><th>Room</th><th>Stay</th><th>Status</th><th class="r">Total</th>',
+      rows.map(function (b) { return '<tr data-an-open="' + esc(b.id) + '"><td>' + esc(b.code) + '</td><td>' + esc(b.guest) + '</td><td>' + esc(b.room) + '</td><td>' + esc(fmtDay(b.checkIn)) + ' – ' + esc(fmtDay(b.checkOut, true)) + '</td><td>' + esc(statusLabel(b.status)) + '</td><td class="r">' + money(b.total) + '</td></tr>'; }).join(''),
+      '<td colspan="5">' + rows.length + ' booking' + (rows.length === 1 ? '' : 's') + '</td><td class="r">' + money(sum(rows, function (b) { return b.total; })) + '</td>');
+    openModal(line.label, 'Bookings by source · ' + f.c.label, body);
+  }
+  function showCancellations(f) {
+    var rows = f.cancel.rows;
+    var body = rows.length
+      ? table('<th>Booking</th><th>Guest</th><th>Room</th><th>Cancelled</th><th class="r">Room value</th><th class="r">Fee kept</th>',
+          rows.map(function (x) { return '<tr data-an-open="' + esc(x.id) + '"><td>' + esc(x.code) + '</td><td>' + esc(x.guest) + '</td><td>' + esc(x.room) + '</td><td>' + esc(fmtDay(x.day, true)) + '</td><td class="r">' + money(x.lost) + '</td><td class="r">' + money(x.kept) + '</td></tr>'; }).join(''),
+          '<td colspan="4">Total</td><td class="r">' + money(f.cancel.lost) + '</td><td class="r">' + money(f.cancel.kept) + '</td>')
+      : '<p class="an-empty">No cancellations in this period.</p>';
+    openModal('Cancelled bookings', f.c.label, body);
+  }
+  // A booking opens on the All bookings list, highlighted, in its own tab (with this tab's property).
+  function openBooking(id) {
+    var p = property();
+    window.open('/booking/all?highlight=' + encodeURIComponent(id) + (p ? '&p=' + encodeURIComponent(p) : ''), '_blank');
+  }
+
+  // ---------- events ----------
+  document.querySelectorAll('[data-an-step]').forEach(function (b) {
+    b.addEventListener('click', function () { anchor = step(period, anchor, Number(b.getAttribute('data-an-step'))); load(); });
+  });
+  document.getElementById('anNow').addEventListener('click', function () { anchor = parse(data ? data.today : SERVER_TODAY || ymd(new Date())); load(); });
+  document.querySelectorAll('[data-an-period]').forEach(function (b) {
+    b.addEventListener('click', function () {
+      if (period === b.getAttribute('data-an-period')) return;
+      period = b.getAttribute('data-an-period');
+      typesPeriod = period; // the Room Revenue card follows the page's period
+      load();
+    });
+  });
+  document.querySelectorAll('[data-an-types-period]').forEach(function (b) {
+    b.addEventListener('click', function () {
+      if (typesPeriod === b.getAttribute('data-an-types-period')) return;
+      typesPeriod = b.getAttribute('data-an-types-period');
+      syncSwitches();
+      renderTypes();
+    });
+  });
+  document.getElementById('analyticsPane').addEventListener('click', function (e) {
+    var f = window.__anLast;
+    if (!f) return;
+    var el;
+    if ((el = e.target.closest('[data-an-kpi]'))) {
+      var k = el.getAttribute('data-an-kpi');
+      if (k === 'collect') document.getElementById('anUnpaidCard').scrollIntoView({ behavior: 'smooth', block: 'start' });
+      else if (k === 'cancelled') showCancellations(f);
+      else { var p = property(); window.open('/calendar' + (p ? '?p=' + encodeURIComponent(p) : ''), '_blank'); }
+    } else if ((el = e.target.closest('[data-an-source]'))) {
+      var line = (window.__anSourceLines || [])[Number(el.getAttribute('data-an-source'))];
+      if (line) showSource(line, f);
+    } else if ((el = e.target.closest('[data-an-method]'))) {
+      var m = (window.__anMethodLines || [])[Number(el.getAttribute('data-an-method'))];
+      if (m) showSales(m.isRest ? 'Other payments' : m.label + ' payments', f.c.from, f.c.to, m.methods);
+    } else if ((el = e.target.closest('[data-an-category]'))) {
+      showExpenses(f.c.label, f.c.from, f.c.to, el.getAttribute('data-an-category'));
+    } else if ((el = e.target.closest('[data-an-type]'))) {
+      var name = el.getAttribute('data-an-type');
+      hiddenTypes[name] = !hiddenTypes[name];
+      el.classList.toggle('off', !!hiddenTypes[name]);
+      el.title = hiddenTypes[name] ? 'Show' : 'Hide';
+      var ti = f.types.map(function (t) { return t.name; }).indexOf(name);
+      if (charts.types && ti >= 0) {
+        if (charts.types.$anState) charts.types.$anState.done = true;
+        charts.types.stop();
+        charts.types.setDatasetVisibility(ti, !hiddenTypes[name]);
+        charts.types.update('none');
+      }
+    } else if ((el = e.target.closest('[data-an-open]'))) {
+      openBooking(el.getAttribute('data-an-open'));
+    }
+  });
+  document.getElementById('anModalBody').addEventListener('click', function (e) {
+    var row = e.target.closest('[data-an-open]');
+    if (row) openBooking(row.getAttribute('data-an-open'));
+  });
+
+  // The light / dark switch redraws the charts in the theme's colours.
+  new MutationObserver(function () { if (data) render({ quiet: true }); })
+    .observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+
+  function start() {
+    if (typeof Chart === 'undefined') { var err = document.getElementById('anError'); err.textContent = 'The chart library could not be loaded.'; err.hidden = false; }
+    load();
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
+})();
+</script>

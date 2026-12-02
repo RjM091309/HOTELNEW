@@ -136,7 +136,12 @@
         { data: 'ROOM_NUMBER', className: 'center', render: d => d || 'N/A' },
         { data: 'AGENCY_NAME', className: 'center', render: d => d || 'N/A' },
         { data: 'CONFIRMATION_NUMBER', className: 'center', render: function(data, type, row){
-            return data ? `<a href="/booking?highlight=${row.BOOKING_ID}" target="_blank" style="color:#007bff;text-decoration:underline;">${data}</a>` : 'N/A';
+            // The new tab gets this page's property (?p=): a tab opened with target=_blank does not inherit the pinned
+            // property (head.ejs), so its booking list would otherwise follow the cookie and not find this booking.
+            const property = window.__tabProperty || document.documentElement.getAttribute('data-property-theme') || '';
+            // The All list: the Single list leaves out agency bookings, so an agency booking's credit would find nothing there.
+            const href = '/booking/all?highlight=' + encodeURIComponent(row.BOOKING_ID) + (property ? '&p=' + encodeURIComponent(property) : '');
+            return data ? `<a href="${href}" target="_blank" style="color:#007bff;text-decoration:underline;">${$('<div>').text(data).html()}</a>` : 'N/A';
           }
         },
         { data: 'AMOUNT_PAID', className: 'text-start', render: function(data, type, row){

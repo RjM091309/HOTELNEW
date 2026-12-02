@@ -5558,17 +5558,21 @@ class BookingModel {
     try {
       let dateCondition = '';
       
-      // Check if custom date range is provided
-      if (dateFrom && dateTo && filter === 'custom') {
+      // Check if custom date range is provided. Only real yyyy-mm-dd values are put in the query (they used to go in as sent).
+      const isDateKey = (v) => /^\d{4}-\d{2}-\d{2}$/.test(String(v || '')) && !Number.isNaN(Date.parse(String(v)));
+      // The Group page sends thisWeek / thisMonth (camel case): compared in lower case, as getBookingDataEnhanced does
+      // (they used to match nothing and show every group).
+      const f = String(filter || 'all').toLowerCase();
+      if (f === 'custom' && isDateKey(dateFrom) && isDateKey(dateTo)) {
         dateCondition = `AND DATE(b.ENCODED_DT) >= '${dateFrom}' AND DATE(b.ENCODED_DT) <= '${dateTo}'`;
       } else {
-        if (filter === 'today') {
+        if (f === 'today') {
           dateCondition = 'AND DATE(b.ENCODED_DT) = CURDATE()';
-        } else if (filter === 'last3days') {
+        } else if (f === 'last3days') {
           dateCondition = 'AND DATE(b.ENCODED_DT) >= DATE_SUB(CURDATE(), INTERVAL 3 DAY)';
-        } else if (filter === 'thisweek') {
+        } else if (f === 'thisweek') {
           dateCondition = 'AND YEARWEEK(b.ENCODED_DT) = YEARWEEK(CURDATE())';
-        } else if (filter === 'thismonth') {
+        } else if (f === 'thismonth') {
           dateCondition = 'AND YEAR(b.ENCODED_DT) = YEAR(CURDATE()) AND MONTH(b.ENCODED_DT) = MONTH(CURDATE())';
         }
       }

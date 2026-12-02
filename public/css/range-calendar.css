@@ -1,0 +1,158 @@
+/* The date box and its calendar on the Payments and Booking lists (public/js/utils/range-calendar.js).
+   Colours as the cage systems' calendar (gd-cage custom-flatpickr.css / hope-ui): grey-blue month names, a range or month as
+   a light blue band with blue numbers, its first and last day rounded, a single day solid blue.
+   The Booking pages style every .flatpickr-calendar with !important rules (for their other date pickers), so the rules here
+   are scoped to .flatpickr-calendar.range-cal (days: .flatpickr-days .flatpickr-day, one step above their
+   ".flatpickr-calendar.rangeMode .flatpickr-day.startRange") and marked !important where those would otherwise win. */
+
+/* ---------- the box ---------- */
+.date-range-input.range-cal-box {
+  background-color: #2a3135 !important;
+  border: 1px solid #6c7a82 !important;
+  color: #ffffff !important;
+  border-radius: 6px;
+  padding: 0 36px 0 12px;
+  font-size: 13px;
+  width: 250px;
+  height: 38px; /* as tall as the filter buttons */
+  cursor: pointer;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+.date-range-input.range-cal-box::placeholder {
+  color: #b8c3c9;
+}
+.date-range-input.range-cal-box:hover {
+  border-color: #a7b5bc !important;
+}
+[data-theme="white"] .date-range-input.range-cal-box {
+  border-color: #9ca3af !important;
+}
+/* something picked on it: lit like the active filter button (which is then off) */
+.date-range-input.range-cal-box.is-active,
+[data-theme="white"] .date-range-input.range-cal-box.is-active {
+  border-color: var(--property-accent, #0d6efd) !important;
+  box-shadow: 0 0 0 1px var(--property-accent, #0d6efd);
+}
+.date-range-input.range-cal-box:focus {
+  border-color: #007bff !important;
+  box-shadow: 0 0 0 0.2rem rgba(0, 123, 255, 0.25);
+  outline: none;
+}
+
+/* ---------- the calendar: flatpickr's own layout (undoing the Booking pages' header / day overrides) ---------- */
+.flatpickr-calendar.range-cal {
+  max-width: none !important;
+}
+/* one month (small screens): flatpickr's own width (several months get theirs from flatpickr, kept by range-calendar.js) */
+.flatpickr-calendar.range-cal:not(.multiMonth) {
+  width: 307.875px !important;
+  max-width: calc(100vw - 16px) !important;
+}
+.flatpickr-calendar.range-cal .flatpickr-months {
+  background: transparent !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  padding: 0 !important;
+}
+.flatpickr-calendar.range-cal .flatpickr-months .flatpickr-month {
+  background: transparent !important;
+  color: #8a92a6 !important;
+  fill: #8a92a6 !important;
+  font-size: inherit !important;
+  font-weight: inherit !important;
+}
+.flatpickr-calendar.range-cal .flatpickr-prev-month,
+.flatpickr-calendar.range-cal .flatpickr-next-month {
+  padding: 10px !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+}
+.flatpickr-calendar.range-cal .flatpickr-weekdays {
+  background: transparent !important;
+  border: 0 !important;
+}
+.flatpickr-calendar.range-cal .flatpickr-weekday {
+  padding: 0 !important;
+  font-size: 90% !important;
+  font-weight: bolder !important;
+  color: rgba(0, 0, 0, 0.54) !important;
+}
+.flatpickr-calendar.range-cal .flatpickr-days .flatpickr-day {
+  background: transparent !important;
+  border-color: transparent !important;
+  color: #393939 !important;
+  font-weight: 400 !important;
+  transition: none !important;
+}
+.flatpickr-calendar.range-cal .flatpickr-days .flatpickr-day.prevMonthDay,
+.flatpickr-calendar.range-cal .flatpickr-days .flatpickr-day.nextMonthDay {
+  color: rgba(57, 57, 57, 0.3) !important;
+}
+.flatpickr-calendar.range-cal .flatpickr-days .flatpickr-day:hover {
+  background: #e6e6e6 !important;
+  border-color: #e6e6e6 !important;
+}
+.flatpickr-calendar.range-cal .flatpickr-days .flatpickr-day.today {
+  border-color: #959ea9 !important;
+}
+.flatpickr-calendar.range-cal .flatpickr-days .flatpickr-day.flatpickr-disabled,
+.flatpickr-calendar.range-cal .flatpickr-days .flatpickr-day.flatpickr-disabled:hover {
+  background: transparent !important;
+  border-color: transparent !important;
+  color: rgba(57, 57, 57, 0.3) !important;
+  cursor: not-allowed;
+}
+/* With several months, flatpickr keeps the other months' days as invisible spacers (class "hidden") so the 1st falls on its
+   weekday; the theme's global .hidden { display: none } would drop them and shift every day to Sunday. */
+.flatpickr-calendar.range-cal .flatpickr-days .flatpickr-day.hidden {
+  display: inline-block !important;
+  visibility: hidden;
+}
+
+/* a month's name picks the whole month */
+.flatpickr-calendar.range-cal .flatpickr-current-month .cur-month {
+  cursor: pointer;
+}
+.flatpickr-calendar.range-cal .flatpickr-current-month .cur-month:hover {
+  text-decoration: underline;
+}
+
+/* ---------- the pick ---------- */
+.flatpickr-calendar.range-cal .flatpickr-days .flatpickr-day.inRange,
+.flatpickr-calendar.range-cal .flatpickr-days .flatpickr-day.startRange,
+.flatpickr-calendar.range-cal .flatpickr-days .flatpickr-day.endRange {
+  background: #d8ddfa !important;
+  border-color: #d8ddfa !important;
+  color: #3a57e8 !important;
+}
+.flatpickr-calendar.range-cal .flatpickr-days .flatpickr-day.inRange {
+  border-radius: 0 !important;
+  box-shadow: -5px 0 0 #d8ddfa, 5px 0 0 #d8ddfa !important;
+}
+.flatpickr-calendar.range-cal .flatpickr-days .flatpickr-day.startRange {
+  border-radius: 50% 0 0 50% !important;
+  box-shadow: 5px 0 0 #d8ddfa !important;
+}
+.flatpickr-calendar.range-cal .flatpickr-days .flatpickr-day.endRange {
+  border-radius: 0 50% 50% 0 !important;
+  box-shadow: -5px 0 0 #d8ddfa !important;
+}
+.flatpickr-calendar.range-cal .flatpickr-days .flatpickr-day.startRange.endRange {
+  border-radius: 50% !important;
+  box-shadow: none !important;
+}
+.flatpickr-calendar.range-cal .flatpickr-days .flatpickr-day.selected:not(.startRange):not(.endRange),
+.flatpickr-calendar.range-cal .flatpickr-days .flatpickr-day.selected:not(.startRange):not(.endRange):hover {
+  background: #3a57e8 !important;
+  border-color: #3a57e8 !important;
+  color: #ffffff !important;
+}
+
+/* what the clicks do */
+.flatpickr-calendar.range-cal .range-cal__hint {
+  padding: 6px 12px 8px;
+  border-top: 1px solid #eceef3;
+  font-size: 12px;
+  color: #8a92a6;
+  text-align: center;
+}

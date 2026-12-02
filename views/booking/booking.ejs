@@ -20,17 +20,16 @@
                             <button type="button" class="filter-btn" data-filter="last3days">Last 3 Days</button>
                             <button type="button" class="filter-btn" data-filter="thisWeek">This Week</button>
                             <button type="button" class="filter-btn" data-filter="thisMonth">This Month</button>
+                            <button type="button" class="filter-btn" data-filter="lastMonth">Last Month</button>
                         </div>
                         
-                        <!-- Custom Date Range Filter with Flatpickr -->
+                        <!-- The date box: the same calendar as the Payments page (public/js/utils/range-calendar.js) - first and last
+                             day = a range, a double click = that day, a month's name = that whole month. A filter button clears it. -->
                         <div class="custom-date-filter" style="margin-left: 20px; display: flex; align-items: center; gap: 10px;">
                             <div class="date-picker-container">
-                                <input type="text" id="dateRangePicker" class="date-range-input" placeholder="Select date range" readonly>
+                                <input type="text" id="dateRangePicker" class="date-range-input range-cal-box" placeholder="Select date range" readonly>
                                 <i class="fa fa-calendar-alt date-picker-icon"></i>
                             </div>
-                            <button type="button" id="clearDateFilter" class="btn btn-secondary" style="height: 25px; padding: 0 15px; font-size: 10px;">
-                                <i class="fa fa-times"></i> Clear
-                            </button>
                         </div>
                     </div>
                     
@@ -172,128 +171,17 @@
 
 
 
-<script src="/js/booking/booking_data.js?v=simple-cancel-1"></script>
+<link rel="stylesheet" href="/css/range-calendar.css?v=1">
+<script src="/js/utils/range-calendar.js?v=2"></script>
+<script src="/js/booking/booking_data.js?v=range-cal-1"></script>
 
 <!-- Include room-menu_data.js for remarks functionality -->
 <script src="/js/dashboard/room-menu_data.js?v=rmcancel-7"></script>
 <script>
     // Expose the openRemarksModal function globally
     window.openRemarksModal = openRemarksModal;
-    
-    // Initialize Flatpickr for date range picker on Single booking page
-    $(document).ready(function() {
-        // Determine scope for Single page
-        const scope = 'single';
-        
-        // Initialize Flatpickr for date range picker
-        let dateRangePicker = flatpickr("#dateRangePicker", {
-            mode: "range",
-            dateFormat: "Y-m-d",
-            allowInput: false,
-            clickOpens: true,
-            placeholder: "Select date range",
-            showMonths: 2,
-            static: false,
-            monthSelectorType: "static",
-            prevArrow: '<i class="fa fa-chevron-left"></i>',
-            nextArrow: '<i class="fa fa-chevron-right"></i>',
-            locale: {
-                firstDayOfWeek: 1, // Monday
-                weekdays: {
-                    shorthand: ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'],
-                    longhand: ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
-                },
-                months: {
-                    shorthand: ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'],
-                    longhand: ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
-                }
-            },
-            onReady: function(selectedDates, dateStr, instance) {
-                // Add custom classes for styling
-                instance.calendarContainer.classList.add('flatpickr-range-mode');
-            },
-            onClose: function(selectedDates, dateStr, instance) {
-                // Prevent immediate reopening
-                instance.input.blur();
-            },
-            onChange: function(selectedDates, dateStr, instance) {
-                // Update input display when dates are selected
-                if (selectedDates.length === 2) {
-                    const startDate = selectedDates[0];
-                    const endDate = selectedDates[1];
-                    const formattedStart = startDate.toLocaleDateString('en-US', { 
-                        month: 'short', 
-                        day: 'numeric', 
-                        year: 'numeric' 
-                    });
-                    const formattedEnd = endDate.toLocaleDateString('en-US', { 
-                        month: 'short', 
-                        day: 'numeric', 
-                        year: 'numeric' 
-                    });
-                    instance.input.value = `${formattedStart} to ${formattedEnd}`;
-                    
-                    // Auto-apply filter when both dates are selected
-                    // Use local date formatting to avoid timezone issues
-                    const dateFrom = startDate.getFullYear() + '-' + 
-                        String(startDate.getMonth() + 1).padStart(2, '0') + '-' + 
-                        String(startDate.getDate()).padStart(2, '0');
-                    const dateTo = endDate.getFullYear() + '-' + 
-                        String(endDate.getMonth() + 1).padStart(2, '0') + '-' + 
-                        String(endDate.getDate()).padStart(2, '0');
-                    
-                    // Remove active class from all predefined filter buttons
-                    $('.filter-btn').removeClass('active');
-                    
-                    // Update the DataTable's AJAX URL with custom date range
-                    $('#booking_tbl').DataTable().ajax.url(`/booking/booking_data?filter=custom&scope=${scope}&dateFrom=${dateFrom}&dateTo=${dateTo}`).load();
-                    
-                    // Close the calendar after applying filter with a small delay
-                    setTimeout(() => {
-                        instance.close();
-                    }, 100);
-                    
-                    // Show success message
-                    Swal.fire({
-                        icon: 'success',
-                        title: 'Filter Applied',
-                        text: `Showing bookings from ${formattedStart} to ${formattedEnd}`,
-                        timer: 1500,
-                        showConfirmButton: false
-                    });
-                }
-            }
-        });
-
-        // Handle filter button clicks
-        $('.filter-btn').on('click', function() {
-            // Remove active class from all filter buttons
-            $('.filter-btn').removeClass('active');
-            // Add active class to clicked button
-            $(this).addClass('active');
-            
-            // Clear custom date picker when using predefined filters
-            dateRangePicker.clear();
-            
-            // Get the filter value
-            let filter = $(this).data('filter');
-            
-            // Update the DataTable's AJAX URL
-            $('#booking_tbl').DataTable().ajax.url(`/booking/booking_data?filter=${filter}&scope=${scope}`).load();
-        });
-        
-        // Handle clear date filter
-        $('#clearDateFilter').on('click', function() {
-            dateRangePicker.clear();
-            
-            // Reset to "All" filter (default for Single page)
-            $('.filter-btn').removeClass('active');
-            $('.filter-btn[data-filter="all"]').addClass('active');
-            
-            // Update the DataTable's AJAX URL
-            $('#booking_tbl').DataTable().ajax.url(`/booking/booking_data?filter=all&scope=${scope}`).load();
-        });
-    });
+    // (The date box and the filter buttons are handled in public/js/booking/booking_data.js - this page used to start a
+    // second calendar on the same box and a second filter-button handler, which loaded the table twice.)
 </script>
 
 <script src="/js/booking/maintenance_popup.js?v=ooo-1"></script>
