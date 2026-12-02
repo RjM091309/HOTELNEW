@@ -51,6 +51,14 @@ async function handleEventDrop(info) {
     return;
   }
   
+  // moved onto a room with a guest who is still checked in past the check-out day: put it back
+  if (isRoomChange && targetRoom.extendedProps && targetRoom.extendedProps.overdue) {
+    info.revert();
+    const od = targetRoom.extendedProps.overdue;
+    if (window.Swal) Swal.fire({ icon: 'warning', title: 'Room blocked', text: 'Room ' + (targetRoom.title || '') + ': ' + (typeof window.blockedRoomText === 'function' ? window.blockedRoomText(od) : (od.guest || 'a guest') + ' is still checked in. Check them out first.'), heightAuto: false });
+    return;
+  }
+
   // Auto-snap times based on check-in/check-out defaults
   // Set check-in time to 3 PM
   if (newStart) {

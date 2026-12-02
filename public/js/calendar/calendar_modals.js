@@ -820,9 +820,11 @@ function reopenMaintenanceBooking(bookingId, event) {
 
 // Reopen prompt: pick the check-in type -> loading -> API call. That one pick is the confirmation (a second "are you
 // sure?" window looked the same, so the first click seemed to do nothing).
-function promptReopenCancelledReservation(bookingId, event) {
+function promptReopenCancelledReservation(bookingId, event, onConfirm) {
   if (typeof Swal === 'undefined') return;
   Swal.fire({
+    // shown ON TOP of the details window (which stays open until the choice is made)
+    didOpen: (popup) => { const c = popup && popup.parentElement; if (c) c.style.zIndex = '200000'; },
     title: 'Reopen Reservation',
     text: 'Pick the check-in type. The reservation is reopened as soon as you click it.',
     icon: 'question',
@@ -838,6 +840,7 @@ function promptReopenCancelledReservation(bookingId, event) {
     color: '#ffffff'
   }).then((choice) => {
     if (!choice.isConfirmed && !choice.isDenied) return;
+    if (typeof onConfirm === 'function') onConfirm();
     const late = choice.isDenied;
     Swal.fire({
       title: 'Reopening Reservation...',
@@ -850,9 +853,11 @@ function promptReopenCancelledReservation(bookingId, event) {
 }
 
 // Remove prompt: confirm -> loading -> API call.
-function promptRemoveCancelledReservation(bookingId, event) {
+function promptRemoveCancelledReservation(bookingId, event, onConfirm) {
   if (typeof Swal === 'undefined') return;
   Swal.fire({
+    // shown ON TOP of the details window (which stays open until the user confirms)
+    didOpen: (popup) => { const c = popup && popup.parentElement; if (c) c.style.zIndex = '200000'; },
     title: 'Remove Reservation?',
     text: 'Are you sure you want to permanently remove this cancelled reservation? This action cannot be undone.',
     icon: 'warning',
@@ -863,6 +868,7 @@ function promptRemoveCancelledReservation(bookingId, event) {
     cancelButtonColor: '#6c757d'
   }).then((removeResult) => {
     if (removeResult.isConfirmed) {
+      if (typeof onConfirm === 'function') onConfirm();
       Swal.fire({
         title: 'Removing Reservation...',
         text: 'Please wait while we remove the reservation.',

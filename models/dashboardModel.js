@@ -1,5 +1,7 @@
 const { pool, queryDatabase, queryDatabasePromise } = require('../config/database');
+const { notOverdueSql, checkInBlockedBy, listOverdue, listMissed, notifiesProperty, listPastCheckoutTime } = require('../helpers/overdueRooms');
 const { syncPerNightServices } = require('../utils/perNightServices');
+const { followGuest } = require('../helpers/roomOccupancy');
 const axios = require('axios');
 
 class DashboardModel {
@@ -1023,9 +1025,29 @@ class DashboardModel {
   // and rooms currently in the cleaning ROOM_STATUS (4). Deliberately lean
   // queries (not the full booking-detail ones the dashboard tabs use) since
   // this powers a shared navbar polled from every page.
+  // "Pending": the guest is not checked out and nobody knows yet (he is outside, waiting). The BOOKING gets the status 'out-pending' (it is no longer
+  // checked in: not Occupied, not counted, no block, no more reminders; its bar shows a PENDING tag), and the room is dirty first, then available
+  // again. Only a guest who is checked in. Returns { success, message, roomNumber, guest }.
+  static async markOutPending(bookingId, userId = null, propertyId = null) {
+    const { bookingInfo, otherGuestsIn, setRoomStatus } = require('../helpers/roomOccupancy');
+    const info = await bookingInfo(bookingId);
+    if (!info || (propertyId && Number(info.propertyId) !== Number(propertyId))) return { success: false, message: 'Booking not found.' };
+    if (info.status !== 'check-In') return { success: false, message: 'Only a guest who is checked in can be marked Pending.' };
+    const rows = await queryDatabasePromise('SELECT b.ROOM_ID, r.ROOM_NUMBER, r.ROOM_STATUS FROM booking b JOIN room r ON r.IDNo = b.ROOM_ID WHERE b.IDNo = ? LIMIT 1', [bookingId]);
+    const room = rows[0];
+    const done = await queryDatabasePromise(
+      "UPDATE booking SET BOOKING_STATUS = 'out-pending', IS_OCCUPIED = 0, EDITED_DT = NOW() WHERE IDNo = ? AND ACTIVE = 1 AND BOOKING_STATUS = 'check-In'", [bookingId]);
+    if (!done.affectedRows) return { success: false, message: 'Booking not found.' };
+    // the room: dirty (Cleaning) unless somebody else is checked in to it, or it is Out of order / Tenant
+    if (room && !(await otherGuestsIn(room.ROOM_ID, bookingId)) && ![3, 5].includes(Number(room.ROOM_STATUS))) {
+      await setRoomStatus(room.ROOM_ID, 4, { bookingId, info, userId, via: 'Pending' });
+    }
+    return { success: true, roomNumber: room ? room.ROOM_NUMBER : null, guest: info.guest };
+  }
+
   static async getNavbarNotifications(propertyId) {
     try {
-      const [checkIns, checkOuts, pickups, cleaningRooms] = await Promise.all([
+      const [checkIns, checkOuts, pickups, cleaningRooms, overdueCheckouts, missedArrivals, pendingDecisions] = await Promise.all([
         queryDatabasePromise(`
           SELECT b.IDNo AS BookingID, c.NAME AS GuestName, r.ROOM_NUMBER AS RoomNumber,
                  b.CHECK_IN_DATE AS ScheduleTime
@@ -1070,10 +1092,17 @@ class DashboardModel {
           FROM room
           WHERE ACTIVE = 1 AND ROOM_STATUS = 4 AND PROPERTY_ID = ?
           ORDER BY ROOM_NUMBER ASC
-        `, [propertyId])
+        `, [propertyId]),
+        // guests still checked in after their check-out day: the front desk has to check them out (their rooms are blocked meanwhile).
+        // The notification is for every property (the missed-arrival one below is still Clark Central only).
+        listOverdue(propertyId),
+        // reservations whose arrival day has passed without a check-in (Clark Central only; listMissed checks the property itself)
+        listMissed(propertyId),
+        // guests 12 hours past their check-out time: Check out / Extend / Pending (every property)
+        listPastCheckoutTime(propertyId)
       ]);
 
-      return { checkIns, checkOuts, pickups, cleaningRooms };
+      return { checkIns, checkOuts, pickups, cleaningRooms, overdueCheckouts, missedArrivals, pendingDecisions };
     } catch (error) {
       throw error;
     }
@@ -1391,6 +1420,10 @@ class DashboardModel {
         [bookingId]
       );
       const previousStatus = prevRows[0]?.BOOKING_STATUS;
+      if (status === 'check-In' && previousStatus !== 'check-In') {
+        const blockedBy = await checkInBlockedBy(bookingId);
+        if (blockedBy) throw new Error(blockedBy);
+      }
 
       // Stamp the actual check-in / check-out time when the status moves there.
       // Hotel day rolls over at 6 AM: a Late Check-In (CHECK_IN_STATUS = 0)
@@ -1578,6 +1611,13 @@ class DashboardModel {
       if (bookingRows[0].BOOKING_STATUS !== 'pending') {
         await queryDatabasePromise('ROLLBACK');
         return { success: false, message: 'Only pending bookings can be checked in.' };
+      }
+
+      // another guest of this room is overdue (checked in past the check-out day): this booking cannot be checked in until they are out
+      const blockedBy = await checkInBlockedBy(bookingId);
+      if (blockedBy) {
+        await queryDatabasePromise('ROLLBACK');
+        return { success: false, message: blockedBy };
       }
 
       const depositInfo = await DashboardModel.getSecurityDeposit(bookingId);
@@ -1940,6 +1980,7 @@ class DashboardModel {
         // overlapping pending/check-In booking disqualifies it.
         availabilityFilter = `
           AND (r.ROOM_STATUS IS NULL OR r.ROOM_STATUS NOT IN (3, 5))
+          AND ${notOverdueSql('r')}
           AND NOT EXISTS (
             SELECT 1 FROM booking bx
             WHERE bx.ROOM_ID = r.IDNo
@@ -2095,19 +2136,9 @@ class DashboardModel {
         WHERE IDNo = ?
       `, [newRoomId, oldRoomId, bookingId]);
 
-      // Update old room status to available
-      await queryDatabasePromise(`
-        UPDATE room 
-        SET ROOM_STATUS = 1 
-        WHERE IDNo = ?
-      `, [oldRoomId]);
-
-      // Update new room status to occupied
-      await queryDatabasePromise(`
-        UPDATE room 
-        SET ROOM_STATUS = 2 
-        WHERE IDNo = ?
-      `, [newRoomId]);
+      // A checked-in guest takes the status along: new room Occupied, the room they left Cleaning (dirty), not Available.
+      // A reservation that is only moved changes no room. Every change is in the Activity Log.
+      await followGuest({ bookingId, fromRoomId: oldRoomId, toRoomId: newRoomId, userId, via: 'Move room · Dashboard' });
 
       // Insert transfer log
       try {
@@ -2230,12 +2261,8 @@ class DashboardModel {
         `;
         await queryDatabasePromise(logTransferQuery, [bookingId, currentRoomId, newRoomId, userId]);
 
-        // Update room status
-        const updateOldRoomStatusQuery = `UPDATE room SET ROOM_STATUS = 4 WHERE IDNo = ?`;
-        const updateNewRoomStatusQuery = `UPDATE room SET ROOM_STATUS = 2 WHERE IDNo = ?`;
-
-        await queryDatabasePromise(updateOldRoomStatusQuery, [currentRoomId]);
-        await queryDatabasePromise(updateNewRoomStatusQuery, [newRoomId]);
+        // A checked-in guest takes the status along: new room Occupied, the room they left Cleaning (a reservation changes nothing)
+        await followGuest({ bookingId, fromRoomId: currentRoomId, toRoomId: newRoomId, userId, via: 'Late check-out with a new room · Dashboard' });
       }
 
       // Update LATE_CHECKOUT = 1 and adjust CHECK_OUT_DATE to 23:00:00
@@ -2408,9 +2435,8 @@ class DashboardModel {
         `;
         await queryDatabasePromise(logTransferQuery, [bookingId, roomId, newRoomId, userId]);
         
-        // Update room statuses
-        await queryDatabasePromise(`UPDATE room SET ROOM_STATUS = 4 WHERE IDNo = ?`, [roomId]);
-        await queryDatabasePromise(`UPDATE room SET ROOM_STATUS = 2 WHERE IDNo = ?`, [newRoomId]);
+        // A checked-in guest takes the status along: new room Occupied, the room they left Cleaning (a reservation changes nothing)
+        await followGuest({ bookingId, fromRoomId: roomId, toRoomId: newRoomId, userId, via: 'Extend stay with a new room · Dashboard' });
         
       } else {
         // Extend in same room

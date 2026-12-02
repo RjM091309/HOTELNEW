@@ -1839,14 +1839,24 @@ $(document).ready(function () {
         });
     }
 
-    // Populate Room Dropdown Based on Selected Floor
-    $('#addFloor').change(function () {
-        const selectedFloor = $(this).val();
-        // console.log('Selected Floor:', selectedFloor); // Debug log for floor value
-
-        if (selectedFloor) {
+    // The Select Room list = the rooms of the chosen floor that are free for the dates, with the chosen Room View and Bed Type
+    // (the two boxes are choices now: whatever is picked there is what the list shows).
+    function roomListDates() {
+        const parts = String($('#daterange').val() || '').split(' to ');
+        if (parts.length < 2) return '';
+        const ymd = (txt) => { const d = new Date(String(txt).split('(')[0].trim()); return isNaN(d) ? '' : d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
+        const a = ymd(parts[0]); const b = ymd(parts[1]);
+        return a && b ? `&checkIn=${a}&checkOut=${b}` : '';
+    }
+    function loadRoomList() {
+        const selectedFloor = $('#addFloor').val();
+        if (!selectedFloor || $('#addFloor').prop('disabled')) return;   // (opened from a calendar bar: the room is fixed)
+        const view = String($('#room_type').val() || '') === 'Condo View' ? 1 : String($('#room_type').val() || '') === 'Mountain View' ? 2 : '';
+        const roomType = String($('#roomTypeFilter').val() || '');   // the room category picked in Bed Type (empty = any)
+        {
+            const keep = $('#addroom').val();
             $.ajax({
-                url: `/booking/get_rooms_by_floor?floor=${selectedFloor}`, // API endpoint
+                url: `/booking/get_rooms_by_floor?floor=${selectedFloor}${view ? '&view=' + view : ''}${roomType ? '&type=' + roomType : ''}${roomListDates()}`, // API endpoint
                 method: 'GET',
                 success: function (data) {
                     // console.log('Rooms returned from server:', data); // Debug log for room data
@@ -1856,13 +1866,15 @@ $(document).ready(function () {
                     roomDropdown.append('<option value="" disabled selected>Select Room</option>');
 
                     if (data.length === 0) {
-                        roomDropdown.append('<option value="">No Rooms Available</option>');
+                        roomDropdown.append('<option value="" disabled>No rooms available for this choice</option>');
                     } else {
                         data.forEach(room => {
                             roomDropdown.append(
                                 `<option value="${room.room_id}">${room.ROOM_NUMBER}</option>`
                             );
                         });
+                        // the room that was already picked stays picked when it is still in the list
+                        if (keep && data.some((r) => String(r.room_id) === String(keep))) roomDropdown.val(String(keep));
                     }
                 },
                 error: function (err) {
@@ -1870,7 +1882,19 @@ $(document).ready(function () {
                 }
             });
         }
-    });
+    }
+    $('#addFloor').change(loadRoomList);
+    $('#room_type, #roomTypeFilter').on('change', loadRoomList);   // (picking a room fills these in by code, which does not fire "change")
+    // the Bed Type choices = the room categories of this property (King Bedroom, Queen Bedroom, 1 Queen VIP, 2 King VIP...)
+    if ($('#roomTypeFilter').length) {
+        fetch('/booking/api/room-type-choices').then((r) => r.json()).then((d) => {
+            if (!d || !d.success) return;
+            const sel = $('#roomTypeFilter');
+            sel.find('option:not(:first)').remove();
+            (d.types || []).forEach((t) => sel.append($('<option>').val(t.id).text(t.name)));
+        }).catch(() => { /* the list stays on "Any bed" */ });
+    }
+    $('#daterange').on('change', loadRoomList);
 
     // Floor data already populated above (line 702)
 
@@ -1950,6 +1974,7 @@ $(document).ready(function () {
                     $('#maxOccupants').val(room.ROOM_MAX);
                 }
                 $('#bedCount').val(room.ROOM_BED);
+                if ($('#roomTypeFilter').length) $('#roomTypeFilter').val(String(room.ROOM_TYPE_ID || ''));   // shows the category of the picked room
                 $('#amenities').val(room.AMENITIES);
                 $('#room_type_hidden').val(room.ROOM_TYPE);
                 

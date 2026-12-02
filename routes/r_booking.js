@@ -68,6 +68,7 @@ router.post('/reduce-service', BookingController.reduceService);
 router.post('/add-service-to-group-rooms', BookingController.addServiceToGroupRooms);
 router.get('/group-services/:bookingId', BookingController.getGroupServices);
 router.get('/group-summary/:bookingId', BookingController.getGroupSummary);
+router.get('/room-block/:bookingId', BookingController.getRoomBlock);
 router.post('/remove-group-services', BookingController.removeGroupServices);
 
 // Payment processing
@@ -144,6 +145,7 @@ router.post('/get_bookings_paid_amounts', BookingController.getBookingsPaidAmoun
 // Utility routes
 router.get('/get_floors_for_dropdown', BookingController.getFloorsForDropdown);
 router.get('/get_rooms_by_floor', BookingController.getRoomsByFloor);
+router.get('/api/room-type-choices', BookingController.getRoomTypeChoices);
 router.get('/get_booked_dates', BookingController.getBookedDates);
 router.get('/extra_service_dropdown', BookingController.getExtraServiceDropdown);
 router.get('/notifications', BookingController.getNotifications);

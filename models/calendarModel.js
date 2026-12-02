@@ -1,6 +1,8 @@
 const { pool, queryDatabase, queryDatabasePromise } = require('../config/database');
+const { notOverdueSql, checkInBlockedBy, listOverdue, listMissed, notifiesProperty, HOTEL_DAY } = require('../helpers/overdueRooms');
 const { syncPerNightServices } = require('../utils/perNightServices');
 const { restoreCancelledBooking, countedRoom } = require('../utils/cancelledRooms');
+const { followGuest, occupyRoom } = require('../helpers/roomOccupancy');
 
 class CalendarModel {
   // Get all bookings for calendar display
@@ -84,7 +86,17 @@ class CalendarModel {
         WHERE r.ACTIVE = 1 AND r.PROPERTY_ID = ?
         ORDER BY r.ROOM_FLOOR ASC, r.ROOM_NUMBER ASC
       `, [propertyId]);
-      return rows;
+      // the rooms that are blocked: a guest is still checked in although the check-out day has passed
+      // (or a reservation whose arrival day has passed without a check-in: late arrival / no-show - only for the properties that have it)
+      const overdue = new Map((await listOverdue(propertyId)).map((o) => [o.roomId, { ...o, kind: 'checkout' }]));
+      (await listMissed(propertyId)).forEach((m) => {
+        if (overdue.has(m.roomId)) return;   // an overdue guest is the first thing to resolve in that room
+        overdue.set(m.roomId, { bookingId: m.bookingId, guest: m.guest, due: m.arrive, daysOver: m.daysLate, kind: Number(m.stayOver) === 1 ? 'noshow' : 'late_arrival' });
+      });
+      return rows.map((r) => {
+        const o = overdue.get(r.RoomID);
+        return o ? { ...r, OverdueBookingId: o.bookingId, OverdueGuest: o.guest, OverdueDue: o.due, OverdueDays: o.daysOver, OverdueKind: o.kind } : r;
+      });
     } catch (error) {
       throw error;
     }
@@ -136,12 +148,13 @@ class CalendarModel {
   // allTime: every booking that can still be owing (reserved, occupied, checked out), whatever its dates - for the legend counts
   static async getOptimizedBookingsForCalendar(start, end, propertyId, { allTime = false } = {}) {
     try {
+      const missedOn = await notifiesProperty(propertyId);
       // Build query with optional date filtering
       let whereClause = 'WHERE b.ACTIVE = 1 AND b.PROPERTY_ID = ?';
       let queryParams = [propertyId];
 
       if (allTime) {
-        whereClause += " AND b.BOOKING_STATUS IN ('pending', 'check-In', 'check-Out')";
+        whereClause += " AND b.BOOKING_STATUS IN ('pending', 'check-In', 'check-Out', 'out-pending')";
       } else if (start && end) {
         whereClause += ' AND (b.CHECK_IN_DATE <= ? AND b.CHECK_OUT_DATE > ?)';
         queryParams.push(end, start);
@@ -247,6 +260,8 @@ class CalendarModel {
           b.CHECK_IN_DATE AS start,
           b.CHECK_OUT_DATE AS end,
           b.ACTUAL_CHECK_OUT_DT AS actualCheckOut,
+          (b.BOOKING_STATUS = 'pending' AND COALESCE(b.HOLD_PENDING, 0) = 0 AND DATE(b.CHECK_IN_DATE) < ${HOTEL_DAY}) AS missedArrival,
+          (DATE(b.CHECK_OUT_DATE) < ${HOTEL_DAY}) AS stayOver,
           -- a Late Check-Out added in Extra Services (72), counted like the booking's own Check-Out Status (as the Dashboard does)
           EXISTS (SELECT 1 FROM booking_service lco WHERE lco.BOOKING_ID = b.IDNo AND lco.SERVICE_ID = 72 AND lco.ACTIVE = 1) AS lateCheckoutService,
           -- Pre-calculated background colors
@@ -259,6 +274,7 @@ class CalendarModel {
             WHEN b.BOOKING_STATUS = 'pending' AND COALESCE(b.HOLD_PENDING, 0) = 1 THEN '#FF6D00'
             WHEN b.BOOKING_STATUS = 'pending' AND COALESCE(b.CHECK_IN_STATUS, 1) = 0 THEN '#e0a316'
             WHEN b.BOOKING_STATUS = 'pending' THEN '#e53935'
+            WHEN b.BOOKING_STATUS = 'out-pending' THEN '#7b6fa8'
             WHEN b.BOOKING_STATUS = 'cancelled' THEN '#000000'
             WHEN b.BOOKING_STATUS = 'maintenance' THEN '#000000'
             WHEN c.NAME = 'Maintenance' THEN '#000000'
@@ -444,6 +460,8 @@ class CalendarModel {
             paymentStatus: row.paymentStatus,
             totalDays: row.totalDays,
             actualCheckOut: row.actualCheckOut || null,
+            missedArrival: missedOn && Number(row.missedArrival) === 1,       // arrival day passed, never checked in (Clark Central only)
+            missedStayOver: missedOn && Number(row.missedArrival) === 1 && Number(row.stayOver) === 1,   // ...and the whole stay is over: a no-show
             lateCheckoutService: Number(row.lateCheckoutService) === 1,
             bookingStatus: isMaintenanceRow ? 'maintenance' : row.bookingStatus,
             checkInStatus: row.checkInStatus,
@@ -600,6 +618,9 @@ class CalendarModel {
       if (results[bookingUpdateIndex].affectedRows === 0) {
         return false;
       }
+
+      // A checked-in guest dragged to another room: new room Occupied, the room they left Cleaning (logged). A reservation changes nothing.
+      if (isRoomTransfer) await followGuest({ bookingId: id, fromRoomId: currentRoom, toRoomId: targetRoom, userId, via: 'Moved on the Calendar' });
 
       // Room statuses from what is really in the rooms now: a guest checked in = Occupied; otherwise Available (Out of order / Cleaning stay as they are)
       await CalendarModel.syncRoomOccupancy(currentRoom);
@@ -916,6 +937,7 @@ class CalendarModel {
             )
           )
           AND r.ROOM_STATUS NOT IN (3, 5)
+          AND ${notOverdueSql('r')}
           AND r.ACTIVE = 1
           AND r.PROPERTY_ID = ?
       `, [transferDate, currentRoom, transferDate, formattedCheckOutDate, propertyId]);
@@ -959,17 +981,9 @@ class CalendarModel {
       `, [newRoomId, oldRoomId, bookingId]);
       console.log('✅ Booking updated successfully');
 
-      // Step 2: Update room statuses (old room to cleaning, new room to occupied)
-      console.log('🔄 Updating room statuses:', { oldRoomId, newRoomId });
-      await queryDatabasePromise(`
-        UPDATE room 
-        SET ROOM_STATUS = CASE 
-            WHEN IDNo = ? THEN 4  -- Old room set to "Cleaning"
-            WHEN IDNo = ? THEN 2  -- New room set to "Occupied"
-        END 
-        WHERE IDNo IN (?, ?)
-      `, [oldRoomId, newRoomId, oldRoomId, newRoomId]);
-      console.log('✅ Room statuses updated successfully');
+      // Step 2: a checked-in guest takes the status along: new room Occupied, the room they left Cleaning.
+      // A reservation that is only moved changes no room. Every change is in the Activity Log (see helpers/roomOccupancy.js).
+      await followGuest({ bookingId, fromRoomId: oldRoomId, toRoomId: newRoomId, userId, via: 'Move room · Calendar' });
 
       // Step 3: Log the transfer
       console.log('📝 Calendar transfer logging:', {
@@ -1172,13 +1186,8 @@ class CalendarModel {
               `;
         await queryDatabasePromise(query, [formattedNewCheckoutDate, daysToExtend, currentRoomId, bookingId]);
 
-        // Update the current room's status to "Occupied" (2)
-        const updateRoomStatusQuery = `
-          UPDATE room
-          SET ROOM_STATUS = 2
-          WHERE IDNo = ?
-        `;
-        await queryDatabasePromise(updateRoomStatusQuery, [currentRoomId]);
+        // The current room is Occupied only when the guest is checked in (a reservation that is extended changes no room)
+        await occupyRoom({ bookingId, roomId: currentRoomId, userId, via: 'Extend stay · Calendar' });
       } else {
         // Transfer the guest to a new room
         const transferQuery = `
@@ -1188,21 +1197,8 @@ class CalendarModel {
         `;
         await queryDatabasePromise(transferQuery, [newRoomId, formattedNewCheckoutDate, daysToExtend, currentRoomId, bookingId]);
 
-        // Update the current room's status to "Cleaning" (4)
-        const updateCurrentRoomStatusQuery = `
-          UPDATE room
-          SET ROOM_STATUS = 4
-          WHERE IDNo = ?
-        `;
-        await queryDatabasePromise(updateCurrentRoomStatusQuery, [currentRoomId]);
-
-        // Update the new room's status to "Occupied" (2)
-        const updateNewRoomStatusQuery = `
-          UPDATE room
-          SET ROOM_STATUS = 2
-          WHERE IDNo = ?
-        `;
-        await queryDatabasePromise(updateNewRoomStatusQuery, [newRoomId]);
+        // A checked-in guest takes the status along: new room Occupied, the room they left Cleaning (a reservation changes nothing)
+        await followGuest({ bookingId, fromRoomId: currentRoomId, toRoomId: newRoomId, userId, via: 'Extend stay with a new room · Calendar' });
 
         // Insert a record into the room_transfer_logs table
         const transferLogQuery = `
@@ -1431,12 +1427,8 @@ class CalendarModel {
         `;
         await queryDatabasePromise(logTransferQuery, [bookingId, currentRoomId, newRoomId, userId]);
 
-        // Update room status
-        const updateOldRoomStatusQuery = `UPDATE room SET ROOM_STATUS = 4 WHERE IDNo = ?`;
-        const updateNewRoomStatusQuery = `UPDATE room SET ROOM_STATUS = 2 WHERE IDNo = ?`;
-
-        await queryDatabasePromise(updateOldRoomStatusQuery, [currentRoomId]);
-        await queryDatabasePromise(updateNewRoomStatusQuery, [newRoomId]);
+        // A checked-in guest takes the status along: new room Occupied, the room they left Cleaning (a reservation changes nothing)
+        await followGuest({ bookingId, fromRoomId: currentRoomId, toRoomId: newRoomId, userId, via: 'Late check-out with a new room · Calendar' });
       }
 
       // Update LATE_CHECKOUT = 1 and adjust CHECK_OUT_DATE to 23:00:00
@@ -1640,6 +1632,13 @@ class CalendarModel {
 
       const roomId = roomResult[0].ROOM_ID;
 
+      // another guest of this room is overdue (checked in past the check-out day): this booking cannot be checked in until they are out
+      const blockedBy = await checkInBlockedBy(bookingId);
+      if (blockedBy) {
+        await queryDatabasePromise('ROLLBACK');
+        return { success: false, message: blockedBy };
+      }
+
       // Update booking status to check-In and set IS_OCCUPIED = 1
       const updateBookingQuery = `
         UPDATE booking
@@ -1699,20 +1698,34 @@ class CalendarModel {
   // instead of checking each date one at a time.
   static async getRoomBedAvailabilityForCalendar(start, end, propertyId) {
     try {
+      // The groups of rooms counted: King Bedroom ("single"), Queen Bedroom ("double"), and every other category of the property (the VIP
+      // ones of Clark Central) on their own. A property without a King / Queen category keeps counting by the bed number.
+      const RoomRatesForTypes = require('./roomRatesModel');
+      const { extraCategories } = require('../helpers/roomCategory');
+      const { kingTypeId, queenTypeId } = await RoomRatesForTypes.getBedRoomTypeIds(propertyId);
+      const byCategory = kingTypeId != null && queenTypeId != null;
+      const extras = byCategory ? await extraCategories(propertyId, kingTypeId, queenTypeId) : [];
+      const groupOf = (typeId, bed) => {
+        if (!byCategory) return String(bed);
+        if (String(typeId) === String(kingTypeId)) return 'single';
+        if (String(typeId) === String(queenTypeId)) return 'double';
+        return 'x' + typeId;
+      };
       const totalsRows = await queryDatabasePromise(
-        `SELECT ROOM_BED, COUNT(*) AS total
+        `SELECT ROOM_TYPE_ID, ROOM_BED, COUNT(*) AS total
          FROM room
-         WHERE ACTIVE = 1 AND ROOM_STATUS NOT IN (3, 5) AND PROPERTY_ID = ?
-         GROUP BY ROOM_BED`,
+         WHERE ACTIVE = 1 AND ROOM_STATUS NOT IN (3, 5) AND ${notOverdueSql('room')} AND PROPERTY_ID = ?
+         GROUP BY ROOM_TYPE_ID, ROOM_BED`,
         [propertyId]
       );
       const totals = {};
       totalsRows.forEach((row) => {
-        totals[row.ROOM_BED] = row.total;
+        const g = groupOf(row.ROOM_TYPE_ID, row.ROOM_BED);
+        totals[g] = (totals[g] || 0) + row.total;
       });
 
       const bookingRows = await queryDatabasePromise(
-        `SELECT b.ROOM_ID, r.ROOM_BED,
+        `SELECT b.ROOM_ID, r.ROOM_BED, r.ROOM_TYPE_ID,
                 DATE(b.CHECK_IN_DATE) AS checkIn,
                 DATE(b.CHECK_OUT_DATE) AS checkOut
          FROM booking b
@@ -1738,8 +1751,9 @@ class CalendarModel {
         for (let d = new Date(dayStart); d < dayEnd; d.setDate(d.getDate() + 1)) {
           const dateKey = d.toISOString().split('T')[0];
           if (!occupiedByDate[dateKey]) occupiedByDate[dateKey] = {};
-          if (!occupiedByDate[dateKey][row.ROOM_BED]) occupiedByDate[dateKey][row.ROOM_BED] = new Set();
-          occupiedByDate[dateKey][row.ROOM_BED].add(row.ROOM_ID);
+          const g = groupOf(row.ROOM_TYPE_ID, row.ROOM_BED);
+          if (!occupiedByDate[dateKey][g]) occupiedByDate[dateKey][g] = new Set();
+          occupiedByDate[dateKey][g].add(row.ROOM_ID);
         }
       });
 
@@ -1747,10 +1761,10 @@ class CalendarModel {
       for (let d = new Date(rangeStart); d < rangeEnd; d.setDate(d.getDate() + 1)) {
         const dateKey = d.toISOString().split('T')[0];
         const occupiedForDate = occupiedByDate[dateKey] || {};
-        availability[dateKey] = {
-          single: Math.max((totals[1] || 0) - (occupiedForDate[1]?.size || 0), 0),
-          double: Math.max((totals[2] || 0) - (occupiedForDate[2]?.size || 0), 0)
-        };
+        const left = (g) => Math.max((totals[g] || 0) - (occupiedForDate[g]?.size || 0), 0);
+        availability[dateKey] = byCategory
+          ? { single: left('single'), double: left('double'), extra: extras.map((x) => ({ id: x.id, name: x.name, short: x.short, count: left('x' + x.id) })) }
+          : { single: left('1'), double: left('2'), extra: [] };
       }
 
       return availability;

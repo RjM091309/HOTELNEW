@@ -297,7 +297,24 @@ class RoomRatesModel {
       noBreakfastCalls
     ]);
     const [kingNoBreakfast, queenNoBreakfast] = noBreakfastPair || [king, queen];
+    // the other categories of the property (the VIP ones of Clark Central) priced the same way, from their own rate cards
+    let extra = [];
+    if (kingTypeId != null && queenTypeId != null) {
+      const cats = await require('../helpers/roomCategory').extraCategories(propertyId, kingTypeId, queenTypeId);
+      extra = await Promise.all(cats.map(async (c) => {
+        const sel = await this.getStayTotalForRoomType({ startDate, endDate, roomTypeId: c.id, category, breakfast, monthSeasonMap });
+        const nb = (breakfast === 'no' || !breakfast) ? sel
+          : await this.getStayTotalForRoomType({ startDate, endDate, roomTypeId: c.id, category, breakfast: 'no', monthSeasonMap });
+        return {
+          id: c.id, name: c.name, short: c.short, bed: c.bed,
+          total: sel.total, nightlyRate: sel.nightlyRate, weekdayRate: sel.weekdayRate, weekendRate: sel.weekendRate,
+          weekdayNights: sel.weekdayNights, weekendNights: sel.weekendNights,
+          noBreakfastTotal: nb.total, noBreakfastWeekdayRate: nb.weekdayRate, noBreakfastWeekendRate: nb.weekendRate
+        };
+      }));
+    }
     return {
+      extra,
       kingTotal: king.total,
       kingNightlyRate: king.nightlyRate,
       kingWeekdayRate: king.weekdayRate,

@@ -71,7 +71,11 @@ class CalendarController {
       // unpaid=1: every booking of all time that is not fully paid (the legend's unpaid counts)
       if (req.query.unpaid === '1') {
         const all = await CalendarModel.getOptimizedBookingsForCalendar(null, null, req.propertyId, { allTime: true });
-        return res.json(all.filter((event) => event.extendedProps.paymentStatus !== 'paid'));
+        // not fully paid, or still checked in past the check-out day (the legend's "Need to Check Out")
+        const { listOverdue, listMissed } = require('../helpers/overdueRooms');
+        const overdueIds = new Set((await listOverdue(req.propertyId)).map((o) => String(o.bookingId)));
+        (await listMissed(req.propertyId)).forEach((m) => overdueIds.add(String(m.bookingId)));   // ("Need to Check In")
+        return res.json(all.filter((event) => event.extendedProps.paymentStatus !== 'paid' || overdueIds.has(String(event.id))));
       }
 
       // If no date range provided, get all bookings (like original endpoint)
@@ -125,6 +129,12 @@ class CalendarController {
         newRoomId = null 
       } = req.body;
       
+      // a booking that has to be settled (overdue guest / reservation never checked in) is not dragged or stretched around the restriction
+      {
+        const lock = await require('../helpers/overdueRooms').settleLock(id);
+        if (lock) return res.status(409).json({ success: false, message: lock.message });
+      }
+
       // Enhanced input validation
       const validation = CalendarController.validateBookingUpdate({ id, room, checkIn, checkOut });
       if (!validation.isValid) {
@@ -148,9 +158,11 @@ class CalendarController {
 
       // dragged / moved to ANOTHER room that is Out of order: not allowed
       if (isRoomTransfer || (oldRoomNumber && String(oldRoomNumber) !== String(room))) {
+        const leaveMsg = await require('../helpers/overdueRooms').leaveBlockedBy(id);
+        if (leaveMsg) return res.status(409).json({ success: false, message: leaveMsg });
         const BookingModelOoo = require('../models/bookingModel');
         const ooo = await BookingModelOoo.findOutOfOrderRoom({ roomIds: newRoomId ? [newRoomId] : [], roomNumbers: room ? [room] : [], propertyId: req.propertyId });
-        if (ooo) return res.status(409).json({ success: false, message: `Room ${ooo.roomNumber} is ${ooo.label || 'Out of order'}, so it cannot be booked. Set it to Available in Rooms first.` });
+        if (ooo) return res.status(409).json({ success: false, message: ooo.message || `Room ${ooo.roomNumber} is ${ooo.label || 'Out of order'}, so it cannot be booked. Set it to Available in Rooms first.` });
       }
 
       const beforeSnapshot = await snapshotBooking(id);
@@ -452,6 +464,11 @@ class CalendarController {
         });
       }
 
+      {
+        const leaveMsg = await require('../helpers/overdueRooms').leaveBlockedBy(bookingId);
+        if (leaveMsg) return res.status(409).json({ success: false, message: leaveMsg });
+      }
+
       // console.log('🔄 Calendar transfer request:', { bookingId, oldRoomNumber, newRoomId, transferDate });
 
       const beforeSnapshot = await snapshotBooking(bookingId);
@@ -460,7 +477,7 @@ class CalendarController {
       {
         const BookingModelOoo = require('../models/bookingModel');
         const ooo = await BookingModelOoo.findOutOfOrderRoom({ roomIds: [newRoomId], propertyId: req.propertyId });
-        if (ooo) return res.status(409).json({ success: false, message: `Room ${ooo.roomNumber} is ${ooo.label || 'Out of order'}, so it cannot be booked. Set it to Available in Rooms first.` });
+        if (ooo) return res.status(409).json({ success: false, message: ooo.message || `Room ${ooo.roomNumber} is ${ooo.label || 'Out of order'}, so it cannot be booked. Set it to Available in Rooms first.` });
       }
       const result = await CalendarModel.transferRoom(bookingId, oldRoomNumber, newRoomId, transferDate, req.propertyId, req.user?.userId || null);
 
@@ -584,12 +601,26 @@ class CalendarController {
     try {
       const { currentRoomId, newRoomId, daysToExtend, bookingId, cost } = req.body;
       const userId = req.user?.userId || null;
+      {
+        const lock = await require('../helpers/overdueRooms').settleLock(bookingId);
+        if (lock && lock.kind === 'missed') return res.status(409).json({ success: false, message: lock.message });   // (an overdue guest may be extended: that is a guest really staying)
+      }
 
       if (!currentRoomId || !daysToExtend || !bookingId) {
         return res.status(400).json({ 
           success: false, 
           message: 'Missing required parameters for extension.' 
         });
+      }
+
+      if (newRoomId && String(newRoomId) !== String(currentRoomId)) {
+        {
+          const leaveMsg = await require('../helpers/overdueRooms').leaveBlockedBy(bookingId);
+          if (leaveMsg) return res.status(409).json({ success: false, message: leaveMsg });
+        }
+        const BookingModelGuard = require('../models/bookingModel');
+        const blocked = await BookingModelGuard.findOutOfOrderRoom({ roomIds: [newRoomId], propertyId: req.propertyId });
+        if (blocked) return res.status(409).json({ success: false, message: blocked.message || `Room ${blocked.roomNumber} is ${blocked.label || 'Out of order'}, so the guest cannot be moved there.` });
       }
 
       const beforeSnapshot = await snapshotBooking(bookingId);
@@ -667,6 +698,10 @@ class CalendarController {
     const { bookingId, checkOut, mode } = req.body || {};
     try {
       if (!bookingId) return res.status(400).json({ success: false, message: 'Missing booking ID.' });
+      {
+        const lock = await require('../helpers/overdueRooms').settleLock(bookingId);
+        if (lock && lock.kind === 'missed') return res.status(409).json({ success: false, message: lock.message });
+      }
       const beforeSnapshot = await snapshotBooking(bookingId);
       const result = await ReduceStayModel.apply({ bookingId, newCheckOut: checkOut, mode, userId: req.user?.userId || null, propertyId: req.propertyId });
       const peso = (n) => '₱' + Number(n || 0).toLocaleString('en-US', { minimumFractionDigits: 2 });
@@ -796,6 +831,16 @@ class CalendarController {
           success: false, 
           message: 'Missing required parameters.' 
         });
+      }
+
+      if (newRoomId && String(newRoomId) !== String(currentRoomId)) {
+        {
+          const leaveMsg = await require('../helpers/overdueRooms').leaveBlockedBy(bookingId);
+          if (leaveMsg) return res.status(409).json({ success: false, message: leaveMsg });
+        }
+        const BookingModelGuard = require('../models/bookingModel');
+        const blocked = await BookingModelGuard.findOutOfOrderRoom({ roomIds: [newRoomId], propertyId: req.propertyId });
+        if (blocked) return res.status(409).json({ success: false, message: blocked.message || `Room ${blocked.roomNumber} is ${blocked.label || 'Out of order'}, so the guest cannot be moved there.` });
       }
 
       const beforeSnapshot = await snapshotBooking(bookingId);
@@ -963,6 +1008,14 @@ class CalendarController {
           success: false,
           message: 'Invalid check-in status. Must be 0 (late), 1 (regular) or 2 (early).'
         });
+      }
+
+      // reopening puts the reservation back in its room: refused while that room is blocked (an overdue guest / a reservation never checked in)
+      {
+        const BookingModelGuard = require('../models/bookingModel');
+        const row = (await require('../config/database').queryDatabasePromise('SELECT ROOM_ID FROM booking WHERE IDNo = ? LIMIT 1', [bookingId]))[0];
+        const blocked = row && await BookingModelGuard.findOutOfOrderRoom({ roomIds: [row.ROOM_ID], propertyId: req.propertyId, excludeBookingId: bookingId });
+        if (blocked) return res.status(409).json({ success: false, message: blocked.message || `Room ${blocked.roomNumber} is ${blocked.label || 'Out of order'}, so it cannot be reopened.` });
       }
 
       const result = await CalendarModel.reopenReservation(bookingId, newStatus, checkInStatus);

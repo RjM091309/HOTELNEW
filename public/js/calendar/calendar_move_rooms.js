@@ -196,7 +196,7 @@
   // the bookings (not selected ones: they move too) that stop this booking from going into that room; null = the room itself is closed
   function blockers(event, roomId) {
     const room = getCal().getResourceById(roomId);
-    if (room && room.extendedProps && room.extendedProps.outOfOrder) return null;
+    if (room && room.extendedProps && (room.extendedProps.outOfOrder || room.extendedProps.overdue)) return null;
     const mine = stay(event);
     return getCal().getEvents().filter((other) => {
       if (picked.has(String(other.id)) || !other.start) return false;

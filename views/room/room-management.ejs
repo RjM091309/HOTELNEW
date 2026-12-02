@@ -135,7 +135,6 @@
                                 <label for="addRoomStatus" class="mdl-textfield__label">Room Status</label>
                                 <ul data-mdl-for="addRoomStatus" class="mdl-menu mdl-menu--bottom-left mdl-js-menu">
                                     <li class="mdl-menu__item" data-val="1">Available</li>
-                                    <li class="mdl-menu__item" data-val="2">Occupied</li>
                                     <li class="mdl-menu__item" data-val="3">Out of order</li>
                                     <li class="mdl-menu__item" data-val="4">Cleaning</li>
                                     <li class="mdl-menu__item" data-val="5">Tenant</li>
@@ -266,7 +265,6 @@
                                 <label for="editRoomStatus" class="mdl-textfield__label">Room Status</label>
                                 <ul data-mdl-for="editRoomStatus" class="mdl-menu mdl-menu--bottom-left mdl-js-menu">
                                     <li class="mdl-menu__item" data-val="1">Available</li>
-                                    <li class="mdl-menu__item" data-val="2">Occupied</li>
                                     <li class="mdl-menu__item" data-val="3">Out of order</li>
                                     <li class="mdl-menu__item" data-val="4">Cleaning</li>
                                     <li class="mdl-menu__item" data-val="5">Tenant</li>
@@ -471,7 +469,7 @@
         // Load scripts with proper timing
         setTimeout(function() {
             var roomScript = document.createElement('script');
-            roomScript.src = '/js/room/room_data.js?v=tenant-2';
+            roomScript.src = '/js/room/room_data.js?v=tenant-3';
             document.body.appendChild(roomScript);
 
             setTimeout(function() {

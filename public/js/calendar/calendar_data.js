@@ -2463,7 +2463,9 @@ function processRoomsData(roomsData) {
     isVip: /vip/i.test(String(room.ROOM_TYPE || '')),   // the room type is named VIP: the room number is gold on the calendar
     // the room status "Out of order" (Rooms menu): continuous, not a date range. "Tenant" (5: rented out) is blocked exactly the same way.
     outOfOrder: String(room.ROOM_STATUS) === '3' || String(room.ROOM_STATUS) === '5',
-    tenant: String(room.ROOM_STATUS) === '5'
+    tenant: String(room.ROOM_STATUS) === '5',
+    // a guest is still checked in although the check-out day has passed: the room is blacked out until they are checked out
+    overdue: room.OverdueBookingId ? { bookingId: room.OverdueBookingId, guest: room.OverdueGuest, due: room.OverdueDue, days: room.OverdueDays, kind: room.OverdueKind || 'checkout' } : null
   });
   const byRoomNumber = (a, b) => {
     const numA = parseInt(String(a.roomNumber).replace(/[^\d]/g, ''), 10);
@@ -2910,11 +2912,56 @@ async function fetchCalendarBookings(dateRange) {
   return Array.isArray(bookingsData) ? bookingsData : [];
 }
 
+// The rooms that are blocked (a guest is still checked in past the check-out day) come with the rooms, not with the bookings. So every time the
+// bookings are loaded again (a move, a check-out, a booking from another tab...) the rooms are asked again too, and the blackout appears or
+// goes away at once instead of at the next page load.
+// What a blocked room says, by the kind of block: a guest still checked in (checkout), a reservation not checked in while the stay runs (late_arrival),
+// or one whose stay is over (noshow).
+function blockedRoomText(od) {
+  const who = (od && od.guest) || 'a guest';
+  if (od && od.kind === 'late_arrival') return who + ' was due to arrive on ' + (od.due || '') + ' and is not checked in yet. Check them in or cancel the reservation first.';
+  if (od && od.kind === 'noshow') return 'the reservation of ' + who + ' (arrival ' + (od.due || '') + ') was never checked in. Cancel it as a no-show first.';
+  return who + ' is still checked in (check-out day was ' + ((od && od.due) || '') + '). Check them out first.';
+}
+window.blockedRoomText = blockedRoomText;
+let overdueRoomsBusy = false;
+let overdueRoomsAgain = false;
+async function refreshOverdueRooms() {
+  if (!calendar) return;
+  if (overdueRoomsBusy) { overdueRoomsAgain = true; return; }
+  overdueRoomsBusy = true;
+  try {
+    const res = await fetch('/calendar/rooms?_=' + Date.now());
+    const rooms = res.ok ? await res.json() : null;
+    if (!Array.isArray(rooms)) return;
+    const next = new Map(rooms.filter((r) => r.OverdueBookingId).map((r) => [String(r.RoomID), { bookingId: r.OverdueBookingId, guest: r.OverdueGuest, due: r.OverdueDue, days: r.OverdueDays, kind: r.OverdueKind || 'checkout' }]));
+    let changed = false;
+    getFlatRoomResources(window.allCalendarFloors).forEach((room) => {
+      const now = next.get(String(room.id)) || null;
+      if (JSON.stringify(room.overdue || null) === JSON.stringify(now)) return;
+      room.overdue = now;
+      changed = true;
+      const resource = calendar.getResourceById(String(room.id));
+      if (resource) resource.setExtendedProp('overdue', now);
+    });
+    if (changed) {
+      applyOutOfOrderLanes();   // the lanes (blackout on / off)
+      calendar.getEvents().forEach((event) => {   // the bars: behind the blackout, or back to normal
+        const el = window.eventElements && window.eventElements[event.id];
+        if (el && typeof window.applyBlockedRoomClasses === 'function') window.applyBlockedRoomClasses(event, el);
+      });
+    }
+  } catch (e) { /* the marks catch up at the next refresh */ }
+  overdueRoomsBusy = false;
+  if (overdueRoomsAgain) { overdueRoomsAgain = false; refreshOverdueRooms(); }
+}
+
 function applyCalendarBookings(events) {
   if (!calendar) return;
   window.allCalendarEvents = events;
   calendar.removeAllEvents();
   calendar.addEventSource(events);
+  refreshOverdueRooms();
   refreshLegendTodayEvents();
   refreshLegendUnpaidEvents();
   if (typeof updateLegendCounts === 'function') {
@@ -2981,6 +3028,18 @@ function applyOutOfOrderLanes() {
           tag.textContent = label;
           frame.appendChild(tag);
         }
+      });
+    });
+    // rooms with an overdue guest: the lane is blacked out (the guest's own bar stays on top and clickable)
+    const overdueIds = new Set(flat.filter((r) => r && r.overdue).map((r) => String(r.id)));
+    const missedIds = new Set(flat.filter((r) => r && r.overdue && r.overdue.kind && r.overdue.kind !== 'checkout').map((r) => String(r.id)));
+    root.querySelectorAll('td.fc-timeline-lane.fc-room-overdue').forEach((td) => {
+      if (!overdueIds.has(String(td.getAttribute('data-resource-id')))) td.classList.remove('fc-room-overdue', 'fc-room-missed');
+    });
+    overdueIds.forEach((id) => {
+      root.querySelectorAll('td.fc-timeline-lane[data-resource-id="' + CSS.escape(id) + '"]').forEach((td) => {
+        td.classList.add('fc-room-overdue');
+        td.classList.toggle('fc-room-missed', missedIds.has(id));
       });
     });
   } catch (e) { /* the calendar still works without the cross-out */ }
@@ -3312,6 +3371,15 @@ const findHeader = setInterval(() => {
         }
         return false;
       }
+      // a room with a guest who is still checked in past the check-out day is blocked until they are checked out
+      if (selectInfo.resource.extendedProps && selectInfo.resource.extendedProps.overdue) {
+        if (window.__oooWarnAt == null || Date.now() - window.__oooWarnAt > 2500) {
+          window.__oooWarnAt = Date.now();
+          const od = selectInfo.resource.extendedProps.overdue;
+          try { if (window.PMSCore && PMSCore.showToast) PMSCore.showToast('error', 'Room blocked', 'Room ' + (selectInfo.resource.title || '') + ': ' + blockedRoomText(od)); } catch (e) { /* no toast */ }
+        }
+        return false;
+      }
       if (typeof window.isCalendarSlotBooked === 'function') {
         return !window.isCalendarSlotBooked(selectInfo.resource.id, selectInfo.start, selectInfo.end);
       }
@@ -3445,6 +3513,7 @@ const findHeader = setInterval(() => {
         10
       );
       arg.el.classList.remove('room-view-condo', 'room-view-mountain');
+      arg.el.classList.toggle('room-overdue', !!arg.resource.extendedProps.overdue);
       const tooltipParts = [];
       if (bedCount === 1) tooltipParts.push('King Bedroom');
       else if (bedCount === 2) tooltipParts.push('Queen Bedroom');
@@ -3458,6 +3527,8 @@ const findHeader = setInterval(() => {
       if (tooltipParts.length) {
         arg.el.title = tooltipParts.join(' · ');
       }
+      const overdueInfo = arg.resource.extendedProps.overdue;
+      if (overdueInfo) arg.el.title = 'Blocked: ' + blockedRoomText(overdueInfo);
 
       // Re-apply the armed highlight after view re-renders (e.g. changing weeks)
       if (armedRoomIds.has(String(arg.resource.id))) {
@@ -3471,7 +3542,7 @@ const findHeader = setInterval(() => {
     resourceLaneClassNames: function(arg) {
       const xp = arg.resource && arg.resource.extendedProps;
       if (xp && xp.isFloor) return ['fc-floor-lane', 'fc-floor-row'];
-      return (xp && xp.outOfOrder) ? ['fc-room-ooo'] : [];
+      return [].concat(xp && xp.outOfOrder ? ['fc-room-ooo'] : [], xp && xp.overdue ? ['fc-room-overdue'] : [], xp && xp.overdue && xp.overdue.kind && xp.overdue.kind !== 'checkout' ? ['fc-room-missed'] : []);
     },
 
     resourceLaneDidMount: function(arg) {
@@ -4191,7 +4262,7 @@ function performSearch() {
         displayStatus = 'OTA Booking (Prepaid)';
         statusColor = '#D5A6BD'; // Mauve for OTA prepaid
       } else if (eventStatus === 'pending') {
-        displayStatus = isFullyPaid ? 'Reservation (Paid)' : 'Reservation (Unconfirmed)';
+        displayStatus = isFullyPaid ? 'Reservation (Paid)' : 'Reservation (Unpaid)';
         statusColor = isFullyPaid ? '#5B9BD5' : '#e53935';
       } else if (eventStatus === 'check-In') {
         displayStatus = isFullyPaid ? 'Occupied (Paid)' : 'Occupied (Unpaid)';
@@ -4472,6 +4543,13 @@ function initializeCalendarLegend() {
     calendar.on('eventAdd', updateLegendCounts);
     calendar.on('eventRemove', updateLegendCounts);
     calendar.on('eventChange', updateLegendCounts);
+    // a booking moved / changed in place (a drag to another room, a check-out...): the blocked rooms may have changed, so ask the rooms again
+    // once it settles (the move is saved on the server by then; a refused move puts the booking back, which comes here too)
+    let overdueRefreshTimer = null;
+    calendar.on('eventChange', () => {
+      clearTimeout(overdueRefreshTimer);
+      overdueRefreshTimer = setTimeout(refreshOverdueRooms, 900);
+    });
   }
 }
 
@@ -4485,7 +4563,7 @@ function createLegendOverlay() {
   legendOverlay.className = 'calendar-legend-overlay';
   legendOverlay.innerHTML = `
     <div class="calendar-legend-header">
-      <h3 class="calendar-legend-title">Check In</h3>
+      <h3 class="calendar-legend-title">Occupied</h3>
       <button class="calendar-legend-toggle" onclick="toggleLegend()">−</button>
     </div>
     <div class="calendar-legend-content">
@@ -4511,7 +4589,7 @@ function createLegendOverlay() {
       </div>
       <div class="calendar-legend-item" data-legend-key="reservation-unconfirmed">
         <div class="calendar-legend-color legend-color-reservation-unconfirmed"></div>
-        <span class="calendar-legend-text">Unconfirmed</span>
+        <span class="calendar-legend-text">Reservation (Unpaid)</span>
         <span class="calendar-legend-count" id="legend-count-reservation-unconfirmed">0</span>
       </div>
       <div class="calendar-legend-item" data-legend-key="ota-prepaid">
@@ -4553,6 +4631,11 @@ function createLegendOverlay() {
       <h3 class="calendar-legend-title">Other</h3>
     </div>
     <div class="calendar-legend-content">
+      <div class="calendar-legend-item" data-legend-key="need-update">
+        <div class="calendar-legend-color legend-color-need-checkout"></div>
+        <span class="calendar-legend-text">Need to Update</span>
+        <span class="calendar-legend-count" id="legend-count-need-update">0</span>
+      </div>
       <div class="calendar-legend-item" data-legend-key="cancelled">
         <div class="calendar-legend-color legend-color-cancelled"></div>
         <span class="calendar-legend-text">Cancelled</span>
@@ -4623,9 +4706,12 @@ function classifyEventForLegend(event) {
   const isHoldPending = holdPendingRaw === 1 || holdPendingRaw === '1' || holdPendingRaw === true
     || String(holdPendingRaw).toLowerCase() === 'true';
 
-  // still in the house and due out today (or already past it): the same guests as the Dashboard's "Check out" tile
-  const dueOutToday = status === 'check-In' && !!event.end && legendDayKey(event.end) <= legendDayKey(window.hotelDayStart());
+  // still in the house and due out TODAY: the same guests as the Dashboard's "Check out" tile (the ones past their day are "Need to Check Out")
+  const dueOutToday = status === 'check-In' && !!event.end && legendDayKey(event.end) === legendDayKey(window.hotelDayStart());
   const lateOut = legendIsLateOut(event);
+
+  // still checked in although the check-out day has passed: they have to be checked out
+  const needCheckout = status === 'check-In' && !!event.end && legendDayKey(event.end) < legendDayKey(window.hotelDayStart());
 
   const flags = {
     // Booking-phase buckets (mutually exclusive, one true per event)
@@ -4640,6 +4726,9 @@ function classifyEventForLegend(event) {
     'cancelled': false,
     'checking-out-today': dueOutToday,
     'late-checkout-today': dueOutToday && lateOut,   // those of them with a Late Check-Out
+    'need-checkout': needCheckout,
+    'need-update': needCheckout || !!event.extendedProps?.missedArrival,   // everything that has to be updated: guests to check out + reservations to check in / cancel
+    'need-checkin': !!event.extendedProps?.missedArrival,   // a reservation whose arrival day has passed without a check-in (Clark Central)
     // Side indicators (independent booleans, can combine with any phase bucket above)
     'late-checkout-btb': (typeof isLateCheckout === 'function' && isLateCheckout(event)) || !!event.extendedProps?.isBackToBack,
     'reservation-fee-paid': paymentStatus === 'partial' && String(status).toLowerCase() === 'pending', // only a reservation has a fee paid
@@ -4654,7 +4743,11 @@ function classifyEventForLegend(event) {
   }
 
   if (status === 'check-In') {
-    if (isFullyPaid) flags['checkin-paid'] = true; else flags['checkin-unpaid'] = true;
+    // Occupied (Unpaid) counts ALL of them (the money still to collect), so an unpaid guest stays there even past the check-out day.
+    // A PAID guest who is past the check-out day should have left: not Occupied today, but still "to check out" (flagged above).
+    const pastCheckout = !!event.end && legendDayKey(event.end) < legendDayKey(window.hotelDayStart());
+    if (!isFullyPaid) flags['checkin-unpaid'] = true;
+    else if (!pastCheckout) flags['checkin-paid'] = true;
     return flags;
   }
 
@@ -4678,8 +4771,9 @@ function classifyEventForLegend(event) {
   return flags;
 }
 
-// The numbers beside the legend are for TODAY only (the hotel day, which turns at 6 AM), except the three that are about
-// money still to collect or confirm - Occupied (Unpaid), Unconfirmed and Closed Booking (Unpaid) - which count ALL TIME.
+// The numbers beside the legend are for TODAY only (the hotel day, which turns at 6 AM), except the ones that are about
+// money still to collect or confirm - Occupied (Unpaid), Unconfirmed and Closed Booking (Unpaid) - and "Need to Check Out"
+// (guests still checked in past their check-out day), which count ALL TIME.
 // Clicking a legend lights up every matching booking on the chart, whatever its date.
 //   Occupied (Paid): in the house today       Reservation / OTA / Pencil: arriving today       Closed Booking (Paid): left today
 //   Checking Out / Late Check-Out Today: still in the house, due out today or earlier
@@ -4730,7 +4824,7 @@ function legendBackToBackRooms(events, today) {
   return [...leaving].filter(([room, out]) => [...(arriving.get(room) || [])].some((id) => [...out].some((other) => other !== id))).length;
 }
 
-const LEGEND_ALL_TIME_KEYS = new Set(['checkin-unpaid', 'reservation-unconfirmed', 'checkout-unpaid']);
+const LEGEND_ALL_TIME_KEYS = new Set(['checkin-unpaid', 'reservation-unconfirmed', 'checkout-unpaid', 'need-checkout', 'need-checkin', 'need-update']);
 let legendUnpaidEvents = null;   // every booking that is not fully paid, whatever its dates
 let legendUnpaidRequest = 0;
 function refreshLegendUnpaidEvents() {
@@ -4801,6 +4895,9 @@ function updateLegendCounts() {
     'cancelled': 0,
     'checking-out-today': 0,
     'late-checkout-today': 0,
+    'need-checkout': 0,
+    'need-checkin': 0,
+    'need-update': 0,
     'late-checkout-btb': 0,
     'reservation-fee-paid': 0,
     'late-checkin': 0,
@@ -4861,6 +4958,9 @@ const LEGEND_FILTER_GROUPS = {
     'checkout-unpaid',
     'checking-out-today',
     'late-checkout-today',
+    'need-checkout',
+    'need-checkin',
+    'need-update',
     'cancelled'
   ]),
   sideIndicator: new Set(['late-checkout-btb', 'reservation-fee-paid', 'late-checkin', 'early-checkin', 'back-to-back']),
@@ -4926,7 +5026,10 @@ function eventMatchesActiveLegendFilters(flags) {
 function styleEventForLegend(event, el) {
   if (!el) return;
   const filtering = hasActiveEventLegendFilters();
-  const match = filtering && eventMatchesActiveLegendFilters(classifyEventForLegend(event));
+  const flags = filtering ? classifyEventForLegend(event) : null;
+  let match = filtering && eventMatchesActiveLegendFilters(flags);
+  // a guest past the check-out day is still COUNTED in Occupied (Unpaid), but is not lit with it: only "Need to Check Out" lights them
+  if (match && flags['need-checkout'] && !activeLegendFilterKeys.has('need-checkout') && !activeLegendFilterKeys.has('need-update')) match = false;
   el.classList.toggle('legend-lit', match);
   el.classList.toggle('legend-dimmed', filtering && !match);
 }
@@ -5144,15 +5247,30 @@ if (window.parent !== window && /[?&]embed=1\b/.test(window.location.search)) do
 
   function run() {
     try {
-      const cleaning = params.get('cleaning'), bookingId = params.get('openBooking');
+      const cleaning = params.get('cleaning'), bookingId = params.get('openBooking'), action = params.get('action');
       if (embed) document.documentElement.setAttribute('data-bd-embed', '1');
       if (!cleaning && !bookingId) {
         if (embed && params.get('warm') === '1') whenReady(function () { tell('bd-warm'); });
         return;
       }
-      const url = new URL(window.location.href); url.searchParams.delete('cleaning'); url.searchParams.delete('openBooking');
+      const url = new URL(window.location.href); url.searchParams.delete('cleaning'); url.searchParams.delete('openBooking'); url.searchParams.delete('action');
       window.history.replaceState({}, '', url.toString());
-      const go = function () { openNow(cleaning ? 'cleaning' : 'openBooking', cleaning || bookingId); };
+      const go = function () {
+        openNow(cleaning ? 'cleaning' : 'openBooking', cleaning || bookingId);
+        // "Check out" / "Extend" from the past-check-out-time notice: press that button of the booking window as soon as it is there
+        if (bookingId && (action === 'checkout' || action === 'extend')) {
+          let tries = 0;
+          const press = function () {
+            const modal = document.getElementById('dynamicRoomModal_' + bookingId);
+            const btn = modal && (action === 'checkout'
+              ? modal.querySelector('#btnCheckout-' + bookingId + ', button[onclick*="triggerCheckout"]')
+              : modal.querySelector('#btnExtend, button[onclick*="openExtendModal"]'));
+            if (btn && !btn.disabled) { btn.click(); return; }
+            if (++tries < 40) setTimeout(press, 250);
+          };
+          setTimeout(press, 600);
+        }
+      };
       if (embed) whenReady(go); else setTimeout(go, 900);   // the shared calendar tab keeps its small wait
     } catch (e) { console.warn('calendar deep link failed', e); }
   }
@@ -5168,4 +5286,33 @@ if (window.parent !== window && /[?&]embed=1\b/.test(window.location.search)) do
       openNow(e.data.kind === 'cleaning' ? 'cleaning' : 'openBooking', e.data.id);
     });
   }
+})();
+
+// A click in a BLOCKED room (a guest is still checked in past the check-out day) - on the blackout or on a booking behind it - says that guest
+// has to be checked out first. The guest's own bar is above the blackout and opens normally (that is where the check-out is done).
+(function () {
+  var blockedRoomWarnAt = 0;
+  document.addEventListener('click', function (e) {
+    var lane = e.target && e.target.closest ? e.target.closest('#calendar td.fc-timeline-lane.fc-room-overdue') : null;
+    if (!lane || e.target.closest('.overdue-owner')) return;
+    var res = window.calendar && window.calendar.getResourceById(lane.getAttribute('data-resource-id'));
+    var od = res && res.extendedProps && res.extendedProps.overdue;
+    if (!od || !window.Swal) return;
+    if (Date.now() - blockedRoomWarnAt < 800) return;   // one window per click
+    blockedRoomWarnAt = Date.now();
+    var esc = function (t) { return String(t == null ? '' : t).replace(/[&<>"']/g, function (c) { return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]; }); };
+    Swal.fire({
+      icon: 'warning',
+      title: od.kind === 'late_arrival' ? 'Check in or cancel first' : od.kind === 'noshow' ? 'Cancel the no-show first' : 'Check out first',
+      html: 'Room <b>' + esc(res.title) + '</b> is blocked.<br>' + esc(blockedRoomText(od)) + '<br>' +
+            'Nothing can be done with the other bookings in this room until then.',
+      showCancelButton: true,
+      confirmButtonText: 'Open ' + esc(od.guest),
+      cancelButtonText: 'Close',
+      confirmButtonColor: '#e53935',
+      heightAuto: false
+    }).then(function (r) {
+      if (r.isConfirmed && typeof window.openRoomMenuModal === 'function') window.openRoomMenuModal(od.bookingId);
+    });
+  }, true);
 })();

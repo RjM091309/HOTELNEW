@@ -196,6 +196,7 @@
   .fd-bv .fd-bld-legend { gap: 5px 11px; font-size: 11.5px; padding-top: 8px; margin-top: 2px; }
   .fd-bv .fd-bld-legend .fd-beds-key { margin-left: 0; padding-left: 0; border-left: 0; }
   .fd-bld-legend .fd-beds-key { gap: 3px; margin-left: 6px; padding-left: 14px; border-left: 1px solid var(--fd-line); } .fd-bld-legend .fd-beds-key + .fd-beds-key { margin-left: 0; padding-left: 8px; border-left: 0; }
+  .fd-out-pill { font-style: normal; font-size: 8px; font-weight: 900; letter-spacing: .03em; line-height: 1; padding: 3px 6px; border-radius: 999px; background: #e53935; color: #fff; border: 1px solid #fff; margin-right: 0; }
   .fd-btb-pill { font-style: normal; font-size: 8px; font-weight: 800; letter-spacing: .02em; line-height: 1; padding: 3px 6px; border-radius: 999px; background: #1d3f9e; color: #fff; border: 1px solid #bcd0ff; margin-right: 0; }
   .fd-bed-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--fd-muted); display: inline-block; } .fd-bed-dots { display: inline-flex; flex-direction: column; gap: 2px; }
   .fd-bv .c-bld > .fd-card-head { margin-bottom: 4px; }
@@ -290,7 +291,7 @@
   @media (prefers-reduced-motion: reduce) { .fd.is-enter .fd-card, .fd.is-enter .fd-a, .fd.is-enter .fd-head > *, .fd.is-enter .fd-bar, .fd-card.re .fd-bar, .fd.is-enter .fd-seg > span, .fd.is-enter .fd-draw, .fd.is-enter .fd-area, .fd.is-enter .fd-dotp { animation: none !important; } .fd.is-enter .fd-draw { stroke-dasharray: none; stroke-dashoffset: 0; } .fd-skel { animation: none; } .fd-splash { transition: none; } }
 </style>
 
-<script src="/js/dashboard/building3d.js?v=73"></script>
+<script src="/js/dashboard/building3d.js?v=82"></script>
 <% var BV = !!(typeof currentProperty !== 'undefined' && currentProperty && currentProperty.BUILDING_VIEW); %>
 <div class="fd<%= BV ? ' fd-bv' : '' %>" id="fd">
   <div class="fd-head">
@@ -362,13 +363,13 @@
   function cardRes() {
     var o = D.overview, r = o.reservation, h = o.housekeeping;
     return '<div class="fd-sec">Reservation</div><div class="fd-tiles">' +
-      tile('Occupied', 'fa-bed', pad(r.occupied), 'acc', 'of ' + D.totalRooms + ' rooms') +
-      tile('Arrival', 'fa-sign-in-alt', pad(r.checkIn.total), 'good', r.checkIn.done ? r.checkIn.done + ' already in' : 'still to arrive', '/calendar?focus=arrivals') +
-      tile('Check out', 'fa-sign-out-alt', pad(r.checkOut.total), 'info', r.checkOut.done ? r.checkOut.done + ' already out' : 'still to leave', '/calendar?focus=departures') + '</div>' +
+      tile('Occupied today', 'fa-bed', pad(r.occupied), 'acc', 'of ' + D.totalRooms + ' rooms', '/calendar?focus=occupied') +
+      tile('Arrive today', 'fa-sign-in-alt', pad(r.checkIn.total), 'good', 'still to arrive', '/calendar?focus=arrivals') +
+      tile('Check out today', 'fa-sign-out-alt', pad(r.checkOut.total), 'info', r.checkOut.done ? r.checkOut.done + ' already out' : 'still to leave', '/calendar?focus=departures') + '</div>' +
       '<div class="fd-sec">Housekeeping</div><div class="fd-tiles">' +
       tile('Available', 'fa-check-circle', pad(h.available), 'good', 'ready to sell') +
-      tile('Dirty', 'fa-broom', pad(h.dirty), 'warn', h.dirty ? 'to clean' : 'all clean', h.dirty ? '/calendar?cleaning=all' : '') +
-      tile('Out of order', 'fa-ban', pad(h.outOfOrder), 'bad', h.outOfOrder ? 'maintenance' : 'none') + '</div>';
+      tile('Dirty', 'fa-broom', pad(h.dirty), 'warn', h.dirty ? 'to clean' : 'all clean', h.dirty ? '/calendar?focus=dirty' : '') +
+      tile('Out of order', 'fa-ban', pad(h.outOfOrder), 'bad', h.outOfOrder ? 'maintenance' : 'none', h.outOfOrder ? '/calendar?focus=ooo' : '') + '</div>';
   }
 
   function cardRooms() {
@@ -476,18 +477,19 @@
     var side, legend, note;
     if (hk) {
       // HOUSEKEEPING: the work first. Dirty rooms, rooms that are about to be left (late ones too), who stays, who arrives (a dirty room with an arrival is URGENT)
-      var goingOut = c.leaving - c.late;
+      var leavingToday = c.leaving - c.overdue;   // only the guests leaving TODAY (the ones past their day are blacked out: "Need to update")
+      var goingOut = leavingToday - c.late;
       side = hkTile('dirty', 'To clean', 'fa-broom', c.dirty, 'warn', c.urgent ? c.urgent + ' urgent: arrives today' : (c.dirty ? 'dirty rooms' : 'all clean')) +
-        hkTile('leaving', 'Going to check out', 'fa-sign-out-alt', c.leaving, 'bad', c.leaving ? (goingOut + ' regular &middot; ' + c.late + ' late') : 'none today') +
+        hkTile('leaving', 'Going to check out', 'fa-sign-out-alt', leavingToday, 'bad', leavingToday ? (goingOut + ' regular &middot; ' + c.late + ' late') : 'none today') +
         hkTile('late', 'Late check-out', 'fa-clock', c.late, 'info', c.late ? 'leave later today' : 'none') +
-        hkTile('stay', 'Occupied', 'fa-bed', c.stay, 'acc', 'guests staying') +
+        hkTile('stay', 'Occupied today', 'fa-bed', c.occupied, 'acc', leavingToday > 0 ? 'guests inside &middot; ' + leavingToday + ' check out today' : 'guests inside') +
         hkTile('arriving', 'Arriving today', 'fa-sign-in-alt', c.arriving, 'good', 'rooms to be ready by 3 PM') +
         hkTile('requests', 'Requests', 'fa-concierge-bell', ui.reqs.length, 'req', ui.reqs.length ? 'waiting: MUR / custom' : 'none waiting') +
         hkTile('ooo', 'Out of order', 'fa-ban', h.outOfOrder, 'bad', h.outOfOrder ? 'not to be cleaned' : 'none');
       legend = '<span>' + sw('#8a7433') + 'To clean <b>' + c.dirty + '</b></span>' +
         '<span>' + sw('linear-gradient(#ff8f8f,#e8343a)') + 'Check-out today <b>' + goingOut + '</b></span>' +
         '<span>' + sw('linear-gradient(90deg,#f0494e 0 72%,' + B.LATE + ' 72% 100%)') + 'Late check-out <b>' + c.late + '</b></span>' +
-        '<span>' + sw('linear-gradient(#fff4d6,#ffc65e)') + 'Occupied <b>' + c.stay + '</b></span>' +
+        '<span>' + sw('linear-gradient(#fff4d6,#ffc65e)') + 'Occupied today <b>' + c.occupied + '</b></span>' +
         '<span><i class="fd-sd" style="background:' + B.ARRIVE + '"></i>Arrives today <b>' + c.arriving + '</b></span>' +
         '<span><i class="fd-urgent-mark">!</i>Urgent <b>' + c.urgent + '</b></span>' +
         '<span><i class="fd-btb-pill">BTB</i>Back-to-back <b>' + c.btb + '</b></span>' +
@@ -510,24 +512,28 @@
         '<span><i class="fd-sd" style="background:' + B.ARRIVE + '"></i>Arriving <b>' + c.arrReg + '</b></span>' +
         '<span><i class="fd-sd" style="background:' + B.LATE_IN + '"></i>Late check-in <b>' + c.arrLate + '</b></span>' +
         '<span><i class="fd-btb-pill">BTB</i>Back-to-back <b>' + c.btb + '</b></span>' +
-        '<span>' + sw('linear-gradient(#ff8f8f,#e8343a)') + 'Leaving <b>' + (c.leaving - c.late) + '</b></span>' +
+        '<span>' + sw('linear-gradient(#ff8f8f,#e8343a)') + 'Check out <b>' + (c.leaving - c.late) + '</b></span>' +
         '<span>' + sw('linear-gradient(90deg,#f0494e 0 72%,' + B.LATE + ' 72% 100%)') + 'Late check-out <b>' + c.late + '</b></span>' + bedsKey + tenantKey + vipKey;
       note = warn;
     } else {
-      side = tile('Occupied', 'fa-bed', pad(r.occupied), 'acc', 'of ' + D.totalRooms + ' rooms') +
-        tile('Arrival', 'fa-sign-in-alt', pad(r.checkIn.total), 'good', r.checkIn.done ? r.checkIn.done + ' already in' : 'still to arrive', '/calendar?focus=arrivals') +
-        tile('Check out', 'fa-sign-out-alt', pad(r.checkOut.total), 'info', r.checkOut.done ? r.checkOut.done + ' already out' : 'still to leave', '/calendar?focus=departures') +
+      side = tile('Occupied today', 'fa-bed', pad(r.occupied), 'acc', 'of ' + D.totalRooms + ' rooms', '/calendar?focus=occupied') +
+        tile('Arrive today', 'fa-sign-in-alt', pad(r.checkIn.total), 'good', 'still to arrive', '/calendar?focus=arrivals') +
+        tile('Check out today', 'fa-sign-out-alt', pad(r.checkOut.total), 'info', r.checkOut.done ? r.checkOut.done + ' already out' : 'still to leave', '/calendar?focus=departures') +
         tile('Available', 'fa-check-circle', pad(h.available), 'good', 'ready to sell') +
-        tile('Dirty', 'fa-broom', pad(h.dirty), 'warn', h.dirty ? 'to clean' : 'all clean', h.dirty ? '/calendar?cleaning=all' : '') +
-        tile('Out of order', 'fa-ban', pad(h.outOfOrder), 'bad', h.outOfOrder ? 'maintenance' : 'none');
+        tile('Dirty', 'fa-broom', pad(h.dirty), 'warn', h.dirty ? 'to clean' : 'all clean', h.dirty ? '/calendar?focus=dirty' : '') +
+        tile('Out of order', 'fa-ban', pad(h.outOfOrder), 'bad', h.outOfOrder ? 'maintenance' : 'none', h.outOfOrder ? '/calendar?focus=ooo' : '') +
+        // everything that has to be updated: guests to check out (past their day) + reservations to check in or cancel
+        tile('Need to update', 'fa-exclamation-triangle', pad((r.overdue || 0) + (r.missed || 0)), 'bad',
+          (r.overdue || r.missed) ? (r.overdue || 0) + ' check out &middot; ' + (r.missed || 0) + ' check in / cancel' : 'all up to date',
+          (r.overdue || r.missed) ? '/calendar?focus=attention' : '');
       legend = '<span>' + sw('linear-gradient(#fff4d6,#ffc65e)') + 'Occupied <b>' + c.occupied + '</b></span>' +
-        '<span>' + sw(S.vacant) + 'Clean, empty <b>' + c.vacant + '</b></span>' +
-        '<span>' + sw('#8a7433') + 'To be cleaned <b>' + c.dirty + '</b></span>' +
+        '<span>' + sw(S.vacant) + 'Available <b>' + c.vacant + '</b></span>' +
+        '<span>' + sw('#8a7433') + 'Dirty <b>' + c.dirty + '</b></span>' +
         '<span>' + sw('repeating-linear-gradient(45deg,#b3aaa6 0 3px,#5a4a42 3px 4px)') + 'Out of order <b>' + c.ooo + '</b></span>' +
         '<span><i class="fd-sd" style="background:' + B.ARRIVE + '"></i>Arriving today <b>' + c.arrReg + '</b></span>' +
         '<span><i class="fd-sd" style="background:' + B.LATE_IN + '"></i>Late check-in <b>' + c.arrLate + '</b></span>' +
         '<span><i class="fd-btb-pill">BTB</i>Back-to-back <b>' + c.btb + '</b></span>' +
-        '<span>' + sw('linear-gradient(#ff8f8f,#e8343a)') + 'Leaving today <b>' + (c.leaving - c.late) + '</b></span>' +
+        '<span>' + sw('linear-gradient(#ff8f8f,#e8343a)') + 'Check out today <b>' + (c.leaving - c.late - c.overdue) + '</b></span>' +
         '<span>' + sw('linear-gradient(90deg,#f0494e 0 72%,' + B.LATE + ' 72% 100%)') + 'Late check-out <b>' + c.late + '</b></span>' + tenantKey + bedsKey + vipKey;
       note = (D.building || []).length + ' rooms &middot; click a room to open it' + warn;
     }

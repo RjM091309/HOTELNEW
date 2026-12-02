@@ -19,6 +19,7 @@ router.post('/transfer-room', DashboardController.transferRoom);
 
 // Booking status routes
 router.post('/booking/check_room_occupied', DashboardController.checkRoomOccupied);
+router.post('/booking/out-pending', DashboardController.markOutPending);
 router.get('/booking/security-deposit/:bookingId', DashboardController.getSecurityDeposit);
 router.post('/booking/check-in-with-deposit', DashboardController.checkInWithSecurityDeposit);
 router.post('/booking/refund-security-deposit', DashboardController.refundSecurityDepositAtCheckout);

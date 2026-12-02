@@ -152,10 +152,14 @@ function resetRoomCheckerSummary() {
 
   document.getElementById('rateSummaryKingQty').value = 0;
   document.getElementById('rateSummaryQueenQty').value = 0;
+  document.querySelectorAll('.rate-summary-extra-qty').forEach((i) => { i.value = 0; });
   document.getElementById('rateSummaryExtraBedQty').value = 0;
-  document.getElementById('rateSummaryExtraBreakfastQty').value = 0;
-  document.getElementById('rateSummaryExtraBreakfastQtyGroup').style.display = 'none';
+  document.getElementById('rateSummaryExtraBreakfastPanel').style.display = 'none';
   document.getElementById('rateSummaryExtraBreakfastToggle').classList.remove('active');
+  document.getElementById('rateSummaryExtraBfAdultQty').value = 1;
+  document.getElementById('rateSummaryExtraBfKidQty').value = 0;
+  document.getElementById('rateSummaryExtraBfAdultPrice').value = 600;
+  document.getElementById('rateSummaryExtraBfKidPrice').value = 300;
   const discountInput = document.getElementById('rateSummaryDiscount');
   discountInput.value = 0;
   discountInput.setAttribute('data-mode', 'pernight');
@@ -358,7 +362,9 @@ function fetchRoomCheckerRangeAvailability() {
     + `&category=${category}&breakfast=${breakfast}`)
     .then((response) => response.json())
     .then((data) => {
-      window.__rateSummaryRangeAvailability = data.success ? { single: data.single, double: data.double } : null;
+      window.__rateSummaryRangeAvailability = data.success ? { single: data.single, double: data.double, extra: data.extra || [] } : null;
+      window.__rateSummaryExtras = data.success ? (data.extra || []) : [];   // the other categories (VIP): counts + their own rates
+      renderRoomCheckerExtraRows();
       window.__rateSummaryKingRate = data.success ? (data.kingRate || 0) : 0;
       window.__rateSummaryQueenRate = data.success ? (data.queenRate || 0) : 0;
       window.__rateSummaryKingTotal = data.success ? (data.kingTotal || 0) : 0;
@@ -372,10 +378,10 @@ function fetchRoomCheckerRangeAvailability() {
       // updateRoomCheckerRateBreakdown, which turns this into the "how was
       // this price arrived at" line.
       window.__rateSummaryKingBreakdown = data.success
-        ? { weekdayRate: data.kingNoBreakfastWeekdayRate || 0, weekendRate: data.kingNoBreakfastWeekendRate || 0, weekdayNights: data.kingWeekdayNights || 0, weekendNights: data.kingWeekendNights || 0 }
+        ? { weekdayRate: data.kingWeekdayRate || 0, weekendRate: data.kingWeekendRate || 0, weekdayNights: data.kingWeekdayNights || 0, weekendNights: data.kingWeekendNights || 0 }
         : null;
       window.__rateSummaryQueenBreakdown = data.success
-        ? { weekdayRate: data.queenNoBreakfastWeekdayRate || 0, weekendRate: data.queenNoBreakfastWeekendRate || 0, weekdayNights: data.queenWeekdayNights || 0, weekendNights: data.queenWeekendNights || 0 }
+        ? { weekdayRate: data.queenWeekdayRate || 0, weekendRate: data.queenWeekendRate || 0, weekdayNights: data.queenWeekdayNights || 0, weekendNights: data.queenWeekendNights || 0 }
         : null;
       // The same room/category/range priced at the "no breakfast" tier - the
       // gap between it and kingTotal/queenTotal above is exactly how much of
@@ -400,6 +406,8 @@ function fetchRoomCheckerRangeAvailability() {
     .catch((err) => {
       console.error('Error fetching room range availability:', err);
       window.__rateSummaryRangeAvailability = null;
+      window.__rateSummaryExtras = [];
+      renderRoomCheckerExtraRows();
       window.__rateSummaryKingRate = 0;
       window.__rateSummaryQueenRate = 0;
       window.__rateSummaryKingTotal = 0;
@@ -665,9 +673,8 @@ function initRateSummary() {
 
   const extraBedQtyInput = document.getElementById('rateSummaryExtraBedQty');
   const extraBedRateInput = document.getElementById('rateSummaryExtraBedRate');
-  const extraBreakfastQtyInput = document.getElementById('rateSummaryExtraBreakfastQty');
   const extraBreakfastToggle = document.getElementById('rateSummaryExtraBreakfastToggle');
-  const extraBreakfastQtyGroup = document.getElementById('rateSummaryExtraBreakfastQtyGroup');
+  const extraBreakfastPanel = document.getElementById('rateSummaryExtraBreakfastPanel');
 
   // Category and breakfast tier both select which room_rates rate applies -
   // need a full refetch, not just a local recompute.
@@ -677,14 +684,14 @@ function initRateSummary() {
   queenQtyInput.addEventListener('input', recomputeRateSummaryTotals);
   extraBedQtyInput.addEventListener('input', recomputeRateSummaryTotals);
   extraBedRateInput.addEventListener('input', recomputeRateSummaryTotals);
-  extraBreakfastQtyInput.addEventListener('input', recomputeRateSummaryTotals);
+  ['rateSummaryExtraBfAdultQty', 'rateSummaryExtraBfAdultPrice', 'rateSummaryExtraBfKidQty', 'rateSummaryExtraBfKidPrice']
+    .forEach((id) => document.getElementById(id).addEventListener('input', recomputeRateSummaryTotals));
   // "+" reveals the qty field on demand instead of always taking up row
   // space; clicking it again hides it and clears the qty back to 0.
   extraBreakfastToggle.addEventListener('click', () => {
-    const willShow = extraBreakfastQtyGroup.style.display === 'none';
-    extraBreakfastQtyGroup.style.display = willShow ? '' : 'none';
+    const willShow = extraBreakfastPanel.style.display === 'none';
+    extraBreakfastPanel.style.display = willShow ? '' : 'none';
     extraBreakfastToggle.classList.toggle('active', willShow);
-    if (!willShow) extraBreakfastQtyInput.value = 0;
     recomputeRateSummaryTotals();
   });
   document.getElementById('rateSummaryIncludeLateCheckout').addEventListener('change', recomputeRateSummaryTotals);
@@ -757,6 +764,49 @@ function fetchRateSummary() {
   fetchRoomCheckerRangeAvailability();
 }
 
+// The EXTRA breakfast ("+"): adults and kids above what the rate includes, each priced per person per night. Nothing while the panel is closed.
+function getRoomCheckerExtraBreakfast() {
+  const panel = document.getElementById('rateSummaryExtraBreakfastPanel');
+  const open = !!panel && panel.style.display !== 'none';
+  const num = (id) => Math.max(0, parseFloat((document.getElementById(id) || {}).value) || 0);
+  const adultQty = open ? Math.floor(num('rateSummaryExtraBfAdultQty')) : 0;
+  const kidQty = open ? Math.floor(num('rateSummaryExtraBfKidQty')) : 0;
+  const adultPrice = num('rateSummaryExtraBfAdultPrice');
+  const kidPrice = num('rateSummaryExtraBfKidPrice');
+  return { adultQty, kidQty, adultPrice, kidPrice, persons: adultQty + kidQty, perNight: (adultQty * adultPrice) + (kidQty * kidPrice) };
+}
+
+// ---- the other categories of the property (the VIP ones of Clark Central): a row each under King / Queen ----
+function getRoomCheckerExtraQtys() {
+  return (window.__rateSummaryExtras || []).map((x) => {
+    const el = document.getElementById('rateSummaryExtraQty_' + x.id);
+    return { ...x, qty: Math.max(0, parseInt(el && el.value, 10) || 0) };
+  });
+}
+
+function renderRoomCheckerExtraRows() {
+  const host = document.getElementById('rateSummaryExtraRows');
+  if (!host) return;
+  const list = window.__rateSummaryExtras || [];
+  const sig = list.map((x) => x.id).join(',');
+  if (host.getAttribute('data-sig') !== sig) {
+    const keep = {};
+    list.forEach((x) => { const el = document.getElementById('rateSummaryExtraQty_' + x.id); if (el) keep[x.id] = el.value; });
+    const esc = (t) => String(t == null ? '' : t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    host.innerHTML = list.map((x) =>
+      '<div class="rate-summary-bed-group">'
+      + '<div class="rate-summary-row rate-summary-bed-row"><span>' + esc(x.name) + ' Rate</span><span id="rateSummaryExtraRate_' + x.id + '">&#8369;0.00</span>'
+      + '<input type="number" id="rateSummaryExtraQty_' + x.id + '" class="rate-summary-qty-input rate-summary-extra-qty" value="' + esc(keep[x.id] || 0) + '" min="0" step="1" title="Number of ' + esc(x.name) + ' rooms"></div>'
+      + '<div id="rateSummaryExtraWarning_' + x.id + '" class="rate-summary-availability-warning"></div></div>'
+    ).join('') + list.map((x) =>
+      '<div class="rate-summary-row rate-summary-rate-breakdown" id="rateSummaryExtraBreakdownRow_' + x.id + '" style="display: none;"><span>' + esc(x.name) + ' Breakdown</span><span id="rateSummaryExtraBreakdownValue_' + x.id + '"></span></div>'
+    ).join('');
+    host.setAttribute('data-sig', sig);
+    host.querySelectorAll('.rate-summary-extra-qty').forEach((i) => i.addEventListener('input', recomputeRateSummaryTotals));
+  }
+  recomputeRateSummaryTotals();
+}
+
 function recomputeRateSummaryTotals() {
   // window.__rateSummaryKingTotal/QueenTotal are the exact per-room totals for
   // the WHOLE stay (already split weekday/weekend per night by the server -
@@ -778,8 +828,7 @@ function recomputeRateSummaryTotals() {
   // entry (see fetchRoomCheckerBreakfastRate); BREAKFAST_PRICE only backs it
   // up if that service isn't found. No editable rate input for this - see
   // rateSummaryExtraBreakfastToggle.
-  const extraBreakfastRate = window.__rateSummaryBreakfastRate != null ? window.__rateSummaryBreakfastRate : BREAKFAST_PRICE;
-  const extraBreakfastQty = Math.max(0, parseInt(document.getElementById('rateSummaryExtraBreakfastQty').value, 10) || 0);
+  const extraBf = getRoomCheckerExtraBreakfast();
   const nights = window.__rateSummaryRange.nights || 1;
 
   const kingQty = Math.max(0, parseInt(document.getElementById('rateSummaryKingQty').value, 10) || 0);
@@ -788,6 +837,16 @@ function recomputeRateSummaryTotals() {
 
   const kingMin = updateRoomCheckerAvailabilityWarning('rateSummaryKingWarning', 'King', kingQty, 'single');
   const queenMin = updateRoomCheckerAvailabilityWarning('rateSummaryQueenWarning', 'Queen', queenQty, 'double');
+
+  // the other categories (VIP): their quantities, and the same "only N available" notice
+  const extras = getRoomCheckerExtraQtys();
+  const extraQtyTotal = extras.reduce((s, x) => s + x.qty, 0);
+  extras.forEach((x) => {
+    const w = document.getElementById('rateSummaryExtraWarning_' + x.id);
+    if (!w) return;
+    if (x.qty > Number(x.count || 0)) { w.textContent = 'Only ' + Number(x.count || 0) + ' ' + x.name + ' room' + (Number(x.count || 0) === 1 ? '' : 's') + ' available for the full range'; w.style.display = 'block'; }
+    else w.style.display = 'none';
+  });
 
   const roomSuggestion = computeRoomCheckerRoomAllocationSuggestion(kingQty, queenQty, kingMin, queenMin);
   const extraBedSuggestion = computeRoomCheckerExtraBedSuggestion(kingQty, queenQty, kingMin, queenMin, extraBedQty);
@@ -811,7 +870,8 @@ function recomputeRateSummaryTotals() {
   // Each room's own already-nights-summed ROOM-ONLY total x how many of that
   // type - no separate "* nights" here, that's already inside
   // kingNoBreakfastTotal/queenNoBreakfastTotal.
-  const totalRoomRate = (kingQty * kingNoBreakfastTotal) + (queenQty * queenNoBreakfastTotal);
+  const totalRoomRate = (kingQty * kingTotal) + (queenQty * queenTotal)
+    + extras.reduce((s, x) => s + x.qty * (x.total || 0), 0);
 
   // King/Queen Bed Rate itself shows the ROOM-ONLY nightly average (the "no
   // breakfast" tier's own average) instead of the blended one, matching
@@ -825,8 +885,8 @@ function recomputeRateSummaryTotals() {
   // amount (kingBakedInBreakfast/queenBakedInBreakfast above, now qty-scaled
   // since it's moving out of Total Room Rate and into this sum) plus
   // whatever's on top of that tier from the "+" toggle.
-  const bakedInBreakfastTotal = (kingQty * kingBakedInBreakfast) + (queenQty * queenBakedInBreakfast);
-  const extraBreakfastTotal = extraBreakfastQty * extraBreakfastRate * nights;   // per person, per night
+  const bakedInBreakfastTotal = 0;   // (the tier's breakfast is part of the room rate itself: nothing separate to show or add)
+  const extraBreakfastTotal = extraBf.perNight * nights;   // adults and kids, each priced per person per night
   const breakfastTotal = bakedInBreakfastTotal + extraBreakfastTotal;
   const extraBedTotal = extraBedQty * extraBedRate * nights;   // per bed, per night
 
@@ -848,21 +908,30 @@ function recomputeRateSummaryTotals() {
   const discountInput = document.getElementById('rateSummaryDiscount');
   const discountRaw = Math.max(0, parseFloat(discountInput.value) || 0);
   const discountMode = discountInput.getAttribute('data-mode') || 'pernight';
-  const totalRooms = kingQty + queenQty;
+  const totalRooms = kingQty + queenQty + extraQtyTotal;
   const discount = discountMode === 'manual' ? discountRaw : (discountRaw * nights * totalRooms);
 
   const grandTotal = Math.max(0, subTotal - discount);
 
-  document.getElementById('rateSummaryKingRate').textContent = formatPeso(kingRateExclBreakfast);
-  document.getElementById('rateSummaryQueenRate').textContent = formatPeso(queenRateExclBreakfast);
+  document.getElementById('rateSummaryKingRate').textContent = formatPeso(kingRate);
+  document.getElementById('rateSummaryQueenRate').textContent = formatPeso(queenRate);
   updateRoomCheckerRateBreakdown();
+  extras.forEach((x) => {
+    const r = document.getElementById('rateSummaryExtraRate_' + x.id);
+    if (r) r.textContent = formatPeso(x.nightlyRate || 0);
+    const text = formatRoomCheckerRateBreakdown({ weekdayRate: x.weekdayRate, weekendRate: x.weekendRate, weekdayNights: x.weekdayNights, weekendNights: x.weekendNights });
+    const valEl = document.getElementById('rateSummaryExtraBreakdownValue_' + x.id);
+    const rowEl = document.getElementById('rateSummaryExtraBreakdownRow_' + x.id);
+    if (valEl) valEl.textContent = text;
+    if (rowEl) rowEl.style.display = (roomCheckerHasCommittedSelection && x.qty > 0 && text) ? '' : 'none';
+  });
   document.getElementById('rateSummaryTotalRoomRate').textContent = formatPeso(totalRoomRate);
   const includedBreakfastKingRow = document.getElementById('rateSummaryIncludedBreakfastKingRow');
   const includedBreakfastQueenRow = document.getElementById('rateSummaryIncludedBreakfastQueenRow');
   // Same as King/Queen Breakdown above - only shown once that bed type
   // actually has a qty typed in, not just because its rate has breakfast baked in.
-  if (includedBreakfastKingRow) includedBreakfastKingRow.style.display = (kingQty > 0 && kingBakedInBreakfast > 0) ? '' : 'none';
-  if (includedBreakfastQueenRow) includedBreakfastQueenRow.style.display = (queenQty > 0 && queenBakedInBreakfast > 0) ? '' : 'none';
+  if (includedBreakfastKingRow) includedBreakfastKingRow.style.display = 'none';
+  if (includedBreakfastQueenRow) includedBreakfastQueenRow.style.display = 'none';
   document.getElementById('rateSummaryIncludedBreakfastKingTotal').textContent = formatPeso(kingBakedInBreakfast);
   document.getElementById('rateSummaryIncludedBreakfastQueenTotal').textContent = formatPeso(queenBakedInBreakfast);
   document.getElementById('rateSummaryExtraBreakfastTotal').textContent = formatPeso(breakfastTotal);
@@ -876,8 +945,8 @@ function recomputeRateSummaryTotals() {
   document.getElementById('rateSummaryDiscountTotal').textContent = (discount > 0 ? '-' : '') + formatPeso(discount);
   document.getElementById('rateSummaryGrandTotal').textContent = formatPeso(grandTotal);
 
-  updateRoomCheckerSummaryChip(nights, kingQty, queenQty, includeLateCheckout, lateCheckoutWaived);
-  updateRoomCheckerQuotationButtonVisibility(kingQty, queenQty);
+  updateRoomCheckerSummaryChip(nights, kingQty, queenQty, includeLateCheckout, lateCheckoutWaived, extras);
+  updateRoomCheckerQuotationButtonVisibility(kingQty + extraQtyTotal, queenQty);
 }
 
 // Quotation only makes sense once there's an actual committed date range AND
@@ -930,7 +999,7 @@ function updateRoomCheckerRateBreakdown() {
 // Recap chip next to Proceed Booking - lets staff double-check nights/rooms/
 // breakfast tier at a glance right before committing, without scanning back
 // up through the whole itemized panel.
-function updateRoomCheckerSummaryChip(nights, kingQty, queenQty, includeLateCheckout, lateCheckoutWaived) {
+function updateRoomCheckerSummaryChip(nights, kingQty, queenQty, includeLateCheckout, lateCheckoutWaived, extras) {
   const nightsEl = document.getElementById('roomCheckerChipNights');
   const roomsEl = document.getElementById('roomCheckerChipRooms');
   const breakfastEl = document.getElementById('roomCheckerChipBreakfast');
@@ -940,12 +1009,12 @@ function updateRoomCheckerSummaryChip(nights, kingQty, queenQty, includeLateChec
   if (!nightsEl || !roomsEl || !breakfastEl) return;
 
   nightsEl.textContent = `${nights} night${nights === 1 ? '' : 's'}`;
-  roomsEl.textContent = `${kingQty} King, ${queenQty} Queen`;
+  roomsEl.textContent = `${kingQty} King, ${queenQty} Queen` + (extras || []).filter((x) => x.qty > 0).map((x) => `, ${x.qty} ${x.short}`).join('');
   const tierLabels = { no: 'No BF', one: '1 BF', two: '2 BF' };
   const tierLabel = tierLabels[window.__rateSummaryBreakfastTier] || 'No BF';
   // Extra Qty (the "+" toggle) is on top of the tier, not the same count -
   // show both so this doesn't silently drop the extra like it used to.
-  const extraQty = Math.max(0, parseInt((document.getElementById('rateSummaryExtraBreakfastQty') || {}).value, 10) || 0);
+  const extraQty = getRoomCheckerExtraBreakfast().persons;
   breakfastEl.textContent = extraQty > 0 ? `${tierLabel} +${extraQty}` : tierLabel;
 
   if (lateCheckoutSep && lateCheckoutItem && lateCheckoutEl) {
@@ -1099,8 +1168,14 @@ function fetchRoomCheckerBedAvailability(startStr, endStr) {
       Object.keys(data.availability).forEach((dateKey) => {
         window.__roomCheckerAvailabilityByDate[dateKey] = data.availability[dateKey];
         document.querySelectorAll(`.bed-availability-badge[data-date="${dateKey}"]`).forEach((badge) => {
-          const { single, double } = data.availability[dateKey];
-          badge.innerHTML = `<span class="bed-chip bed-chip-single">K ${single}</span><span class="bed-availability-sep">&middot;</span><span class="bed-chip bed-chip-double">Q ${double}</span>`;
+          const { single, double, extra } = data.availability[dateKey];
+          const esc = (t) => String(t == null ? '' : t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+          // the other categories (the VIP ones of Clark Central) on a second line: "1QV 8 · 2KV 5"
+          const second = (extra || []).length
+            ? '<div class="bed-availability-row2">' + extra.map((x) => '<span class="bed-chip bed-chip-extra" title="' + esc(x.name) + '">' + esc(x.short) + ' ' + x.count + '</span>').join('<span class="bed-availability-sep">&middot;</span>') + '</div>'
+            : '';
+          badge.classList.toggle('has-row2', !!second);
+          badge.innerHTML = `<div class="bed-availability-row1"><span class="bed-chip bed-chip-single">K ${single}</span><span class="bed-availability-sep">&middot;</span><span class="bed-chip bed-chip-double">Q ${double}</span></div>` + second;
         });
       });
       // Newly-fetched data may now cover every night of the current
@@ -1136,12 +1211,14 @@ function generateRoomCheckerQuotation() {
 
   const kingQty = Math.max(0, parseInt(document.getElementById('rateSummaryKingQty').value, 10) || 0);
   const queenQty = Math.max(0, parseInt(document.getElementById('rateSummaryQueenQty').value, 10) || 0);
+  const extraList = getRoomCheckerExtraQtys().filter((x) => x.qty > 0);
+  const extraQtyTotal = extraList.reduce((s, x) => s + x.qty, 0);
 
-  if (kingQty + queenQty < 1) {
+  if (kingQty + queenQty + extraQtyTotal < 1) {
     Swal.fire({
       icon: 'warning',
       title: 'Select room count',
-      text: 'Enter at least 1 King or Queen room before generating a quotation.'
+      text: 'Enter at least 1 room before generating a quotation.'
     });
     return;
   }
@@ -1153,13 +1230,14 @@ function generateRoomCheckerQuotation() {
 
   // Same mode-aware discount math as proceedRoomCheckerBooking - the PDF's
   // Grand Total needs to match the live Summary panel's Grand Total exactly.
-  const totalRooms = kingQty + queenQty;
+  const totalRooms = kingQty + queenQty + extraQtyTotal;
   const discountInputEl = document.getElementById('rateSummaryDiscount');
   const discountRaw = Math.max(0, parseFloat(discountInputEl.value) || 0);
   const discountMode = discountInputEl.getAttribute('data-mode') || 'pernight';
   const totalDiscount = discountMode === 'manual' ? discountRaw : (discountRaw * range.nights * totalRooms);
 
   const payload = {
+    extras: JSON.stringify(extraList.map((x) => ({ name: x.name, qty: x.qty, weekdayRate: x.weekdayRate, weekendRate: x.weekendRate, weekdayNights: x.weekdayNights, weekendNights: x.weekendNights }))),
     checkInDate: start.toISOString(),
     checkOutDate: checkoutDate.toISOString(),
     kingQty,
@@ -1209,13 +1287,36 @@ function proceedRoomCheckerBooking() {
 
   const kingQty = Math.max(0, parseInt(document.getElementById('rateSummaryKingQty').value, 10) || 0);
   const queenQty = Math.max(0, parseInt(document.getElementById('rateSummaryQueenQty').value, 10) || 0);
-  const totalRooms = kingQty + queenQty;
+  const extraList = getRoomCheckerExtraQtys().filter((x) => x.qty > 0);
+  const extraQtyTotal = extraList.reduce((s, x) => s + x.qty, 0);
+  const totalRooms = kingQty + queenQty + extraQtyTotal;
 
   if (totalRooms < 1) {
     Swal.fire({
       icon: 'warning',
       title: 'Select room count',
-      text: 'Enter at least 1 King or Queen room before proceeding.'
+      text: 'Enter at least 1 room before proceeding.'
+    });
+    return;
+  }
+
+  // The rooms must really be available for this range. A room that is blocked (a guest still checked in past the check-out day, or a
+  // reservation never checked in) is not counted as available, so asking for it stops here with an error.
+  const avail = window.__rateSummaryRangeAvailability;
+  if (!avail) {
+    Swal.fire({ icon: 'info', title: 'Checking availability', text: 'The available rooms for these dates are still loading. Please try again in a moment.' });
+    return;
+  }
+  const shortExtras = extraList.filter((x) => x.qty > Number(x.count || 0));
+  if (kingQty > Number(avail.single || 0) || queenQty > Number(avail.double || 0) || shortExtras.length) {
+    const lines = [];
+    if (kingQty > Number(avail.single || 0)) lines.push('King: ' + kingQty + ' asked, ' + Number(avail.single || 0) + ' available');
+    if (queenQty > Number(avail.double || 0)) lines.push('Queen: ' + queenQty + ' asked, ' + Number(avail.double || 0) + ' available');
+    shortExtras.forEach((x) => lines.push(x.name + ': ' + x.qty + ' asked, ' + Number(x.count || 0) + ' available'));
+    Swal.fire({
+      icon: 'error',
+      title: 'Not enough rooms available',
+      html: lines.join('<br>') + '<br><br><span style="opacity:.75">Rooms that are booked, out of order, or still waiting to be checked in / out (past their day) are not available.</span>'
     });
     return;
   }
@@ -1244,7 +1345,9 @@ function proceedRoomCheckerBooking() {
   // own separate add-on, unrelated to room_rates - passing the tier's count
   // too would double-charge it). Only genuinely ADDITIONAL breakfasts (on
   // top of that tier) are real extra charges, so only those carry over.
-  const breakfastCount = Math.max(0, parseInt(document.getElementById('rateSummaryExtraBreakfastQty').value, 10) || 0);
+  const extraBfNow = getRoomCheckerExtraBreakfast();
+  window.__roomCheckerExtraBf = extraBfNow;   // adults / kids and their prices: the group window uses them
+  const breakfastCount = extraBfNow.persons;
 
   // Extra Bed is its own qty + editable rate (see rateSummaryExtraBedRate/Qty),
   // carried over as-is - there's no free-baseline split for this one, it's a
@@ -1260,12 +1363,17 @@ function proceedRoomCheckerBooking() {
   // to this whenever no rooms are selected yet, instead of showing ₱0.00 -
   // no matter how many times or when that recompute runs, not a one-shot
   // DOM write that a later recompute can race and overwrite.
-  const quotedRoomTotal = (kingQty * (window.__rateSummaryKingTotal || 0)) + (queenQty * (window.__rateSummaryQueenTotal || 0));
+  const quotedRoomTotal = (kingQty * (window.__rateSummaryKingTotal || 0)) + (queenQty * (window.__rateSummaryQueenTotal || 0))
+    + extraList.reduce((s, x) => s + x.qty * (x.total || 0), 0);
+  // The group window searches rooms by BED NUMBER (1 / 2): a VIP category counts with the bed number its rooms have, so the right number of
+  // rooms is asked for there (the actual rooms, VIP ones included, are picked in that window).
+  const groupBed1 = kingQty + extraList.filter((x) => Number(x.bed) === 1).reduce((s, x) => s + x.qty, 0);
+  const groupBed2 = queenQty + extraList.filter((x) => Number(x.bed) === 2).reduce((s, x) => s + x.qty, 0);
 
   if (totalRooms === 1) {
     openRoomCheckerSingleBooking(dateRangeStr, range.nights, start, checkoutDate, totalDiscount, breakfastCount);
   } else {
-    openRoomCheckerGroupBooking(dateRangeStr, range.nights, start, checkoutDate, kingQty, queenQty, totalDiscount, breakfastCount, quotedRoomTotal, extraBedQty, extraBedPrice);
+    openRoomCheckerGroupBooking(dateRangeStr, range.nights, start, checkoutDate, groupBed1, groupBed2, totalDiscount, breakfastCount, quotedRoomTotal, extraBedQty, extraBedPrice);
   }
 }
 
@@ -1382,7 +1490,16 @@ function openRoomCheckerGroupBooking(dateRangeStr, nights, start, checkoutDate, 
         // rate Room Checker itself just quoted (see fetchRoomCheckerBreakfastRate)
         // so the group total actually matches, still editable by staff afterward.
         if (groupBreakfastAdultPrice && !groupBreakfastAdultPrice.value) {
-          groupBreakfastAdultPrice.value = window.__rateSummaryBreakfastRate != null ? window.__rateSummaryBreakfastRate : BREAKFAST_PRICE;
+          const bf = window.__roomCheckerExtraBf || {};
+          groupBreakfastAdultPrice.value = bf.adultPrice > 0 ? bf.adultPrice : (window.__rateSummaryBreakfastRate != null ? window.__rateSummaryBreakfastRate : BREAKFAST_PRICE);
+        }
+        const bfKid = window.__roomCheckerExtraBf || {};
+        if (bfKid.adultQty != null) {   // the extras are adults AND kids: split them like the panel did
+          if (groupBreakfastAdultQty) groupBreakfastAdultQty.value = bfKid.adultQty;
+          const kidQtyEl = document.getElementById('groupBreakfastKidQty');
+          const kidPriceEl = document.getElementById('groupBreakfastKidPrice');
+          if (kidQtyEl) kidQtyEl.value = bfKid.kidQty || '';
+          if (kidPriceEl && bfKid.kidQty > 0) kidPriceEl.value = bfKid.kidPrice;
         }
       }
 

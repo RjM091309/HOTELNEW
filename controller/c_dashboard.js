@@ -449,9 +449,35 @@ class DashboardController {
   }
 
   // Update booking status controller
+  // POST /dashboard/booking/out-pending { bookingId } - the third answer of the "past check-out time" notice
+  static async markOutPending(req, res) {
+    try {
+      const { bookingId } = req.body || {};
+      if (!bookingId) return res.status(400).json({ success: false, message: 'bookingId is required.' });
+      const result = await DashboardModel.markOutPending(bookingId, req.user?.userId || null, req.propertyId);
+      if (!result.success) return res.status(409).json(result);
+      try {
+        await require('../utils/activityLogger').logActivity(req, {
+          module: 'booking', action: 'BOOKING_PENDING', entityType: 'booking', entityId: bookingId, bookingId,
+          propertyId: req.propertyId || null,
+          description: `Marked Pending (not checked out, guest outside) — Booking #${bookingId} · ${result.guest || 'Guest'} (Room ${result.roomNumber || '-'})`
+        });
+      } catch (e) { console.error('Pending log failed:', e.message); }
+      res.json({ success: true, ...result });
+    } catch (error) {
+      console.error('Error marking the booking Pending:', error);
+      res.status(500).json({ success: false, message: 'Could not mark the booking Pending.' });
+    }
+  }
+
   static async updateBookingStatus(req, res) {
     try {
       const { BookingID, status, lateCheckOut } = req.body;
+
+      if (status === 'check-Out') {
+        const frozen = await require('../helpers/overdueRooms').frozenBy(BookingID);
+        if (frozen) return res.status(409).json({ success: false, message: frozen });
+      }
       
       // Convert empty string to null for lateCheckOut
       const processedLateCheckOut = lateCheckOut === '' ? null : lateCheckOut;
@@ -618,6 +644,15 @@ class DashboardController {
         });
       }
 
+      {
+        const BookingModelGuard = require('../models/bookingModel');
+        const blocked = await BookingModelGuard.findOutOfOrderRoom({ roomIds: [newRoomId], propertyId: req.propertyId });
+        if (blocked) return res.status(409).json({ success: false, message: blocked.message || `Room ${blocked.roomNumber} is ${blocked.label || 'Out of order'}, so a booking cannot be moved there.` });
+      }
+      {
+        const leaveMsg = await require('../helpers/overdueRooms').leaveBlockedBy(bookingId);
+        if (leaveMsg) return res.status(409).json({ success: false, message: leaveMsg });
+      }
       const success = await DashboardModel.transferRoom(bookingId, oldRoomId, newRoomId, transferDate, req.user?.userId || null);
       
       if (success) {
@@ -762,6 +797,16 @@ class DashboardController {
         });
       }
 
+      if (newRoomId && String(newRoomId) !== String(currentRoomId)) {
+        {
+          const leaveMsg = await require('../helpers/overdueRooms').leaveBlockedBy(bookingId);
+          if (leaveMsg) return res.status(409).json({ success: false, message: leaveMsg });
+        }
+        const BookingModelGuard = require('../models/bookingModel');
+        const blocked = await BookingModelGuard.findOutOfOrderRoom({ roomIds: [newRoomId], propertyId: req.propertyId });
+        if (blocked) return res.status(409).json({ success: false, message: blocked.message || `Room ${blocked.roomNumber} is ${blocked.label || 'Out of order'}, so the guest cannot be moved there.` });
+      }
+
       const result = await DashboardModel.processLateCheckout(
         currentRoomId,
         newRoomId,
@@ -817,12 +862,26 @@ class DashboardController {
     try {
       const { roomId, checkoutDate, daysToExtend, bookingId, newRoomId, cost } = req.body;
       const userId = req.user?.userId || null;
+      {
+        const lock = await require('../helpers/overdueRooms').settleLock(bookingId);
+        if (lock && lock.kind === 'missed') return res.status(409).json({ success: false, message: lock.message });   // (an overdue guest may be extended: a guest really staying)
+      }
 
       if (!roomId || !checkoutDate || !daysToExtend || !bookingId) {
         return res.status(400).json({ 
           success: false, 
           message: 'Missing required parameters.' 
         });
+      }
+
+      if (newRoomId && String(newRoomId) !== String(roomId)) {
+        {
+          const leaveMsg = await require('../helpers/overdueRooms').leaveBlockedBy(bookingId);
+          if (leaveMsg) return res.status(409).json({ success: false, message: leaveMsg });
+        }
+        const BookingModelGuard = require('../models/bookingModel');
+        const blocked = await BookingModelGuard.findOutOfOrderRoom({ roomIds: [newRoomId], propertyId: req.propertyId });
+        if (blocked) return res.status(409).json({ success: false, message: blocked.message || `Room ${blocked.roomNumber} is ${blocked.label || 'Out of order'}, so the guest cannot be moved there.` });
       }
 
       const result = await DashboardModel.extendStay(roomId, checkoutDate, daysToExtend, bookingId, newRoomId, cost, userId);

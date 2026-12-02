@@ -3,6 +3,7 @@
 const fs = require('fs');
 const path = require('path');
 const { queryDatabasePromise } = require('../config/database');
+const { notOverdueGuestSql, listMissed } = require('../helpers/overdueRooms');
 const PaymentsModel = require('./paymentsModel');
 const CreditModel = require('./creditModel');
 
@@ -12,31 +13,42 @@ const pad = (n) => String(n).padStart(2, '0');
 const ymd = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 const num = (v) => Number(v) || 0;
 
+// What a room is RIGHT NOW. Occupied means a guest is checked in to it - the same guests the Calendar shows as Occupied - so a room
+// whose stored status says Occupied but has nobody checked in is shown as clean, and a room with a checked-in guest is Occupied
+// (an Out of order or Tenant room keeps that status).
+const roomNow = (r) => `(CASE
+    WHEN EXISTS (SELECT 1 FROM booking g WHERE g.ROOM_ID = ${r}.IDNo AND g.ACTIVE = 1 AND COALESCE(g.IS_CANCELLED, 0) = 0 AND g.BOOKING_STATUS = 'check-In')
+         AND ${r}.ROOM_STATUS NOT IN (3, 5) THEN 2
+    WHEN ${r}.ROOM_STATUS = 2 THEN 1
+    ELSE ${r}.ROOM_STATUS END)`;
+
 class OverviewModel {
   static async getPropertyOverview(propertyId) {
     const live = `b.ACTIVE = 1 AND b.PROPERTY_ID = ? AND COALESCE(b.IS_CANCELLED, 0) = 0`;
 
     const [rooms] = await queryDatabasePromise(
       `SELECT COUNT(*) AS total,
-              COALESCE(SUM(ROOM_STATUS = 1), 0) AS available,
-              COALESCE(SUM(ROOM_STATUS = 2), 0) AS occupied,
-              COALESCE(SUM(ROOM_STATUS = 3), 0) AS outOfOrder,
-              COALESCE(SUM(ROOM_STATUS = 4), 0) AS dirty
-         FROM room WHERE ACTIVE = 1 AND PROPERTY_ID = ?`,
+              COALESCE(SUM(x.now = 1), 0) AS available,
+              COALESCE(SUM(x.now = 2 AND x.od = 0), 0) AS occupied,   -- a guest past the check-out day is not "occupied today"
+              COALESCE(SUM(x.od = 1), 0) AS overdue,
+              COALESCE(SUM(x.now = 3), 0) AS outOfOrder,
+              COALESCE(SUM(x.now = 4), 0) AS dirty
+         FROM (SELECT ${roomNow('r')} AS now, (NOT ${notOverdueGuestSql('r')}) AS od FROM room r WHERE r.ACTIVE = 1 AND r.PROPERTY_ID = ?) x`,
       [propertyId]
     );
 
-    // Arrivals of today: still to check in (reserved for today or earlier) + already checked in today.
+    // Arrivals of today: still to check in (reserved for today - a reservation whose day has passed is not an arrival) + already checked in today.
     const [arrivals] = await queryDatabasePromise(
-      `SELECT COALESCE(SUM(b.BOOKING_STATUS = 'pending' AND DATE(b.CHECK_IN_DATE) <= ${HOTEL_DAY}), 0) AS expected,
+      `SELECT COALESCE(SUM(b.BOOKING_STATUS = 'pending' AND DATE(b.CHECK_IN_DATE) = ${HOTEL_DAY}), 0) AS expected,
               COALESCE(SUM(b.BOOKING_STATUS IN ('check-In', 'check-Out') AND DATE(COALESCE(b.ACTUAL_CHECK_IN_DT, b.CHECK_IN_DATE)) = ${HOTEL_DAY}), 0) AS done
          FROM booking b WHERE ${live}`,
       [propertyId]
     );
 
-    // Departures of today: still in-house and due (today or overdue) + already checked out today.
+    // Departures of today: still in-house and due TODAY (the ones past their check-out day are not counted here: they are "need to check out")
+    // + already checked out today.
     const [departures] = await queryDatabasePromise(
-      `SELECT COALESCE(SUM(b.BOOKING_STATUS = 'check-In' AND DATE(b.CHECK_OUT_DATE) <= ${HOTEL_DAY}), 0) AS expected,
+      `SELECT COALESCE(SUM(b.BOOKING_STATUS = 'check-In' AND DATE(b.CHECK_OUT_DATE) = ${HOTEL_DAY}), 0) AS expected,
               COALESCE(SUM(b.BOOKING_STATUS = 'check-Out' AND DATE(COALESCE(b.ACTUAL_CHECK_OUT_DT, b.CHECK_OUT_DATE)) = ${HOTEL_DAY}), 0) AS done
          FROM booking b WHERE ${live}`,
       [propertyId]
@@ -85,10 +97,15 @@ class OverviewModel {
 
     const total = num(rooms.total);
     const occupied = num(rooms.occupied);
+    const overdue = num(rooms.overdue);
+    let missed = 0;   // reservations whose arrival day passed without a check-in (only for the properties that have this restriction)
+    try { missed = (await listMissed(propertyId)).length; } catch (e) { /* the tile still shows the rest */ }
     return {
       rooms: { total, available: num(rooms.available), occupied, dirty: num(rooms.dirty), outOfOrder: num(rooms.outOfOrder), occupancyPct: total ? Math.round((occupied / total) * 100) : 0 },
       reservation: {
         occupied,
+        missed,    // reservations never checked in (late arrival / no-show)
+        overdue,   // guests still checked in past their check-out day (not in "occupied"; their rooms are blocked)
         // total = still to come today (like KGrand): a guest who checked in is counted under Occupied, not again here.
         // done = already in / out today, planned = both together (for the progress bar)
         checkIn: { total: num(arrivals.expected), done: num(arrivals.done), planned: num(arrivals.expected) + num(arrivals.done) },
@@ -106,15 +123,15 @@ class OverviewModel {
   static async buildingRooms(propertyId) {
     const live = `b.ROOM_ID = r.IDNo AND b.ACTIVE = 1 AND COALESCE(b.IS_CANCELLED, 0) = 0`;
     const rows = await queryDatabasePromise(
-      `SELECT r.IDNo AS id, r.ROOM_NUMBER AS no, r.ROOM_STATUS AS status,
+      `SELECT r.IDNo AS id, r.ROOM_NUMBER AS no, ${roomNow('r')} AS status, (NOT ${notOverdueGuestSql('r')}) AS overdue,
               (SELECT b.IDNo FROM booking b WHERE ${live} AND b.BOOKING_STATUS = 'check-In' ORDER BY b.IDNo DESC LIMIT 1) AS stayId,
               (SELECT c.NAME FROM booking b JOIN customer c ON c.IDNo = b.CUSTOMER_ID WHERE ${live} AND b.BOOKING_STATUS = 'check-In' ORDER BY b.IDNo DESC LIMIT 1) AS guest,
               (SELECT DATE(b.CHECK_OUT_DATE) <= ${HOTEL_DAY} FROM booking b WHERE ${live} AND b.BOOKING_STATUS = 'check-In' ORDER BY b.IDNo DESC LIMIT 1) AS leaving,
-              (SELECT b.IDNo FROM booking b WHERE ${live} AND b.BOOKING_STATUS = 'pending' AND DATE(b.CHECK_IN_DATE) <= ${HOTEL_DAY} ORDER BY b.CHECK_IN_DATE DESC, b.IDNo DESC LIMIT 1) AS arrivalId,
+              (SELECT b.IDNo FROM booking b WHERE ${live} AND b.BOOKING_STATUS = 'pending' AND DATE(b.CHECK_IN_DATE) = ${HOTEL_DAY} ORDER BY b.CHECK_IN_DATE DESC, b.IDNo DESC LIMIT 1) AS arrivalId,
               /* the arrival's Check-In Status: 1 = regular, 0 = late, 2 = early (a manual choice on the booking, not a clock time) */
-              (SELECT COALESCE(b.CHECK_IN_STATUS, 1) FROM booking b WHERE ${live} AND b.BOOKING_STATUS = 'pending' AND DATE(b.CHECK_IN_DATE) <= ${HOTEL_DAY} ORDER BY b.CHECK_IN_DATE DESC, b.IDNo DESC LIMIT 1) AS arrivalCiStatus
+              (SELECT COALESCE(b.CHECK_IN_STATUS, 1) FROM booking b WHERE ${live} AND b.BOOKING_STATUS = 'pending' AND DATE(b.CHECK_IN_DATE) = ${HOTEL_DAY} ORDER BY b.CHECK_IN_DATE DESC, b.IDNo DESC LIMIT 1) AS arrivalCiStatus
               /* who arrives today (the Housekeeping view lists the arrivals with their room ready or not) */
-              , (SELECT c.NAME FROM booking b JOIN customer c ON c.IDNo = b.CUSTOMER_ID WHERE ${live} AND b.BOOKING_STATUS = 'pending' AND DATE(b.CHECK_IN_DATE) <= ${HOTEL_DAY} ORDER BY b.CHECK_IN_DATE DESC, b.IDNo DESC LIMIT 1) AS arrivalGuest
+              , (SELECT c.NAME FROM booking b JOIN customer c ON c.IDNo = b.CUSTOMER_ID WHERE ${live} AND b.BOOKING_STATUS = 'pending' AND DATE(b.CHECK_IN_DATE) = ${HOTEL_DAY} ORDER BY b.CHECK_IN_DATE DESC, b.IDNo DESC LIMIT 1) AS arrivalGuest
               /* a late check-out is the booking's Check-Out Status (Late) OR the Late Check-Out service (72) added in Extra Services: either one counts */
               , (SELECT CASE WHEN COALESCE(b.LATE_CHECKOUT, 0) = 1 OR EXISTS (SELECT 1 FROM booking_service s WHERE s.BOOKING_ID = b.IDNo AND s.SERVICE_ID = 72 AND s.ACTIVE = 1) THEN 1 ELSE 0 END
                    FROM booking b WHERE ${live} AND b.BOOKING_STATUS = 'check-In' ORDER BY b.IDNo DESC LIMIT 1) AS lateOut
@@ -132,7 +149,7 @@ class OverviewModel {
       return m && parseInt(m[1], 10) >= 2 ? 2 : 1;
     };
     return rows.map((r) => ({
-      no: String(r.no), status: String(r.status), guest: r.guest || '',
+      no: String(r.no), status: String(r.status), overdue: !!Number(r.overdue), guest: r.guest || '',
       bookingId: r.stayId || r.arrivalId || null, leaving: !!r.leaving, late: !!r.leaving && Number(r.lateOut) === 1, arriving: !!r.arrivalId, arrivingLate: !!r.arrivalId && Number(r.arrivalCiStatus) === 0, arrivingEarly: !!r.arrivalId && Number(r.arrivalCiStatus) === 2, arrivalGuest: r.arrivalId ? (r.arrivalGuest || '') : '', type: r.typeName || '',
       beds: bedsOf(r.typeName, r.typeDesc),
       vip: /vip/i.test(String(r.typeName || '') + ' ' + String(r.typeDesc || '')),

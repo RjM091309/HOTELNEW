@@ -57,7 +57,12 @@
                         <div id="divroom_type" class="col-lg-3">
                             <div class="form-group">
                                 <label class="form-label">Room View</label>
-                                <input class="form-control" type="text" id="room_type" name="room_type" readonly>
+                                <!-- a choice: the Select Room list below only shows the rooms of the view that is picked here -->
+                                <select class="form-select" id="room_type" name="room_type">
+                                    <option value="" selected>Any view</option>
+                                    <option value="Condo View">Condo View</option>
+                                    <option value="Mountain View">Mountain View</option>
+                                </select>
                             </div>
                         </div>
                         <% } else { %>
@@ -66,7 +71,15 @@
                         <div id="divbedCount" class="col-lg-3">
                             <div class="form-group">
                                 <label class="form-label">Bed Type</label>
+                                <% if (!isPoolVillaBooking) { %>
+                                <!-- a choice: the room categories of THIS property (King, Queen, VIP...: filled from its rooms); the Select Room list only shows that category -->
+                                <select class="form-select" id="roomTypeFilter">
+                                    <option value="" selected>Any bed</option>
+                                </select>
+                                <input type="hidden" id="bedCount" name="bedCount">
+                                <% } else { %>
                                 <input class="form-control" type="text" id="bedCount" name="bedCount" readonly>
+                                <% } %>
                             </div>
                         </div>
                     </div>
@@ -622,7 +635,7 @@
 		document.body.appendChild(bookingScript);
 		bookingScript.onload = function() {
 			var bookingBillingScript = document.createElement('script');
-			bookingBillingScript.src = '/js/booking/add_booking.js?v=one-day-back-1';
+			bookingBillingScript.src = '/js/booking/add_booking.js?v=filters-2';
 			document.body.appendChild(bookingBillingScript);
 		};
 

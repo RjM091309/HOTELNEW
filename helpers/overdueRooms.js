@@ -183,4 +183,19 @@ async function frozenBy(bookingIds) {
   return null;
 }
 
-module.exports = { frozenBy, settleFirst, leaveBlockedBy, leaveMessage, settleLock, notOverdueSql, notOverdueGuestSql, findOverdueRoom, listOverdue, listMissed, checkInBlockedBy, notifiesProperty, missedWhere, HOTEL_DAY };
+// Guests still CHECKED IN 12 hours after their own check-out time (12:00 PM -> 12:00 AM, a late check-out of 11:00 PM -> 11:00 AM next day):
+// the ones the "what do we do with this guest" notice is about (Check out / Extend / Pending). Oldest first.
+const PAST_CHECKOUT_HOURS = 12;
+async function listPastCheckoutTime(propertyId) {
+  return db.queryDatabasePromise(
+    `SELECT b.IDNo AS bookingId, r.IDNo AS roomId, r.ROOM_NUMBER AS roomNumber, COALESCE(c.NAME, 'Guest') AS guest,
+            DATE_FORMAT(b.CHECK_OUT_DATE, '%b %e, %l:%i %p') AS dueAt, TIMESTAMPDIFF(HOUR, b.CHECK_OUT_DATE, NOW()) AS hoursOver
+       FROM booking b
+       JOIN room r ON r.IDNo = b.ROOM_ID
+       LEFT JOIN customer c ON c.IDNo = b.CUSTOMER_ID
+      WHERE b.ACTIVE = 1 AND COALESCE(b.IS_CANCELLED, 0) = 0 AND b.BOOKING_STATUS = 'check-In'
+        AND NOW() >= DATE_ADD(b.CHECK_OUT_DATE, INTERVAL ${PAST_CHECKOUT_HOURS} HOUR) AND r.ACTIVE = 1 ${propertyId ? 'AND b.PROPERTY_ID = ?' : ''}
+      ORDER BY b.CHECK_OUT_DATE ASC, r.ROOM_NUMBER ASC`, propertyId ? [propertyId] : []);
+}
+
+module.exports = { listPastCheckoutTime, PAST_CHECKOUT_HOURS, frozenBy, settleFirst, leaveBlockedBy, leaveMessage, settleLock, notOverdueSql, notOverdueGuestSql, findOverdueRoom, listOverdue, listMissed, checkInBlockedBy, notifiesProperty, missedWhere, HOTEL_DAY };

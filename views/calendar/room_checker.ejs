@@ -187,6 +187,27 @@
     display: inline;
   }
 
+  /* two lines when the property has other categories (the VIP ones of Clark Central): K / Q on top, the others under them, smaller */
+  .bed-availability-badge.has-row2 {
+    flex-direction: column;
+    padding: 5px 12px 6px;
+    border-radius: 16px;
+    line-height: 1.2;
+    font-size: 17px;
+  }
+  .bed-availability-row2 {
+    font-size: 13.5px;
+    font-weight: 800;
+    margin-top: 3px;
+    letter-spacing: 0.2px;
+  }
+  .bed-chip-extra {
+    color: #f0b429;
+  }
+  .bed-availability-row2 .bed-availability-sep {
+    margin: 0 3px;
+  }
+
   .bed-chip-single {
     color: #4dabf7;
   }
@@ -253,6 +274,39 @@
   #rateSummaryExtraBreakfastQtyGroup {
     margin-left: auto;
   }
+
+  /* the extra breakfast panel: label, then Adult / Kid rows (qty x price), same grid as the reservation's */
+  .rate-summary-extra-bf {
+    margin: 4px 0 10px;
+    padding: 10px 12px;
+    border-radius: 8px;
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    background: rgba(255, 255, 255, 0.04);
+  }
+  .rate-summary-extra-bf-title {
+    font-size: 13px;
+    font-weight: 700;
+    margin-bottom: 8px;
+    color: #f0b429;
+  }
+  .rate-summary-extra-bf-title span {
+    font-weight: 400;
+    color: #9aa4ac;
+    font-size: 12px;
+  }
+  .rate-summary-extra-bf-grid {
+    display: grid;
+    grid-template-columns: 48px 70px 28px 1fr;
+    gap: 6px;
+    align-items: center;
+    font-size: 13px;
+  }
+  .rate-summary-extra-bf-grid .rate-summary-qty-input {
+    width: 100%;
+    text-align: center;
+  }
+  [data-theme="white"] .rate-summary-extra-bf { border-color: #e5e7eb; background: #f8f9fa; }
+  [data-theme="white"] .rate-summary-extra-bf-title { color: #b7791f; }
 
   .rate-summary-inline-label {
     font-size: 11px;
@@ -766,6 +820,8 @@
                /services is active) adding an extra bed to cover what rooms
                alone can't. Lives outside the King/Queen groups above since it
                reasons about both together, not one side at a time. -->
+          <!-- the other categories of the property (the VIP ones of Clark Central): a row each, built by renderRoomCheckerExtraRows -->
+          <div id="rateSummaryExtraRows"></div>
           <div id="rateSummaryBedSuggestion" class="rate-summary-suggestion"></div>
           <!-- "How was this price arrived at" - King + Queen's weekday/weekend
                rate + night-count breakdown, right above the total it explains
@@ -797,11 +853,22 @@
             <button type="button" class="rate-summary-preset-btn active" data-breakfast-preset="no">None</button>
             <button type="button" class="rate-summary-preset-btn" data-breakfast-preset="one" title="One breakfast"><i class="fa fa-user" aria-hidden="true"></i></button>
             <button type="button" class="rate-summary-preset-btn" data-breakfast-preset="two" title="Two breakfasts"><i class="fa fa-users" aria-hidden="true"></i></button>
-            <button type="button" class="rate-summary-preset-btn" id="rateSummaryExtraBreakfastToggle" title="Add breakfast(s) beyond the tier above">+</button>
-            <span class="rate-summary-qty-group" id="rateSummaryExtraBreakfastQtyGroup" style="display: none;">
-              <span class="rate-summary-inline-label">Qty</span>
-              <input type="number" id="rateSummaryExtraBreakfastQty" class="rate-summary-qty-input" value="0" min="0" step="1" title="Number of additional breakfasts">
-            </span>
+            <button type="button" class="rate-summary-preset-btn" id="rateSummaryExtraBreakfastToggle" title="Extra breakfast: the 3rd breakfast and up, on top of what the rate includes">+</button>
+          </div>
+          <!-- EXTRA breakfast (the "+"): every breakfast above what the rate includes is paid for - how many adults / kids, and the price of one for one night
+               (the same two rows as the reservation's extra breakfast). -->
+          <div id="rateSummaryExtraBreakfastPanel" class="rate-summary-extra-bf" style="display: none;">
+            <div class="rate-summary-extra-bf-title">Extra breakfast <span>&middot; the 3rd breakfast and up (paid on top of the rate)</span></div>
+            <div class="rate-summary-extra-bf-grid">
+              <span>Adult</span>
+              <input type="number" id="rateSummaryExtraBfAdultQty" class="rate-summary-qty-input" value="1" min="0" step="1" title="How many extra adult breakfasts">
+              <span>x &#8369;</span>
+              <input type="number" id="rateSummaryExtraBfAdultPrice" class="rate-summary-qty-input" value="600" min="0" step="1" title="Price of one extra adult breakfast for one night">
+              <span>Kid</span>
+              <input type="number" id="rateSummaryExtraBfKidQty" class="rate-summary-qty-input" value="0" min="0" step="1" title="How many extra kid breakfasts">
+              <span>x &#8369;</span>
+              <input type="number" id="rateSummaryExtraBfKidPrice" class="rate-summary-qty-input" value="300" min="0" step="1" title="Price of one extra kid breakfast for one night">
+            </div>
           </div>
           <!-- How much of the King/Queen Bed Rate above is breakfast, baked into
                the selected tier's rate (One/Two) instead of billed separately -
@@ -821,7 +888,7 @@
             <span id="rateSummaryIncludedBreakfastQueenTotal">&#8369;0.00</span>
           </div>
           <div class="rate-summary-row">
-            <span>Breakfast Total</span>
+            <span>Extra Breakfast</span>
             <span id="rateSummaryExtraBreakfastTotal">&#8369;0.00</span>
           </div>
 
@@ -921,4 +988,4 @@
 <script src="/plugins/fullcalendar/packages/interaction/main.min.js"></script>
 <script src="/plugins/fullcalendar/packages/daygrid/main.min.js"></script>
 <script src="/plugins/fullcalendar/packages/timegrid/main.min.js"></script>
-<script src="/js/calendar/room_checker.js?v=56"></script>
+<script src="/js/calendar/room_checker.js?v=61"></script>

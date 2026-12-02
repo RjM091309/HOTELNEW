@@ -103,6 +103,8 @@ async function add(conn) {
 
   const book = async (room, ci, nights, label, kind) => {
     n += 1;
+    // nobody is checked in to a stay that has not started: a future one is a reservation
+    if (kind.status === 'check-In' && ci > key(new Date(Date.now() - 6 * 3600 * 1000))) kind = { ...kind, status: 'pending' };
     const co = day(ci, nights);
     const korean = n % 3 === 0;
     const guest = korean ? KOREAN[(n / 3 - 1) % KOREAN.length] : `${FIRST[(n * 7) % FIRST.length]} ${LAST[(n * 5) % LAST.length]}`;

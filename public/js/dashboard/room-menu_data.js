@@ -1125,6 +1125,20 @@ window.reopenMaintenanceFromRoomMenu = reopenMaintenanceFromRoomMenu;
 // Cancelled-reservation actions from the read-only room modal. These hand off to
 // the calendar module's prompt flows (status pick + confirmation + API call),
 // recovering the FullCalendar event so its bar updates in place.
+// Close the details window FIRST and open the prompt only once it is fully gone. Opening the prompt while the window was still fading
+// out (and its cleanup still pending) made the first click look like it only closed the window and did nothing.
+function closeRoomModalThen(bookingId, next) {
+  const el = document.getElementById(`dynamicRoomModal_${bookingId}`);
+  let done = false;
+  const go = () => { if (done) return; done = true; setTimeout(next, 120); };
+  if (el && el.classList.contains('show') && window.bootstrap?.Modal) {
+    el.addEventListener('hidden.bs.modal', go, { once: true });
+    setTimeout(go, 900);   // safety: never leave the click without an answer
+  }
+  closeRoomReservationModal(bookingId);
+  if (!el || !el.classList.contains('show')) go();
+}
+
 function getCalendarEventForBooking(bookingId) {
   try {
     if (window.calendar && typeof window.calendar.getEventById === 'function') {
@@ -1137,8 +1151,7 @@ function getCalendarEventForBooking(bookingId) {
 function reopenCancelledFromRoomMenu(bookingId) {
   const ev = getCalendarEventForBooking(bookingId);
   if (typeof window.promptReopenCancelledReservation === 'function' && ev) {
-    closeRoomReservationModal(bookingId);
-    window.promptReopenCancelledReservation(bookingId, ev);
+    window.promptReopenCancelledReservation(bookingId, ev, () => closeRoomReservationModal(bookingId));
     return;
   }
   if (typeof Swal !== 'undefined') {
@@ -1149,8 +1162,7 @@ function reopenCancelledFromRoomMenu(bookingId) {
 function removeCancelledFromRoomMenu(bookingId) {
   const ev = getCalendarEventForBooking(bookingId);
   if (typeof window.promptRemoveCancelledReservation === 'function' && ev) {
-    closeRoomReservationModal(bookingId);
-    window.promptRemoveCancelledReservation(bookingId, ev);
+    window.promptRemoveCancelledReservation(bookingId, ev, () => closeRoomReservationModal(bookingId));
     return;
   }
   if (typeof Swal !== 'undefined') {
@@ -1612,7 +1624,7 @@ async function createDynamicRoomModal(bookingId, event, options) {
   // action is disabled except "Reopen Reservation" / "Remove" in the header.
   const isCancelledView = statusLower === 'cancelled';
   const canCancelBooking = statusLower === 'pending';
-  const showCheckoutButton = statusLower === 'check-in';
+  const showCheckoutButton = statusLower === 'check-in' || statusLower === 'out-pending';   // (a Pending guest is checked out the same way)
   const bdCheckoutLabel = (() => {
     const out = new Date(checkOutDate);
     if (isNaN(out.getTime())) return 'Checkout';
@@ -1628,14 +1640,14 @@ async function createDynamicRoomModal(bookingId, event, options) {
   }
 
   // Disable Transfer, Late Check-Out, and Extend buttons if checked out, under maintenance, or cancelled
-  const actionButtonsDisabled = isCheckedOut || isMaintenance || isCancelledView;
+  const actionButtonsDisabled = isCheckedOut || isMaintenance || isCancelledView || statusLower === 'out-pending';   // (a Pending guest can only be checked out)
   const actionButtonAttributes = actionButtonsDisabled ? 'disabled aria-disabled="true" tabindex="-1"' : '';
   const actionButtonStyle = actionButtonsDisabled
     ? 'transition: none; opacity: 0.6 !important; cursor: not-allowed; pointer-events: none;'
     : 'transition: none; opacity: 1 !important;';
 
   // Header badge text (display only)
-  const bdStatusMap = { 'pending': ['reserved', 'Reserved'], 'check-in': ['checkedin', 'Checked in'], 'check-out': ['checkedout', 'Checked out'], 'cancelled': ['cancelled', 'Cancelled'], 'maintenance': ['maintenance', 'Maintenance'] };
+  const bdStatusMap = { 'pending': ['reserved', 'Reserved'], 'check-in': ['checkedin', 'Checked in'], 'check-out': ['checkedout', 'Checked out'], 'out-pending': ['outpending', 'Pending'], 'cancelled': ['cancelled', 'Cancelled'], 'maintenance': ['maintenance', 'Maintenance'] };
   const bdStatus = bdStatusMap[statusLower] || ['reserved', 'Reserved'];
 
   // Create modal HTML
@@ -2625,6 +2637,7 @@ modalStyle.textContent = `
     #dynamicRoomModal_${bookingId} .bd-status { font-size: .68rem; font-weight: 700; padding: 3px 10px; border-radius: 6px; margin-left: 6px; letter-spacing: .02em; background: #e7f1ff; color: #0a58ca; }
     #dynamicRoomModal_${bookingId} .bd-status--checkedin { background: #e6f4ea; color: #1e7e34; }
     #dynamicRoomModal_${bookingId} .bd-status--checkedout { background: #eceff1; color: #546e7a; }
+    #dynamicRoomModal_${bookingId} .bd-status--outpending { background: #ece9f7; color: #5b4b9a; }
     #dynamicRoomModal_${bookingId} .bd-status--cancelled { background: #fdecea; color: #c62828; }
     #dynamicRoomModal_${bookingId} .bd-status--maintenance { background: #fff4e0; color: #b26a00; }
     #dynamicRoomModal_${bookingId} .bd-close { margin-left: auto; border: 1px solid #ced4da; background: #fff; color: #495057; border-radius: 6px; padding: 3px 14px; font-size: 12px; cursor: pointer; }
@@ -2924,6 +2937,66 @@ try {
         }).catch(() => { /* a single booking: keep the one button */ });
     }
 } catch (e) { console.warn("Check in footer failed:", e); }
+
+// A booking that is hit by the restriction (it is in a BLOCKED room, or it is itself a booking that has to be settled): the window opens so it can be
+// read, but Edit / Move room / Extend stay / Reduce stay are switched off. Only settling it works (check out, check in, cancel).
+try {
+    if (modal && !["cancelled", "check-out", "maintenance"].includes(String(bookingStatus || "").toLowerCase())) {
+        fetch("/booking/room-block/" + encodeURIComponent(bookingId) + "?_=" + Date.now()).then((r) => r.json()).then((d) => {
+            const b = d && d.blocked;
+            const lk = d && d.lock;
+            const body = modal.querySelector(".modal-body");
+            if ((!b && !lk) || !body || body.querySelector(".bd-blocked-banner")) return;
+            const esc = (t) => String(t == null ? "" : t).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+            const pending = String(bookingStatus || "").toLowerCase() === "pending";
+            // (1) the buttons that would move or change the booking
+            const off = lk ? lk.message : (b.leave || b.message);
+            const extendOk = !b && lk && lk.kind === 'checkout';   // an overdue guest who is really staying can still be extended
+            modal.querySelectorAll('button[onclick*="bdEditBooking"], button[onclick*="triggerTransferFromMenu"], button[onclick*="openExtendModal"], button[onclick*="openReduceStayDialog"], #btnExtend, #btnReduce').forEach((btn) => {
+                if (extendOk && (btn.id === "btnExtend" || /openExtendModal/.test(btn.getAttribute("onclick") || ""))) return;
+                btn.disabled = true;
+                btn.style.opacity = ".4";
+                btn.style.cursor = "not-allowed";
+                btn.title = off;
+            });
+            // (1b) a booking in a room that ANOTHER booking blocks also gets its check-out and payment buttons switched off (they wait for that booking to be settled)
+            if (b) {
+                modal.querySelectorAll('[id^="btnCheckout-"], button[onclick*="triggerCheckout"], .gb-btn-pay, button[onclick*="bdPay"], button[onclick*="bdCheckoutOpen"]').forEach((btn) => {
+                    btn.disabled = true;
+                    btn.style.opacity = ".4";
+                    btn.style.cursor = "not-allowed";
+                    btn.style.pointerEvents = "none";
+                    btn.title = "Waits until the booking that blocks this room is settled";
+                });
+            }
+            // (2) the notice
+            const note = document.createElement("div");
+            note.className = "bd-blocked-banner";
+            note.style.cssText = "display:flex;align-items:center;gap:12px;margin:0 0 12px;padding:10px 14px;border-radius:8px;border:1px solid #e53935;background:rgba(229,57,53,.14);font-size:13px;";
+            let text;
+            if (lk) text = '<b style="color:#e53935;">This booking has to be settled first.</b> ' + esc(lk.message);
+            else if (pending) {
+                text = '<b style="color:#e53935;">Room ' + esc(b.roomNumber) + ' is blocked.</b> '
+                    + (b.kind === 'late_arrival' ? 'The reservation of ' + esc(b.guest) + ' (due ' + esc(b.due) + ') was not checked in. Check them in or cancel it first; this reservation cannot be checked in until then.'
+                      : b.kind === 'noshow' ? 'The reservation of ' + esc(b.guest) + ' (arrival ' + esc(b.due) + ') was never checked in. Cancel it as a no-show first; this reservation cannot be checked in until then.'
+                      : esc(b.guest) + ' is still checked in (check-out day was ' + esc(b.due) + '). This reservation cannot be checked in until they are checked out.');
+            } else text = '<b style="color:#e53935;">Room ' + esc(b.roomNumber) + ' is blocked.</b> ' + esc(b.leave || b.message) + ' Edit, Move room, Extend, Reduce, Check-out and Payment are switched off until then.';
+            note.innerHTML = '<i class="fas fa-ban" style="color:#e53935;font-size:18px;"></i><div style="flex:1">' + text + '</div>'
+                + (b ? '<button type="button" class="btn btn-sm" style="background:#e53935;border:1px solid #e53935;color:#fff;font-weight:700;white-space:nowrap;">Open ' + esc(b.guest) + '</button>' : '');
+            const open = note.querySelector("button");
+            if (open) {
+                // the blocking booking REPLACES this window (it used to open on top of it: two booking windows stacked)
+                open.addEventListener("click", () => {
+                    try {
+                        if (window.bootstrap?.Modal) { const inst = bootstrap.Modal.getInstance(modal); if (inst) inst.hide(); }
+                        setTimeout(() => { try { window.openRoomMenuModal(b.bookingId); } catch (e) { /* ignore */ } }, 350);
+                    } catch (e) { /* ignore */ }
+                });
+            }
+            body.insertBefore(note, body.firstChild);
+        }).catch(() => { /* no notice */ });
+    }
+} catch (e) { console.warn("Room block notice failed:", e); }
 
 // Load services and booking details after modal is shown
 setTimeout(() => {
@@ -10015,7 +10088,7 @@ function initializeTransferModal() {
                 })
                 .then((response) => response.json())
                 .then((data) => {
-                    if (data.message) {
+                    if (data.success !== false && data.message) {
                         Swal.fire({
                             title: "Transfer Successful!",
                             text: "The room has been successfully transferred.",
@@ -10026,8 +10099,8 @@ function initializeTransferModal() {
                         });
                     } else {
                         Swal.fire({
-                            title: "Error",
-                            text: data.error,
+                            title: "Cannot transfer",
+                            text: data.error || data.message || "The room could not be transferred.",
                             icon: "error",
                             confirmButtonText: "OK"
                         });

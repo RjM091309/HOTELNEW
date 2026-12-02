@@ -2973,11 +2973,168 @@ let bellSeenSignature = null;
 let bellDismissed = false;
 let lastBellSignature = '';
 
+// Guests who are still checked in although their check-out day has passed. They are always in the bell (never "seen"), because their rooms
+// stay blocked until somebody checks them out.
+function overdueItemHtml(o) {
+    const late = Number(o.daysOver) > 1 ? o.daysOver + ' days late' : '1 day late';
+    return '<li><a href="javascript:;" onclick="navbarGotoDashboard(\'/calendar?openBooking=' + encodeURIComponent(o.bookingId) + '\')" style="background:rgba(255,77,79,.13);">'
+        + '<span class="time" style="color:#ff6b6b;font-weight:700;">' + late + '</span>'
+        + '<span class="details"><span class="notification-icon circle" style="background:#e53935;"><i class="fa fa-exclamation"></i></span>'
+        + '<b>' + navbarEscapeHtml(o.guest || 'Guest') + '</b> should have checked out on ' + navbarEscapeHtml(o.due || '') + ' &middot; Room ' + navbarEscapeHtml(o.roomNumber || '-')
+        + ' &mdash; check them out (the room is blocked)</span></a></li>';
+}
+
+// A reservation whose arrival day has passed without a check-in: check the guest in (late) or cancel it (no-show).
+function missedItemHtml(m) {
+    const noShow = Number(m.stayOver) === 1;
+    const late = Number(m.daysLate) > 1 ? m.daysLate + ' days ago' : '1 day ago';
+    return '<li><a href="javascript:;" onclick="navbarGotoDashboard(\'/calendar?openBooking=' + encodeURIComponent(m.bookingId) + '\')" style="background:rgba(245,124,0,.13);">'
+        + '<span class="time" style="color:#f57c00;font-weight:700;">' + late + '</span>'
+        + '<span class="details"><span class="notification-icon circle" style="background:#f57c00;"><i class="fa fa-user-clock"></i></span>'
+        + '<b>' + navbarEscapeHtml(m.guest || 'Guest') + '</b> ' + (noShow ? 'never arrived' : 'was due to arrive') + ' on ' + navbarEscapeHtml(m.arrive || '') + ' &middot; Room ' + navbarEscapeHtml(m.roomNumber || '-')
+        + ' &mdash; ' + (noShow ? 'cancel as no-show' : 'check in or cancel') + ' (the room is blocked)</span></a></li>';
+}
+
+// A window that says these guests have to be checked out. It comes back every OVERDUE_REMINDER_MINUTES minutes (and at once when a new guest
+// becomes overdue) until they are checked out. Not while another window is open or the tab is in the background, and only one tab at a time
+// shows it (the time of the last warning is shared between the tabs).
+const OVERDUE_REMINDER_MINUTES = 30;   // comes back every 30 minutes until every guest has an answer
+// ON. Set to false to switch the pop-up off (the bell still lists them); it comes back every OVERDUE_REMINDER_MINUTES minutes.
+const OVERDUE_POPUP_ENABLED = true;
+function warnAboutOverdue(overdue, missed, decisions) {
+    if (!OVERDUE_POPUP_ENABLED) return;
+    try {
+        missed = missed || [];
+        decisions = decisions || [];   // guests 12 hours past their own check-out time
+        if ((!decisions.length && !missed.length) || !window.Swal) return;
+        if (document.visibilityState && document.visibilityState !== 'visible') return;
+        if (document.querySelector('.swal2-container, .modal.show')) return;   // do not interrupt what somebody is doing in a window
+        const signature = decisions.map(function (o) { return o.bookingId; }).sort().join(',') + '|' + missed.map(function (o) { return o.bookingId; }).sort().join(',');
+        let last = { sig: '', at: 0 };
+        try { last = JSON.parse(localStorage.getItem('overdueWarned') || 'null') || last; } catch (e) { /* first time */ }
+        const due = last.sig !== signature || (Date.now() - Number(last.at || 0)) >= OVERDUE_REMINDER_MINUTES * 60000;
+        if (!due) return;
+        try { localStorage.setItem('overdueWarned', JSON.stringify({ sig: signature, at: Date.now() })); } catch (e) { /* not saved: it shows again next minute at worst */ }
+        attentionPopupStyle();
+        const esc = navbarEscapeHtml;
+        // one line per booking: the room, the guest, and how late it is
+        const checkoutRow = function (o) {
+            const days = Number(o.daysOver) || 0;
+            return '<div class="ap-row"><span class="ap-room">' + esc(o.roomNumber) + '</span><span class="ap-guest">' + esc(o.guest) + '</span>'
+                + '<span class="ap-note ap-red">check-out ' + esc(o.due) + (days ? ' &middot; ' + days + (days === 1 ? ' day' : ' days') + ' over' : '') + '</span></div>';
+        };
+        const arrivalRow = function (m) {
+            const days = Number(m.daysLate) || 0;
+            const noShow = Number(m.stayOver) === 1;
+            return '<div class="ap-row"><span class="ap-room ap-room-orange">' + esc(m.roomNumber) + '</span><span class="ap-guest">' + esc(m.guest) + '</span>'
+                + '<span class="ap-note ap-orange">' + (noShow ? 'no-show' : 'arrival missed') + ' &middot; ' + esc(m.arrive) + (days ? ' &middot; ' + days + (days === 1 ? ' day' : ' days') + ' ago' : '') + '</span></div>';
+        };
+        // two separate windows, one after the other: first the guests to check out; when that one is closed with "Later", the arrivals to check in / cancel
+        const stay = { allowOutsideClick: false, allowEscapeKey: false, allowEnterKey: false };   // closes only with one of the two buttons
+        const base = function (tone, icon, title, lead, rows, foot) {
+            return {
+                width: 640,
+                showCancelButton: true, confirmButtonText: 'Show them', cancelButtonText: 'Later', reverseButtons: false,
+                buttonsStyling: false,
+                customClass: { popup: 'ap-popup ap-' + tone, title: 'ap-title', htmlContainer: 'ap-body', actions: 'ap-actions', confirmButton: 'ap-btn ap-btn-' + tone, cancelButton: 'ap-btn ap-btn-later' },
+                title: '',
+                html: '<div class="ap-head"><span class="ap-icon ap-icon-' + tone + '"><i class="fas ' + icon + '"></i></span><div><div class="ap-h">' + title + '</div><div class="ap-lead">' + lead + '</div></div></div>'
+                    + '<div class="ap-list">' + rows + '</div><div class="ap-foot"><i class="fas fa-lock"></i> ' + foot + '</div>'
+            };
+        };
+        function askMissed() {
+            if (!missed.length) return;
+            Swal.fire(Object.assign(base('orange', 'fa-user-clock',
+                missed.length + (missed.length === 1 ? ' booking needs' : ' bookings need') + ' to be checked in or cancelled',
+                'The arrival day has passed and the guest was never checked in. Check them in, or cancel the reservation.',
+                missed.map(arrivalRow).join(''),
+                'Their rooms are blocked (no booking, move or check-in) until then.'), stay)).then(function (r) { if (r.isConfirmed) navbarGotoDashboard('/calendar?focus=missed'); });
+        }
+        // A guest 12 hours past the check-out time (12:00 PM -> 12:00 AM): one room at a time, three answers, no "Later" and no way to close it
+        // without an answer. Check out / Extend open that booking's window; Pending marks the booking (the room turns dirty, then available).
+        function askDecision(i) {
+            if (i >= decisions.length) { askMissed(); return; }
+            const d = decisions[i];
+            const hrs = Number(d.hoursOver) || 0;
+            Swal.fire({
+                width: 620, buttonsStyling: false, title: '',
+                showDenyButton: true, showCancelButton: true, confirmButtonText: 'Check out', denyButtonText: 'Extend', cancelButtonText: 'Pending',
+                allowOutsideClick: false, allowEscapeKey: false, allowEnterKey: false,
+                customClass: { popup: 'ap-popup ap-red', title: 'ap-title', htmlContainer: 'ap-body', actions: 'ap-actions', confirmButton: 'ap-btn ap-btn-red', denyButton: 'ap-btn ap-btn-extend', cancelButton: 'ap-btn ap-btn-later' },
+                html: '<div class="ap-head"><span class="ap-icon ap-icon-red"><i class="fas fa-hourglass-end"></i></span><div><div class="ap-h">Room ' + esc(d.roomNumber) + ' passed its check-out time</div>'
+                    + '<div class="ap-lead">' + esc(d.guest) + ' is still checked in. Check-out was ' + esc(d.dueAt) + ' (' + hrs + (hrs === 1 ? ' hour' : ' hours') + ' ago).</div></div></div>'
+                    + '<div class="ap-list"><div class="ap-row"><span class="ap-room">' + esc(d.roomNumber) + '</span><span class="ap-guest">' + esc(d.guest) + '</span><span class="ap-note ap-red">' + (i + 1) + ' of ' + decisions.length + '</span></div></div>'
+                    + '<div class="ap-foot"><i class="fas fa-info-circle"></i> <b>Check out</b>: check them out now &middot; <b>Extend</b>: add days to the stay &middot; <b>Pending</b>: the guest is outside; the room becomes dirty, then available.</div>'
+            }).then(function (r) {
+                if (r.isConfirmed) navbarGotoDashboard('/calendar?openBooking=' + encodeURIComponent(d.bookingId) + '&action=checkout');
+                else if (r.isDenied) navbarGotoDashboard('/calendar?openBooking=' + encodeURIComponent(d.bookingId) + '&action=extend');
+                else askPending(d, i);
+            });
+        }
+        function askPending(d, i) {
+            Swal.fire(Object.assign({
+                width: 520, buttonsStyling: false, title: '', showCancelButton: true, confirmButtonText: 'Yes, mark Pending', cancelButtonText: 'Back',
+                customClass: { popup: 'ap-popup ap-red', title: 'ap-title', htmlContainer: 'ap-body', actions: 'ap-actions', confirmButton: 'ap-btn ap-btn-red', cancelButton: 'ap-btn ap-btn-later' },
+                html: '<div class="ap-head"><span class="ap-icon ap-icon-red"><i class="fas fa-user-clock"></i></span><div><div class="ap-h">Mark ' + esc(d.guest) + ' as Pending?</div>'
+                    + '<div class="ap-lead">Room ' + esc(d.roomNumber) + ' becomes dirty, then available again. The booking stays on the calendar with a PENDING tag until it is checked out.</div></div></div>'
+            }, stay)).then(function (r) {
+                if (!r.isConfirmed) { askDecision(i); return; }   // Back: the same three answers again
+                fetch('/dashboard/booking/out-pending', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest' }, body: JSON.stringify({ bookingId: d.bookingId }) })
+                    .then(function (res) { return res.json(); })
+                    .then(function (j) {
+                        if (j && j.success) { setTimeout(function () { try { fetchNavbarNotifications(); } catch (e) { /* the bell updates itself soon */ } }, 2000); askDecision(i + 1); return; }
+                        Swal.fire(Object.assign({ icon: 'error', title: 'Could not mark Pending', text: (j && j.message) || 'Please try again.', confirmButtonText: 'OK' }, stay)).then(function () { askDecision(i); });
+                    })
+                    .catch(function () { Swal.fire(Object.assign({ icon: 'error', title: 'Could not mark Pending', text: 'Please try again.', confirmButtonText: 'OK' }, stay)).then(function () { askDecision(i); }); });
+            });
+        }
+        askDecision(0);
+    } catch (e) { /* the bell still lists them */ }
+}
+
+// The look of the "need to check out / check in" windows: the system's dark panel with the orange edge.
+function attentionPopupStyle() {
+    if (document.getElementById('attention-popup-style')) return;
+    const st = document.createElement('style');
+    st.id = 'attention-popup-style';
+    st.textContent = [
+        '.ap-popup{background:#141a26 !important;color:#e8ecf4 !important;border:1px solid rgba(255,255,255,.08);border-top:3px solid #f97316;border-radius:12px !important;padding:0 !important;box-shadow:0 24px 60px rgba(0,0,0,.55) !important;text-align:left;}',
+        '.ap-popup.ap-red{border-top-color:#e53935;}',
+        '.ap-title{display:none !important;}',
+        '.ap-body{margin:0 !important;padding:20px 22px 6px !important;color:inherit !important;overflow:visible !important;}',
+        '.ap-head{display:flex;gap:14px;align-items:center;margin-bottom:14px;}',
+        '.ap-icon{flex:0 0 52px;height:52px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:22px;}',
+        '.ap-icon-red{background:rgba(229,57,53,.16);color:#ff6b66;border:1px solid rgba(229,57,53,.5);}',
+        '.ap-icon-orange{background:rgba(249,115,22,.16);color:#ffa05a;border:1px solid rgba(249,115,22,.5);}',
+        '.ap-h{font-size:22px;font-weight:700;line-height:1.25;color:#fff;}',
+        '.ap-lead{font-size:15px;color:#aeb8ca;margin-top:4px;line-height:1.45;}',
+        '.ap-list{max-height:320px;overflow-y:auto;border:1px solid rgba(255,255,255,.08);border-radius:10px;background:#0f1420;}',
+        '.ap-row{display:flex;align-items:center;gap:10px;padding:12px 14px;border-bottom:1px solid rgba(255,255,255,.06);font-size:16px;}',
+        '.ap-row:last-child{border-bottom:0;}',
+        '.ap-room{flex:0 0 auto;min-width:58px;text-align:center;font-weight:800;font-size:16px;padding:4px 10px;border-radius:6px;background:rgba(229,57,53,.14);color:#ff8a85;border:1px solid rgba(229,57,53,.45);}',
+        '.ap-room-orange{background:rgba(249,115,22,.14);color:#ffa05a;border-color:rgba(249,115,22,.45);}',
+        '.ap-guest{flex:1 1 auto;font-weight:600;color:#fff;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}',
+        '.ap-note{flex:0 0 auto;font-size:14px;font-weight:600;}',
+        '.ap-red{color:#ff8a85;}.ap-orange{color:#ffa05a;}',
+        '.ap-foot{margin-top:14px;font-size:14px;color:#9aa5b8;}.ap-foot i{margin-right:6px;color:#f97316;}',
+        '.ap-actions{margin:0 !important;padding:14px 22px 20px !important;justify-content:flex-end !important;gap:10px;}',
+        '.ap-btn{border:0;border-radius:8px;padding:11px 28px;font-weight:700;font-size:15px;cursor:pointer;font-family:inherit;}',
+        '.ap-btn-red{background:#e53935;color:#fff;}.ap-btn-red:hover{background:#c62d29;}',
+        '.ap-btn-orange{background:#f97316;color:#fff;}.ap-btn-orange:hover{background:#dc6410;}',
+        '.ap-btn-extend{background:#f97316;color:#fff;}.ap-btn-extend:hover{background:#dc6410;}',
+        '.ap-btn-later{background:transparent;color:#c4ccdb;border:1px solid rgba(255,255,255,.18);}.ap-btn-later:hover{background:rgba(255,255,255,.07);}',
+        '@media (max-width:560px){.ap-row{flex-wrap:wrap;}.ap-note{flex-basis:100%;}}'
+    ].join('');
+    document.head.appendChild(st);
+}
+
 function renderBellNotifications(data) {
     const list = document.getElementById('notification-list-bell');
     const badge = document.getElementById('notification-count-bell');
     const label = document.getElementById('notification-label-bell');
     if (!list) return;
+    const overdue = data.overdueCheckouts || [];
+    const missed = data.missedArrivals || [];
 
     const items = [];
     (data.checkIns || []).forEach(function (b) {
@@ -3020,21 +3177,25 @@ function renderBellNotifications(data) {
         bellDismissed = false;
     }
 
+    // the badge: what is new (until the bell is opened) plus the overdue guests, which stay until they are checked out
+    const unread = (items.length > 0 && !bellDismissed) ? items.length : 0;
+    const alerts = unread + overdue.length + missed.length;
     if (badge) {
-        if (items.length > 0 && !bellDismissed) { badge.textContent = items.length; badge.style.display = 'inline-block'; }
+        if (alerts > 0) { badge.textContent = alerts; badge.style.display = 'inline-block'; }
         else badge.style.display = 'none';
     }
     if (label) {
-        if (items.length > 0 && !bellDismissed) { label.textContent = 'New ' + items.length; label.style.display = 'inline-block'; }
+        if (alerts > 0) { label.textContent = 'New ' + alerts; label.style.display = 'inline-block'; }
         else label.style.display = 'none';
     }
+    warnAboutOverdue(overdue, missed, data.pendingDecisions || []);
 
-    if (!items.length) {
+    if (!items.length && !overdue.length && !missed.length) {
         list.innerHTML = '<li class="notification-empty"><a href="javascript:;">Nothing scheduled for today.</a></li>';
         return;
     }
 
-    list.innerHTML = items.map(function (item) {
+    list.innerHTML = overdue.map(overdueItemHtml).join('') + missed.map(missedItemHtml).join('') + items.map(function (item) {
         return '<li><a href="javascript:;" onclick="navbarGotoDashboard(\'' + item.url + '\')">'
             + '<span class="time">' + item.time + '</span>'
             + '<span class="details"><span class="notification-icon circle ' + item.color + '"><i class="fa ' + item.icon + '"></i></span>' + item.text + '</span>'
@@ -3106,6 +3267,9 @@ function fetchNavbarNotifications() {
 
 fetchNavbarNotifications();
 setInterval(fetchNavbarNotifications, 60000);
+// A booking window just closed (the Check out / Extend of the notice was done): look again soon, so the next guest of the list comes up at once
+// instead of after the next minute (the popup itself still keeps its own rules: new guests at once, the same ones every 30 minutes).
+document.addEventListener('hidden.bs.modal', function () { setTimeout(fetchNavbarNotifications, 2000); });
 
 //logout
 function logout() {

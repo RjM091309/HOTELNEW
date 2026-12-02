@@ -346,6 +346,11 @@ function handleEventClick(info) {
       // A checked-out booking opens the same booking details (read-only: its bill, payments and any balance still owed).
       window.openRoomMenuModal(bookingId, event);
       break;
+
+    case 'out-pending':
+      // "Pending" (not checked out, the guest is outside): the same booking details, where it is checked out. It is NOT a reservation: no Check in.
+      window.openRoomMenuModal(bookingId, event);
+      break;
       
     case 'pending': {
       // Hold-pending reservations have no meaningful check-in status yet, so
@@ -441,6 +446,23 @@ function applyNeonBar(el, color) {
   el.style.removeProperty('text-shadow');
 }
 
+// A blocked room (a guest is still checked in past the check-out day): its other bookings sit BEHIND the blackout and cannot be touched,
+// only the guest who has to be checked out stays on top and clickable. Called when a bar is drawn and again when the rooms are asked again.
+function applyBlockedRoomClasses(event, el) {
+  try {
+    const room = event.getResources()[0];
+    const od = room && room.extendedProps && room.extendedProps.overdue;
+    const harnessEl = el.closest('.fc-timeline-event-harness');
+    if (harnessEl) {
+      // the booking that has to be resolved stays on top (a guest to check out, every reservation that has to be checked in or cancelled)
+      const owner = !!od && (String(od.bookingId) === String(event.id) || !!(event.extendedProps && event.extendedProps.missedArrival));
+      harnessEl.classList.toggle('overdue-owner', owner);
+      harnessEl.classList.toggle('blocked-room-event', !!od && !owner);
+    }
+  } catch (e) { /* the room still shows */ }
+}
+window.applyBlockedRoomClasses = applyBlockedRoomClasses;
+
 function applyCompositeStatusStyles(event, el) {
   try {
     const bookingStatus = event.extendedProps?.bookingStatus;
@@ -474,6 +496,8 @@ function applyCompositeStatusStyles(event, el) {
       fillColor = isFullyPaid ? CHECKIN_PAID_COLOR : CHECKIN_UNPAID_COLOR;
     } else if (bookingStatus === 'check-Out') {
       fillColor = isFullyPaid ? CHECKOUT_PAID_COLOR : CHECKOUT_UNPAID_COLOR;
+    } else if (bookingStatus === 'out-pending') {
+      fillColor = '#7b6fa8';   // Pending: not checked out, the guest is outside / waiting
     } else {
       fillColor = event.backgroundColor || '';
     }
@@ -574,9 +598,24 @@ function applySideIndicatorAccents(event, el) {
   }
 }
 
+// A 1-night booking is a narrow bar (one day wide): there is no room for an icon or a long name on it.
+function isOneNightBar(event) {
+  if (!event || !event.start || !event.end) return false;
+  return (new Date(event.end) - new Date(event.start)) / 3600000 <= 26;   // 3 PM to 12 noon the next day is 21 hours
+}
+
+// What is written on the bar: the full name, except on a 1-night bar where only the first name fits ("AG - " leaves out; the hover shows everything).
+function barTitle(event) {
+  const title = String(event.title || '');
+  if (/^(AG - )?Maintenance$/.test(title)) return 'Out of order';
+  if (!isOneNightBar(event)) return title;
+  const first = title.replace(/^AG - /, '').trim().split(/\s+/)[0];
+  return first || title;
+}
+
 function applyPickupIndicator(event, el) {
   try {
-    const hasPickup = !!event.extendedProps?.hasPickup;
+    const hasPickup = !!event.extendedProps?.hasPickup && !isOneNightBar(event);   // (not on a 1-night bar: the icon would sit on the name)
     const existing = el.querySelector('.pickup-service-indicator');
 
     if (!hasPickup) {
@@ -617,7 +656,7 @@ function syncEventNameOverlay(event, el) {
       ov.className = 'event-name-overlay';
       harness.appendChild(ov);
     }
-    ov.textContent = event.title || '';
+    ov.textContent = barTitle(event);
     el.classList.add('has-name-overlay');
   } catch (e) {
     // ignore
@@ -1077,6 +1116,40 @@ function handleEventDidMount(info) {
     }
   } catch (e) {}
 
+  applyBlockedRoomClasses(info.event, info.el);
+
+  // A guest who is still checked in although the check-out day has passed: a red label beside the bar says so (click it to open the booking).
+  try {
+    const harnessTag = info.el.closest('.fc-timeline-event-harness');
+    if (harnessTag) {
+      const endDay = info.event.end ? new Date(info.event.end) : null;
+      if (endDay) endDay.setHours(0, 0, 0, 0);
+      const today = typeof window.hotelDayStart === 'function' ? window.hotelDayStart() : null;
+      const need = info.event.extendedProps.bookingStatus === 'check-In' && endDay && today && endDay < today;
+      // a reservation that was never checked in (Clark Central): NEED TO CHECK IN while the stay runs, NO-SHOW? once it is over
+      const missed = !need && !!info.event.extendedProps.missedArrival;
+      const noShow = missed && !!info.event.extendedProps.missedStayOver;
+      const waiting = info.event.extendedProps.bookingStatus === 'out-pending';   // "Pending": not checked out, the guest is outside
+      const tagText = need ? 'NEED TO CHECK OUT' : (missed ? (noShow ? 'NO-SHOW?' : 'NEED TO CHECK IN') : (waiting ? 'PENDING' : ''));
+      let tag = harnessTag.querySelector(':scope > .need-checkout-tag');
+      if (!tagText) { if (tag) tag.remove(); }
+      else if (tag) {
+        tag.textContent = tagText;
+        tag.classList.toggle('need-checkin-tag', missed);
+        tag.classList.toggle('pending-tag', waiting);
+      }
+      else if (tagText) {
+        tag = document.createElement('div');
+        tag.className = 'need-checkout-tag' + (missed ? ' need-checkin-tag' : '') + (waiting ? ' pending-tag' : '');
+        tag.textContent = tagText;
+        tag.title = need ? 'Still checked in although the check-out day has passed. Click to open the booking and check them out.'
+          : (noShow ? 'The arrival day has passed and the stay is over: nobody checked in. Click to open the booking and cancel it as a no-show.' : 'The arrival day has passed and the guest is not checked in. Click to open the booking: check them in or cancel it.');
+        tag.addEventListener('click', (ev) => { ev.stopPropagation(); if (typeof window.openRoomMenuModal === 'function') window.openRoomMenuModal(info.event.id, info.event); });
+        harnessTag.appendChild(tag);
+      }
+    }
+  } catch (e) { /* the bar still shows */ }
+
   // Improve title readability with a top-aligned parallelogram chip overlay
   try {
     // Hide/remove FullCalendar's default title to avoid duplicates
@@ -1103,13 +1176,13 @@ function handleEventDidMount(info) {
       chip.className = 'event-title-chip';
       chip.style.visibility = hasOverlay ? 'hidden' : '';
       const span = document.createElement('span');
-      span.textContent = (/^(AG - )?Maintenance$/.test(String(info.event.title || ''))) ? 'Out of order' : (info.event.title || '');
+      span.textContent = barTitle(info.event);
       chip.appendChild(span);
       info.el.appendChild(chip);
     } else {
       existing.style.visibility = hasOverlay ? 'hidden' : '';
       const span = existing.querySelector('span') || document.createElement('span');
-      span.textContent = (/^(AG - )?Maintenance$/.test(String(info.event.title || ''))) ? 'Out of order' : (info.event.title || '');
+      span.textContent = barTitle(info.event);
       if (!existing.contains(span)) existing.appendChild(span);
     }
   } catch (e) {

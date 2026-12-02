@@ -264,7 +264,7 @@ function proceedWithUpdate(info, newStart, newEnd, targetRoom, bookingId) {
       })
     .then(response => response.json())
     .then(data => {
-      if (data.message) {
+      if (data.success !== false && data.message) {
         // Close the loading modal first
         Swal.close();
         
@@ -308,7 +308,7 @@ function proceedWithUpdate(info, newStart, newEnd, targetRoom, bookingId) {
         // Error from server
         Swal.fire({
           title: 'Transfer Failed',
-          text: data.error || 'Failed to transfer room. Please try again.',
+          text: data.error || data.message || 'Failed to transfer room. Please try again.',
           icon: 'error',
           confirmButtonText: 'OK'
         });

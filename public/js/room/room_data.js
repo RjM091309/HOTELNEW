@@ -504,6 +504,9 @@ function populateEditRoomForm(room) {
     $('#editRoomType').val(room.ROOM_TYPE_NAME || '');
     $('#editRoomType').attr('data-value', room.ROOM_TYPE_ID);
     $('#editRoomStatus').val(ROOM_STATUS_NAMES[String(room.ROOM_STATUS)] || '').attr('data-value', room.ROOM_STATUS).closest('.mdl-textfield').addClass('is-dirty');
+    // a room with a guest checked in is locked on Occupied (it changes by checking the guest out); any other room has the normal list
+    $('#editRoomStatus').closest('.mdl-textfield').css({ 'pointer-events': room.HAS_GUEST ? 'none' : '', opacity: room.HAS_GUEST ? '.6' : '' })
+        .attr('title', room.HAS_GUEST ? 'A guest is checked in: check the guest out to change this' : '');
     $('#editRoomBed').val(room.ROOM_BED);
     // the Room View shows its name (Condo View / Mountain View), the number is kept in data-value
     $('#editRoomView').val(ROOM_VIEW_NAMES[String(room.ROOM_VIEW)] || (room.ROOM_VIEW == null ? '' : String(room.ROOM_VIEW))).attr('data-value', room.ROOM_VIEW).closest('.mdl-textfield').addClass('is-dirty');

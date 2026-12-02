@@ -22,6 +22,13 @@ const ROOM_LOG_FIELDS = [
   ['ROOM_VIEW', 'View', (v) => ({ 1: 'Condo View', 2: 'Mountain View' }[v] || `View ${v}`)],
   ['ROOM_DESCRIPTION', 'Description']
 ];
+// A room is Occupied only while a guest is checked in to it: that status comes from the check-in, never from this form.
+const OCCUPIED_BY_CHECK_IN_ONLY = 'A room becomes Occupied only when a guest is checked in to it. Check the guest in from the booking.';
+async function guestCheckedInTo(roomId) {
+  const rows = await require('../config/database').queryDatabasePromise(
+    "SELECT 1 FROM booking WHERE ROOM_ID = ? AND ACTIVE = 1 AND COALESCE(IS_CANCELLED, 0) = 0 AND BOOKING_STATUS = 'check-In' LIMIT 1", [roomId]);
+  return rows.length > 0;
+}
 const readRoomForLog = (id, propertyId) => RoomModel.getRoomById(id, propertyId).catch(() => null);
 const amenityKey = (list) => (list || []).map((a) => String((a && a.IDNo) || a)).sort().join(',');
 
@@ -166,9 +173,11 @@ class RoomController {
       const room = await RoomModel.getRoomById(id, req.propertyId);
       
       if (room) {
+        let hasGuest = false;
+        try { hasGuest = String(room.ROOM_STATUS) === '2' && await guestCheckedInTo(room.IDNo); } catch (e) { /* the form just does not lock */ }
         res.json({
           success: true,
-          data: room
+          data: { ...room, HAS_GUEST: hasGuest }
         });
       } else {
         res.status(404).json({
@@ -208,6 +217,8 @@ class RoomController {
           ROOM_DESCRIPTION,
           AMENITIES
         } = req.body;
+
+        if (String(ROOM_STATUS) === '2') return res.status(400).json({ success: false, message: OCCUPIED_BY_CHECK_IN_ONLY });
 
         // A field the property does not use (property.HIDDEN_ROOM_FIELDS) is not asked for: it gets a neutral value.
         const hideField = typeof res.locals.hideRoomField === 'function' ? res.locals.hideRoomField : () => false;
@@ -328,6 +339,12 @@ class RoomController {
         const editedBy = req.user ? req.user.userId : req.session.userId;
 
         const before = await readRoomForLog(IDNo, req.propertyId);
+        // Occupied cannot be set here, and a room with a guest checked in cannot be taken out of Occupied here (check the guest out instead)
+        const wasOccupied = !!before && String(before.ROOM_STATUS) === '2';
+        if (String(ROOM_STATUS) === '2' && !wasOccupied) return res.status(400).json({ success: false, message: OCCUPIED_BY_CHECK_IN_ONLY });
+        if (wasOccupied && String(ROOM_STATUS) !== '2' && await guestCheckedInTo(IDNo)) {
+          return res.status(400).json({ success: false, message: 'A guest is checked in to this room, so its status cannot be changed here. Check the guest out first.' });
+        }
         const result = await RoomModel.updateRoom(
           IDNo, ROOM_TYPE_ID, ROOM_NUMBER, ROOM_STATUS,
           roomMax, roomBed, roomSize, ROOM_VIEW,

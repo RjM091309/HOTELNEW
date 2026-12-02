@@ -1,6 +1,8 @@
 // Calendar "Move Rooms": several bookings change rooms at once. All of them move or none does.
 // Only the room changes - dates, prices and payments stay as they are.
 const { pool } = require('../config/database');
+const ActivityLogModel = require('./activityLogModel');
+const { notifiesProperty, findOverdueRoom, leaveMessage, settleLock, settleFirst } = require('../helpers/overdueRooms');
 
 const MOVABLE = ['pending', 'check-In'];
 
@@ -29,7 +31,7 @@ function pairProblem(a, b) {
 }
 
 // moving: the bookings being moved, each with newRoomId. staying: every other booking of the target rooms. rooms: Map id -> room row.
-function findProblems(moving, staying, rooms, propertyId) {
+function findProblems(moving, staying, rooms, propertyId, missedOn = false) {
   const problems = [];
   const add = (b, message) => problems.push({ bookingId: b.id, guest: b.guest, message });
 
@@ -39,6 +41,14 @@ function findProblems(moving, staying, rooms, propertyId) {
     if (!room || Number(room.ACTIVE) !== 1 || Number(room.PROPERTY_ID) !== Number(propertyId)) return add(b, 'that room does not exist');
     if (String(room.ROOM_STATUS) === '3') return add(b, `Room ${room.ROOM_NUMBER} is Out of order`);
     if (String(room.ROOM_STATUS) === '5') return add(b, `Room ${room.ROOM_NUMBER} is a Tenant room`);
+    // a guest who is still checked in past the check-out day blocks the room until they are checked out
+    const hotelDay = new Date(Date.now() - 6 * 3600 * 1000);
+    const dayKey = `${hotelDay.getFullYear()}-${String(hotelDay.getMonth() + 1).padStart(2, '0')}-${String(hotelDay.getDate()).padStart(2, '0')}`;
+    const overdue = staying.find((o) => Number(o.roomId) === Number(b.newRoomId) && o.status === 'check-In' && o.outDay < dayKey);
+    if (overdue) return add(b, `Room ${room.ROOM_NUMBER} is blocked: ${overdue.guest} is still checked in (check-out day was ${overdue.outDay}). Check them out first`);
+    // (Clark Central) a reservation whose arrival day has passed without a check-in blocks the room until it is checked in or cancelled
+    const missed = missedOn && staying.find((o) => Number(o.roomId) === Number(b.newRoomId) && o.status === 'pending' && !Number(o.hold) && o.inDay < dayKey);
+    if (missed) return add(b, `Room ${room.ROOM_NUMBER} is blocked: the reservation of ${missed.guest} (arrival ${missed.inDay}) was never checked in. Check them in or cancel it first`);
 
     staying.filter((o) => Number(o.roomId) === Number(b.newRoomId)).forEach((o) => {
       const why = pairProblem(b, o);
@@ -57,7 +67,7 @@ function findProblems(moving, staying, rooms, propertyId) {
 
 const BOOKING_COLUMNS = `b.IDNo AS id, b.ROOM_ID AS roomId, b.BOOKING_STATUS AS status,
   DATE_FORMAT(b.CHECK_IN_DATE, '%Y-%m-%d') AS inDay, DATE_FORMAT(b.CHECK_OUT_DATE, '%Y-%m-%d') AS outDay,
-  COALESCE(b.CHECK_IN_STATUS, 1) AS checkInStatus, COALESCE(b.LATE_CHECKOUT, 0) AS lateCheckout,
+  COALESCE(b.CHECK_IN_STATUS, 1) AS checkInStatus, COALESCE(b.LATE_CHECKOUT, 0) AS lateCheckout, COALESCE(b.HOLD_PENDING, 0) AS hold,
   COALESCE(c.NAME, 'Guest') AS guest, r.ROOM_NUMBER AS roomNumber`;
 
 class RoomMoveModel {
@@ -103,7 +113,14 @@ class RoomMoveModel {
       );
 
       const rooms = new Map(roomRows.map((r) => [Number(r.IDNo), r]));
-      const problems = findProblems(moving, staying, rooms, propertyId);
+      const problems = findProblems(moving, staying, rooms, propertyId, await notifiesProperty(propertyId));
+      // a booking cannot be moved OUT of a room that is blocked by another booking either
+      for (const b of moving) {
+        const own = await settleLock(b.id);
+        if (own) { problems.push({ bookingId: b.id, guest: b.guest, message: settleFirst(own) }); continue; }
+        const hit = await findOverdueRoom({ roomIds: [b.roomId], excludeBookingId: b.id, propertyId });
+        if (hit) problems.push({ bookingId: b.id, guest: b.guest, message: leaveMessage(hit) });
+      }
       const summary = moving.map((b) => ({
         bookingId: b.id,
         guest: b.guest,
@@ -133,7 +150,10 @@ class RoomMoveModel {
       }
       // guests who are checked in take their room status with them: the room they are in = Occupied, a room they left = Cleaning
       const touched = [...new Set(moving.filter((b) => b.status === 'check-In').flatMap((b) => [b.roomId, b.newRoomId]))].filter(Boolean);
+      let beforeStatus = new Map();
       if (touched.length) {
+        const [before] = await conn.query('SELECT IDNo, ROOM_NUMBER, ROOM_STATUS, PROPERTY_ID FROM room WHERE IDNo IN (?)', [touched]);
+        beforeStatus = new Map(before.map((r) => [r.IDNo, r]));
         await conn.query(
           `UPDATE room r SET r.ROOM_STATUS = CASE
              WHEN EXISTS (SELECT 1 FROM booking b WHERE b.ROOM_ID = r.IDNo AND b.ACTIVE = 1 AND COALESCE(b.IS_CANCELLED, 0) = 0 AND b.BOOKING_STATUS = 'check-In') THEN 2
@@ -146,6 +166,25 @@ class RoomMoveModel {
       }
 
       await conn.commit();
+      // every room status this changed goes in the Activity Log (after the commit, so only what really happened)
+      if (touched.length) {
+        try {
+          const [after] = await pool.promise().query('SELECT IDNo, ROOM_STATUS FROM room WHERE IDNo IN (?)', [touched]);
+          const names = { 1: 'Available', 2: 'Occupied', 3: 'Out of order', 4: 'Cleaning', 5: 'Tenant' };
+          for (const now of after) {
+            const was = beforeStatus.get(now.IDNo);
+            if (!was || Number(was.ROOM_STATUS) === Number(now.ROOM_STATUS)) continue;
+            const guest = moving.find((b) => b.status === 'check-In' && (b.newRoomId === now.IDNo || b.roomId === now.IDNo));
+            await ActivityLogModel.log({
+              module: 'room', action: 'ROOM_STATUS_UPDATE', bookingId: guest ? guest.id : null, userId: Number(userId) || null, propertyId: was.PROPERTY_ID,
+              description: `Room status changed — Room ${was.ROOM_NUMBER}: ${names[Number(was.ROOM_STATUS)]} → ${names[Number(now.ROOM_STATUS)]}${guest ? ` · ${guest.guest} · Booking #${guest.id}` : ''} (Move Rooms tool)`,
+              newData: { room: was.ROOM_NUMBER, from: names[Number(was.ROOM_STATUS)], to: names[Number(now.ROOM_STATUS)], via: 'Move Rooms tool' }
+            });
+          }
+        } catch (error) {
+          console.warn('Move Rooms: room status log skipped:', error.message);
+        }
+      }
       return { success: true, moves: summary, problems: [] };
     } catch (error) {
       await conn.rollback();

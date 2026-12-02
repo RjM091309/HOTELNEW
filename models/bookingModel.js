@@ -1,10 +1,12 @@
 const { queryDatabasePromise, pool } = require('../config/database');
+const { notOverdueSql, findOverdueRoom, checkInBlockedBy } = require('../helpers/overdueRooms');
 const CalendarModel = require('./calendarModel');
 const { loadPropertyLogoDataUri, loadPropertyInfo } = require('../helpers/propertyBranding');
 const { getMasterGroupMates } = require('../helpers/masterBilling');
 const { isPerNightService, isUnpricedBed, syncPerNightServices, addPerNightService } = require('../utils/perNightServices');
 const { nightRatesToSave } = require('../utils/bookedNightRates');
 const { countedRoom, syncMasterRoomCharge } = require('../utils/cancelledRooms');
+const { occupyRoom } = require('../helpers/roomOccupancy');
 
 class BookingModel {
 
@@ -15,7 +17,7 @@ class BookingModel {
   // A room whose status is "Out of order" (3) or "Tenant" (5, rented out: works like Out of order), set in the Rooms menu, cannot be booked.
   // Returns { roomId, roomNumber, label } of the first one found (label = 'Out of order' or 'Tenant'), or null.
   // excludeGroupId: rooms that are already part of that group are not counted (editing a group that was booked before the room went out of order).
-  static async findOutOfOrderRoom({ roomIds = [], roomNumbers = [], propertyId = null, excludeGroupId = null } = {}) {
+  static async findOutOfOrderRoom({ roomIds = [], roomNumbers = [], propertyId = null, excludeGroupId = null, excludeBookingId = null } = {}) {
     const ids = (roomIds || []).map((x) => parseInt(x, 10)).filter((x) => Number.isInteger(x));
     const nums = (roomNumbers || []).map((x) => String(x == null ? '' : x).trim()).filter(Boolean);
     if (!ids.length && !nums.length) return null;
@@ -27,7 +29,10 @@ class BookingModel {
     if (propertyId) { sql += ' AND r.PROPERTY_ID = ?'; params.push(propertyId); }
     if (excludeGroupId) { sql += ' AND r.IDNo NOT IN (SELECT ROOM_ID FROM booking WHERE GROUP_BOOKING_ID = ? AND ACTIVE = 1)'; params.push(excludeGroupId); }
     const rows = await queryDatabasePromise(sql + ' LIMIT 1', params);
-    return rows.length ? { roomId: rows[0].IDNo, roomNumber: rows[0].ROOM_NUMBER, label: String(rows[0].ROOM_STATUS) === '5' ? 'Tenant' : 'Out of order' } : null;
+    if (rows.length) return { roomId: rows[0].IDNo, roomNumber: rows[0].ROOM_NUMBER, label: String(rows[0].ROOM_STATUS) === '5' ? 'Tenant' : 'Out of order' };
+    // a room that still has an OVERDUE guest (checked in, check-out day passed) is blocked as well until that guest is checked out
+    const overdue = await findOverdueRoom({ roomIds: ids, roomNumbers: nums, propertyId, excludeBookingId, excludeGroupId });
+    return overdue ? { roomId: overdue.roomId, roomNumber: overdue.roomNumber, label: overdue.label, message: overdue.message, overdue: true } : null;
   }
 
   static async findEarlyCheckInConflict(roomId, checkOutDate, excludeBookingId = null) {
@@ -781,8 +786,14 @@ class BookingModel {
   // below, so this can never touch a booking/room from another property.
   static async updateBookingStatus(params) {
     const { bookingID, status, lateCheckOut, roomStatus, propertyId } = params;
-    
+
     try {
+      // another guest of this room is overdue (checked in past the check-out day): this booking cannot be checked in until they are out
+      if (status === 'check-In') {
+        const blockedBy = await checkInBlockedBy(bookingID);
+        if (blockedBy) throw new Error(blockedBy);
+      }
+
       // Get connection from pool for transaction
       const connection = await new Promise((resolve, reject) => {
         pool.getConnection((err, conn) => {
@@ -875,9 +886,10 @@ class BookingModel {
 
         // Step 2: Update room status if applicable
         if (roomStatus !== null) {
+          // a room that still has a checked-in guest stays Occupied, whatever happens to this booking
           const updateRoomQuery = `
             UPDATE room
-            SET ROOM_STATUS = ?
+            SET ROOM_STATUS = CASE WHEN EXISTS (SELECT 1 FROM booking bx WHERE bx.ROOM_ID = room.IDNo AND bx.ACTIVE = 1 AND COALESCE(bx.IS_CANCELLED, 0) = 0 AND bx.BOOKING_STATUS = 'check-In') THEN 2 ELSE ? END
             WHERE IDNo = (SELECT ROOM_ID FROM booking WHERE IDNo = ? ${propertyId ? 'AND PROPERTY_ID = ?' : ''});
           `;
           const updateRoomParams = propertyId ? [roomStatus, bookingID, propertyId] : [roomStatus, bookingID];
@@ -1683,8 +1695,20 @@ class BookingModel {
   // Get rooms by floor
   // NOTE: propertyId is optional for backward compatibility; when supplied
   // it keeps the room picker from offering another property's rooms.
-  static async getRoomsByFloor(floor, propertyId) {
+  static async getRoomsByFloor(floor, propertyId, { view = null, bed = null, type = null, checkIn = null, checkOut = null } = {}) {
     try {
+      const params = [floor];
+      let extra = '';
+      if (propertyId) { extra += ' AND PROPERTY_ID = ?'; params.push(propertyId); }
+      if (/^[12]$/.test(String(view || ''))) { extra += ' AND ROOM_VIEW = ?'; params.push(Number(view)); }   // Room View: 1 Condo, 2 Mountain
+      if (/^[12]$/.test(String(bed || ''))) { extra += ' AND ROOM_BED = ?'; params.push(Number(bed)); }        // (bed number)
+      if (/^\d+$/.test(String(type || ''))) { extra += ' AND ROOM_TYPE_ID = ?'; params.push(Number(type)); }    // Bed Type = the room category (King, Queen, VIP...)
+      // free for the dates (when given): nobody holds the room for any night of the stay (a check-out on the arrival day is fine)
+      if (/^\d{4}-\d{2}-\d{2}$/.test(String(checkIn || '')) && /^\d{4}-\d{2}-\d{2}$/.test(String(checkOut || ''))) {
+        extra += ` AND NOT EXISTS (SELECT 1 FROM booking bk WHERE bk.ROOM_ID = room.IDNo AND bk.ACTIVE = 1 AND COALESCE(bk.IS_CANCELLED, 0) = 0
+                     AND bk.BOOKING_STATUS IN ('pending', 'check-In') AND DATE(bk.CHECK_IN_DATE) < ? AND DATE(bk.CHECK_OUT_DATE) > ?)`;
+        params.push(checkOut, checkIn);
+      }
       const query = `
         SELECT
           IDNo AS room_id,
@@ -1694,11 +1718,13 @@ class BookingModel {
         WHERE
           ACTIVE = 1
           AND ROOM_STATUS NOT IN (3, 5)
+          AND ${notOverdueSql('room')}
           AND ROOM_FLOOR = ?
-          ${propertyId ? 'AND PROPERTY_ID = ?' : ''};
+          ${extra}
+        ORDER BY ROOM_NUMBER ASC;
       `;
 
-      const results = await queryDatabasePromise(query, propertyId ? [floor, propertyId] : [floor]);
+      const results = await queryDatabasePromise(query, params);
       return results;
     } catch (error) {
       console.error('Error in getRoomsByFloor:', error);
@@ -5267,7 +5293,7 @@ class BookingModel {
         LEFT JOIN booking b ON r.IDNo = b.ROOM_ID
             AND DATE(b.CHECK_IN_DATE) < ?
             AND DATE(b.CHECK_OUT_DATE) > ?
-        WHERE r.ROOM_STATUS NOT IN (3, 5)
+        WHERE r.ROOM_STATUS NOT IN (3, 5) AND ${notOverdueSql('r')}
           AND r.ACTIVE = 1
           AND (b.ROOM_ID IS NULL OR DATE(b.CHECK_OUT_DATE) = ?)
           ${propertyId ? 'AND r.PROPERTY_ID = ?' : ''}
@@ -10137,7 +10163,7 @@ class BookingModel {
         AND DATE(b.CHECK_IN_DATE) < ?
         AND DATE(b.CHECK_OUT_DATE) > ?
         AND (b.IS_CANCELLED IS NULL OR b.IS_CANCELLED != 1)
-    WHERE r.ROOM_STATUS NOT IN (3, 5)
+    WHERE r.ROOM_STATUS NOT IN (3, 5) AND ${notOverdueSql('r')}
       AND (b.ROOM_ID IS NULL OR DATE(b.CHECK_OUT_DATE) = ?)
       ${bedCount ? 'AND r.ROOM_BED = ?' : ''}
       ${propertyId ? 'AND r.PROPERTY_ID = ?' : ''}
@@ -10208,14 +10234,8 @@ class BookingModel {
         };
       }
 
-      // Update room status to occupied
-      const updateRoomQuery = `
-        UPDATE room 
-        SET ROOM_STATUS = 2 
-        WHERE IDNo = ? AND ACTIVE = 1
-      `;
-      
-      await queryDatabasePromise(updateRoomQuery, [roomId]);
+      // The room goes Occupied only when the guest is checked in. Assigning a room to a reservation does not put anybody in it.
+      await occupyRoom({ bookingId, roomId, userId: encodedBy, via: 'Assigned a room to a reservation' });
 
       // Update billing to include room charge
       const updateBillingQuery = `
@@ -11311,7 +11331,7 @@ class BookingModel {
              ) AS checkinType
       FROM room r
       JOIN room_type rt ON r.ROOM_TYPE_ID = rt.IDNo
-      WHERE r.ROOM_STATUS NOT IN (3, 5)
+      WHERE r.ROOM_STATUS NOT IN (3, 5) AND ${notOverdueSql('r')}
         ${propertyId ? 'AND r.PROPERTY_ID = ?' : ''}
         AND NOT EXISTS (
           SELECT 1 FROM booking b
@@ -11456,20 +11476,27 @@ class BookingModel {
       // COLUMN applies, not a separate add-on charge). This replaced an
       // older per-room-availability-based "mode price" estimate pulled from
       // room_season_price, which had no breakfast dimension.
-      const kingRooms = filteredRooms.filter(r => parseInt(r.ROOM_BED, 10) === 1);
-      const queenRooms = filteredRooms.filter(r => parseInt(r.ROOM_BED, 10) === 2);
-
+      // by room CATEGORY (King Bedroom / Queen Bedroom, and the other categories next to them: the VIP ones of Clark Central);
+      // a property without those categories keeps counting by the bed number
+      const { kingTypeId, queenTypeId } = await RoomRatesModel.getBedRoomTypeIds(propertyId);
+      const byCategory = kingTypeId != null && queenTypeId != null;
+      const kingRooms = byCategory ? filteredRooms.filter(r => String(r.ROOM_TYPE_ID) === String(kingTypeId)) : filteredRooms.filter(r => parseInt(r.ROOM_BED, 10) === 1);
+      const queenRooms = byCategory ? filteredRooms.filter(r => String(r.ROOM_TYPE_ID) === String(queenTypeId)) : filteredRooms.filter(r => parseInt(r.ROOM_BED, 10) === 2);
+      // (the rates of THIS property: without its id the first King / Queen category of any property was used - Main Hotel's)
       const rates = await RoomRatesModel.getRoomCheckerRates({
         startDate: moment(formattedStartDate, 'YYYY-MM-DD').toDate(),
         endDate: moment(formattedEndDate, 'YYYY-MM-DD').toDate(),
         category: category || 'walk_in',
-        breakfast: breakfast || 'no'
+        breakfast: breakfast || 'no',
+        propertyId
       });
 
       return {
         success: true,
         single: kingRooms.length,
         double: queenRooms.length,
+        // the other categories (VIP): how many are free for the whole range + their own rates
+        extra: (rates.extra || []).map((x) => ({ ...x, count: filteredRooms.filter(r => String(r.ROOM_TYPE_ID) === String(x.id)).length })),
         kingRate: rates.kingNightlyRate,
         kingTotal: rates.kingTotal,
         kingWeekdayRate: rates.kingWeekdayRate,
@@ -11704,6 +11731,7 @@ class BookingModel {
         JOIN room_type rt ON r.ROOM_TYPE_ID = rt.IDNo
         WHERE r.IDNo IN (?)
           AND r.ROOM_STATUS NOT IN (3, 5)
+          AND ${notOverdueSql('r')}
           ${propertyId ? 'AND r.PROPERTY_ID = ?' : ''}
         ORDER BY CAST(r.ROOM_NUMBER AS UNSIGNED)
       `;
@@ -11850,7 +11878,7 @@ class BookingModel {
                ) AS checkinType
         FROM room r
         JOIN room_type rt ON r.ROOM_TYPE_ID = rt.IDNo
-        WHERE r.ROOM_STATUS NOT IN (3, 5)
+        WHERE r.ROOM_STATUS NOT IN (3, 5) AND ${notOverdueSql('r')}
           ${propertyId ? 'AND r.PROPERTY_ID = ?' : ''}
           AND (
             -- Only include rooms that are currently assigned to the excluded group booking

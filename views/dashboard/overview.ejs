@@ -155,7 +155,7 @@
   <div class="ov-grid" id="ovGrid"></div>
 </div>
 
-<script src="/js/dashboard/building3d.js?v=73"></script>
+<script src="/js/dashboard/building3d.js?v=82"></script>
 <script>
 (function () {
   var INITIAL = <%- JSON.stringify(cards || []).replace(/</g, '\\u003c') %>;
@@ -219,13 +219,13 @@
     return head +
       '<div class="ov-section"><div class="ov-section-title ov-a">Reservation</div><div class="ov-tiles">' +
         tile('Occupied', 'fa-bed', res.occupied, 'accent', 'of ' + r.total + ' rooms', pct(res.occupied, r.total)) +
-        tile('Check-in', 'fa-sign-in-alt', res.checkIn.total, 'good', res.checkIn.done ? res.checkIn.done + ' already in' : 'still to arrive', pct(res.checkIn.done, res.checkIn.planned), 'arrivals') +
+        tile('Check-in', 'fa-sign-in-alt', res.checkIn.total, 'good', 'still to arrive', pct(res.checkIn.done, res.checkIn.planned), 'arrivals') +
         tile('Check-out', 'fa-sign-out-alt', res.checkOut.total, 'info', res.checkOut.done ? res.checkOut.done + ' already out' : 'still to leave', pct(res.checkOut.done, res.checkOut.planned), 'departures') +
       '</div></div>' +
       '<div class="ov-section"><div class="ov-section-title ov-a">Housekeeping</div><div class="ov-tiles">' +
         tile('Available', 'fa-check-circle', hk.available, 'good', 'ready to sell', null) +
-        tile('Dirty', 'fa-broom', hk.dirty, 'warn', hk.dirty ? 'to clean' : 'all clean', null) +
-        tile('Out of order', 'fa-ban', hk.outOfOrder, 'bad', hk.outOfOrder ? 'maintenance' : 'none', null) +
+        tile('Dirty', 'fa-broom', hk.dirty, 'warn', hk.dirty ? 'to clean' : 'all clean', null, hk.dirty ? 'dirty' : null) +
+        tile('Out of order', 'fa-ban', hk.outOfOrder, 'bad', hk.outOfOrder ? 'maintenance' : 'none', null, hk.outOfOrder ? 'ooo' : null) +
       '</div></div>' +
       chartHtml +
       (d.building ? '' : '<div class="ov-occ ov-a"><div class="ov-occ-row"><span>Occupancy</span><span><b>' + r.occupancyPct + '%</b> &middot; ' + r.occupied + ' / ' + r.total + '</span></div><div class="ov-occ-track"><span data-w="' + r.occupancyPct + '"></span></div></div>') +

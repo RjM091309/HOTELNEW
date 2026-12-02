@@ -587,6 +587,11 @@ class BookingController {
     try {
       const { BookingID, status, lateCheckOut } = req.body;
 
+      if (status === 'check-Out') {
+        const frozen = await require('../helpers/overdueRooms').frozenBy(BookingID);
+        if (frozen) return res.status(409).json({ success: false, message: frozen });
+      }
+
       // console.log("Received update_status request:", { BookingID, status, lateCheckOut });
 
       // Map BOOKING_STATUS to ROOM_STATUS
@@ -650,6 +655,11 @@ class BookingController {
         if (result && Array.isArray(result) && result.length > 0) {
           bookingIds = result;
         }
+      }
+
+      {
+        const frozen = await require('../helpers/overdueRooms').frozenBy(bookingIds);
+        if (frozen) return res.status(409).json({ success: false, message: frozen });
       }
 
       const out = await BookingModel.checkoutBookings({
@@ -736,11 +746,28 @@ class BookingController {
         return res.status(400).json({ error: 'Floor parameter is required' });
       }
 
-      const rooms = await BookingModel.getRoomsByFloor(floor, req.propertyId);
+      const rooms = await BookingModel.getRoomsByFloor(floor, req.propertyId, {
+        view: req.query.view, bed: req.query.bed, type: req.query.type, checkIn: req.query.checkIn, checkOut: req.query.checkOut
+      });
       res.json(rooms);
     } catch (error) {
       console.error('Error fetching rooms for floor:', error);
       res.status(500).json({ error: 'Error fetching rooms' });
+    }
+  }
+
+  // The room categories of the property (King Bedroom, Queen Bedroom, VIP ones...) that have rooms that can be booked: the Bed Type choices of Add Booking
+  static async getRoomTypeChoices(req, res) {
+    try {
+      const types = await queryDb(
+        `SELECT rt.IDNo AS id, rt.NAME AS name, COUNT(*) AS rooms
+           FROM room r JOIN room_type rt ON rt.IDNo = r.ROOM_TYPE_ID
+          WHERE r.ACTIVE = 1 AND r.ROOM_STATUS NOT IN (3, 5) ${req.propertyId ? 'AND r.PROPERTY_ID = ?' : ''}
+          GROUP BY rt.IDNo, rt.NAME ORDER BY rt.IDNo`, req.propertyId ? [req.propertyId] : []);
+      res.json({ success: true, types });
+    } catch (error) {
+      console.error('Error fetching room type choices:', error);
+      res.json({ success: false, types: [] });
     }
   }
 
@@ -959,7 +986,7 @@ class BookingController {
       // has an Early Check-In arriving - the early guest can be in from ~1 AM.
       if (room_id && !isMaintenanceBooking) {
         const ooo = await BookingModel.findOutOfOrderRoom({ roomIds: [room_id], propertyId: req.propertyId });
-        if (ooo) return res.status(409).json({ success: false, message: `Room ${ooo.roomNumber} is ${ooo.label || 'Out of order'}, so it cannot be booked. Set it to Available in Rooms first.` });
+        if (ooo) return res.status(409).json({ success: false, message: ooo.message || `Room ${ooo.roomNumber} is ${ooo.label || 'Out of order'}, so it cannot be booked. Set it to Available in Rooms first.` });
       }
       if (room_id && !isMaintenanceBooking && !isDirectReservation) {
         const taken = await BookingModel.findRoomStayConflict(room_id, checkInDate, checkOutDate);
@@ -1380,6 +1407,27 @@ class BookingController {
   }
 
   // Master Billing: the group's single bill (for the other rooms' windows).
+  // Is this booking's room blocked by a guest who is still checked in past the check-out day? (the details window shows a notice)
+  static async getRoomBlock(req, res) {
+    try {
+      const rows = await queryDb('SELECT ROOM_ID, BOOKING_STATUS FROM booking WHERE IDNo = ? AND ACTIVE = 1 AND COALESCE(IS_CANCELLED, 0) = 0 LIMIT 1', [req.params.bookingId]);
+      const row = rows[0];
+      if (!row || !row.ROOM_ID || ['cancelled', 'check-Out', 'maintenance'].includes(row.BOOKING_STATUS)) return res.json({ success: true, blocked: null, lock: null });
+      const { findOverdueRoom, settleLock, leaveMessage } = require('../helpers/overdueRooms');
+      const hit = await findOverdueRoom({ roomIds: [row.ROOM_ID], excludeBookingId: req.params.bookingId, propertyId: req.propertyId });
+      const lock = await settleLock(req.params.bookingId);
+      res.json({
+        success: true,
+        status: row.BOOKING_STATUS,
+        blocked: hit ? { roomNumber: hit.roomNumber, guest: hit.guest, bookingId: hit.bookingId, due: hit.due, kind: hit.kind, message: hit.message, leave: leaveMessage(hit) } : null,
+        lock: lock ? { kind: lock.kind, message: lock.message } : null
+      });
+    } catch (error) {
+      console.error('Error checking the room block:', error);
+      res.json({ success: true, blocked: null });
+    }
+  }
+
   static async getGroupSummary(req, res) {
     try {
       const data = await BookingModel.getMasterGroupSummary(req.params.bookingId, req.propertyId);
@@ -1555,6 +1603,11 @@ class BookingController {
           success: false, 
           message: 'Missing required fields.' 
         });
+      }
+
+      {
+        const frozen = await require('../helpers/overdueRooms').frozenBy(bookingId);
+        if (frozen) return res.status(409).json({ success: false, message: frozen });
       }
 
       const result = await BookingModel.processPayment({
@@ -2219,7 +2272,7 @@ class BookingController {
       const expectedRoomCount = parseInt(numberOfRooms, 10) || 0;
       {
         const ooo = await BookingModel.findOutOfOrderRoom({ roomIds: roomIdList, propertyId: req.propertyId, excludeGroupId: (typeof existingGroupId !== 'undefined' && existingGroupId) ? parseInt(existingGroupId, 10) : null });
-        if (ooo) return res.status(409).json({ success: false, message: `Room ${ooo.roomNumber} is ${ooo.label || 'Out of order'}, so it cannot be booked. Set it to Available in Rooms first.` });
+        if (ooo) return res.status(409).json({ success: false, message: ooo.message || `Room ${ooo.roomNumber} is ${ooo.label || 'Out of order'}, so it cannot be booked. Set it to Available in Rooms first.` });
       }
       if (expectedRoomCount > 0 && roomIdList.length !== expectedRoomCount) {
         return res.status(400).json({
@@ -2444,7 +2497,7 @@ class BookingController {
 
       {
         const ooo = await BookingModel.findOutOfOrderRoom({ roomIds: String(selectedRooms || '').split(','), propertyId: req.propertyId, excludeGroupId: parseInt(groupBookingId, 10) || null });
-        if (ooo) return res.status(409).json({ success: false, message: `Room ${ooo.roomNumber} is ${ooo.label || 'Out of order'}, so it cannot be booked. Set it to Available in Rooms first.` });
+        if (ooo) return res.status(409).json({ success: false, message: ooo.message || `Room ${ooo.roomNumber} is ${ooo.label || 'Out of order'}, so it cannot be booked. Set it to Available in Rooms first.` });
       }
 
       // Convert individual service flag (only for Breakfast)
@@ -2648,6 +2701,11 @@ class BookingController {
         return res.status(400).json({ 
           error: "Invalid payment data." 
         });
+      }
+
+      {
+        const frozen = await require('../helpers/overdueRooms').frozenBy(Array.isArray(bookingIDs) ? bookingIDs : String(bookingIDs).split(','));
+        if (frozen) return res.status(409).json({ success: false, error: frozen, message: frozen });
       }
 
       const result = await BookingModel.groupPayment({
@@ -3541,7 +3599,7 @@ class BookingController {
         checkInDate, checkOutDate, kingQty, queenQty, breakfastTier,
         kingWeekdayRate, kingWeekendRate, kingWeekdayNights, kingWeekendNights,
         queenWeekdayRate, queenWeekendRate, queenWeekdayNights, queenWeekendNights,
-        discount
+        discount, extras
       } = req.body;
 
       if (!checkInDate || !checkOutDate) {
@@ -3569,8 +3627,16 @@ class BookingController {
         rows.push(buildRow('QUEEN', qQty, queenWeekdayRate, queenWeekendRate, queenWeekdayNights, queenWeekendNights));
       }
 
+      // the other categories (the VIP ones of Clark Central): [{ name, qty, weekdayRate, weekendRate, weekdayNights, weekendNights }]
+      try {
+        (JSON.parse(extras || '[]') || []).forEach((x) => {
+          const qty = parseInt(x.qty, 10) || 0;
+          if (qty > 0) rows.push(buildRow(String(x.name || 'ROOM').toUpperCase(), qty, x.weekdayRate, x.weekendRate, x.weekdayNights, x.weekendNights));
+        });
+      } catch (e) { /* no extra categories */ }
+
       if (!rows.length) {
-        return res.status(400).send('At least one King or Queen room is required.');
+        return res.status(400).send('At least one room is required.');
       }
 
       const subTotal = rows.reduce((sum, r) => sum + r.total, 0);
@@ -3752,7 +3818,7 @@ class BookingController {
       const { bookingId, roomId, roomNumber, roomType, bedCount, price, floor, paymentStatus, paidAmount } = req.body;
       {
         const ooo = await BookingModel.findOutOfOrderRoom({ roomIds: [roomId], propertyId: req.propertyId });
-        if (ooo) return res.status(409).json({ success: false, message: `Room ${ooo.roomNumber} is ${ooo.label || 'Out of order'}, so it cannot be booked. Set it to Available in Rooms first.` });
+        if (ooo) return res.status(409).json({ success: false, message: ooo.message || `Room ${ooo.roomNumber} is ${ooo.label || 'Out of order'}, so it cannot be booked. Set it to Available in Rooms first.` });
       }
       const encodedBy = req.user?.userId || null;
       
@@ -3911,6 +3977,32 @@ class BookingController {
       }
       if (pickupDate && !/^\d{4}-\d{2}-\d{2}$/.test(String(pickupDate).trim())) {
         return res.status(400).json({ success: false, message: 'Pickup Date must be a valid date.' });
+      }
+
+      // A booking that has to be settled (guest past the check-out day / reservation never checked in) cannot be edited around the restriction,
+      // and nobody can be edited INTO a blocked room: the same closed doors as Move room, Extend, Assign and a new booking.
+      {
+        const { settleLock, leaveBlockedBy } = require('../helpers/overdueRooms');
+        const lock = await settleLock(bookingId);
+        if (room_id) {
+          const cur = (await require('../config/database').queryDatabasePromise('SELECT ROOM_ID FROM booking WHERE IDNo = ? LIMIT 1', [bookingId]))[0];
+          if (cur && String(cur.ROOM_ID) !== String(room_id)) {   // the room really changes: not out of a blocked room
+            const leaveMsg = await leaveBlockedBy(bookingId);
+            if (leaveMsg) return res.status(409).json({ success: false, message: leaveMsg });
+          }
+        }
+        if (room_id && (!lock || String(lock.current.roomId) !== String(room_id))) {
+          const blocked = await BookingModel.findOutOfOrderRoom({ roomIds: [room_id], propertyId: req.propertyId, excludeBookingId: bookingId });
+          if (blocked) return res.status(409).json({ success: false, message: blocked.message || `Room ${blocked.roomNumber} is ${blocked.label || 'Out of order'}, so it cannot be booked.` });
+        }
+        if (lock) {
+          const parts = String(daterange || '').split(' to ').map((p) => moment(p.split('(')[0].trim(), 'MMM DD, YYYY'));
+          const datesChanged = parts.length === 2 && parts[0].isValid() && parts[1].isValid()
+            && (parts[0].format('YYYY-MM-DD') !== lock.current.checkIn || parts[1].format('YYYY-MM-DD') !== lock.current.checkOut);
+          const roomChanged = room_id && String(lock.current.roomId) !== String(room_id);
+          const penciled = lock.kind === 'missed' && (holdPending === true || holdPending === 1 || holdPending === '1' || String(holdPending).toLowerCase() === 'true');
+          if (datesChanged || penciled || (roomChanged && lock.kind === 'missed')) return res.status(409).json({ success: false, message: lock.message });
+        }
       }
 
       // Block if this stay's check-out day already has an Early Check-In in the

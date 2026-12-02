@@ -14,9 +14,9 @@
   var ROOM_W = 48, GAP_H = 36, OX = 58, TOP = 46;
   var ROWS = { front: [0.05, 0.45], back: [0.55, 0.95] };
   var LIT = { top: '#fff4d6', bottom: '#ffc65e', glow: '#ffd27a', edge: '#fff0c4' };   // occupied: lit warm gold against the orange building
-  var FILL = { dirty: '#8a7433', ooo: '#b3aaa6' };   // dirty: a muddy olive-brown, like something that needs cleaning
-  var INK = { occupied: '#3a2300', vacant: '#fff1e6', dirty: '#fff3d0', ooo: '#241b18' };   // vacant: white on the dark tile (the original; other colors were tried and dropped)
-  var LABEL = { occupied: 'Occupied', vacant: 'Clean, empty', dirty: 'To be cleaned', ooo: 'Out of order', tenant: 'Tenant' };
+  var FILL = { blocked: '#050404', dirty: '#8a7433', ooo: '#b3aaa6' };   // blocked = a guest past the check-out day: the room is blacked out (not counted as occupied)   // dirty: a muddy olive-brown, like something that needs cleaning
+  var INK = { blocked: '#ffffff', occupied: '#3a2300', vacant: '#fff1e6', dirty: '#fff3d0', ooo: '#241b18' };   // vacant: white on the dark tile (the original; other colors were tried and dropped)
+  var LABEL = { blocked: 'Need to check out', occupied: 'Occupied', vacant: 'Available', dirty: 'Dirty', ooo: 'Out of order', tenant: 'Tenant' };
   var LIT_RED = { top: '#ff8f8f', bottom: '#e8343a', glow: '#ff4d52', edge: '#ffb3b3' };   // occupied and the guest leaves today: the lit room turns red
   var LATE_BLUE = '#1aa3ea';   // the strip of a room whose guest checks out LATE today
   var BTB_BG = '#1d3f9e';   // the BTB badge (back-to-back), same navy as the calendar's
@@ -161,9 +161,9 @@
     switch (focus) {
       case 'requests': return !!(reqs && reqs[r.no]);
       case 'dirty': return k === 'dirty';
-      case 'leaving': return k === 'occupied' && !!r.leaving;
-      case 'late': return k === 'occupied' && !!r.leaving && !!r.late;
-      case 'stay': return k === 'occupied' && !r.leaving;
+      case 'leaving': return k === 'occupied' && !!r.leaving && !r.overdue;   // (a guest past the check-out day is blacked out, not "going out")
+      case 'late': return k === 'occupied' && !!r.leaving && !!r.late && !r.overdue;
+      case 'stay': return k === 'occupied' && !r.overdue;   // everybody inside, the ones who check out today too (not the ones past their check-out day)
       case 'arriving': return !!r.arriving;
       case 'urgent': return !!r.arriving && k === 'dirty';
       case 'ooo': return k === 'ooo';
@@ -173,8 +173,8 @@
 
   // (urgent = a DIRTY room where a guest arrives today; a leaving room with an arrival is the BTB badge)
   function counts(rooms, code) {
-    var c = { occupied: 0, vacant: 0, dirty: 0, ooo: 0, arriving: 0, leaving: 0, late: 0, arrLate: 0, arrReg: 0, btb: 0, stay: 0, urgent: 0, tenant: 0 };
-    (rooms || []).forEach(function (r) { c[kind(r)]++; if (r.arriving) c.arriving++; if (r.leaving) c.leaving++; if (r.leaving && r.late && !btbOf(r)) c.late++; if (btbOf(r)) c.btb++; if (kind(r) === 'occupied' && !r.leaving) c.stay++; if (r.arriving && kind(r) === 'dirty') c.urgent++; if (r.arriving && !btbOf(r)) { if (r.arrivingLate) c.arrLate++; else c.arrReg++; } });
+    var c = { overdue: 0, occupied: 0, vacant: 0, dirty: 0, ooo: 0, arriving: 0, leaving: 0, late: 0, arrLate: 0, arrReg: 0, btb: 0, stay: 0, urgent: 0, tenant: 0 };
+    (rooms || []).forEach(function (r) { c[kind(r)]++; if (r.overdue && kind(r) === 'occupied') { c.occupied--; c.overdue++; }   /* past the check-out day: to check out, not occupied */ if (r.arriving) c.arriving++; if (r.leaving) c.leaving++; if (r.leaving && r.late && !btbOf(r)) c.late++; if (btbOf(r)) c.btb++; if (kind(r) === 'occupied' && !r.leaving) c.stay++; if (r.arriving && kind(r) === 'dirty') c.urgent++; if (r.arriving && !btbOf(r)) { if (r.arrivingLate) c.arrLate++; else c.arrReg++; } });
     // (the rooms with the Tenant status are counted above; a floor plan may also have tenant units that are not rooms - T tokens)
     if (LAYOUTS[code]) c.tenant += planTokens(LAYOUTS[code]).filter(function (x) { return x.kind === 'tenant'; }).length;
     return c;
@@ -304,7 +304,7 @@
       '<filter id="' + uid + 'glow" x="-70%" y="-70%" width="240%" height="240%"><feGaussianBlur stdDeviation="2.4"/></filter>' +
       '<filter id="' + uid + 'shadow" x="-10%" y="-60%" width="120%" height="220%"><feGaussianBlur stdDeviation="5"/></filter>' +
       '<filter id="' + uid + 'sign" x="-20%" y="-60%" width="140%" height="220%"><feGaussianBlur stdDeviation="3"/></filter>' +
-      '<pattern id="' + uid + 'hatch" width="4" height="4" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="4" stroke="#4a3025" stroke-width="1.6" stroke-opacity=".55"/></pattern></defs>');
+      '<pattern id="' + uid + 'blk" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="6" height="6" fill="#000"/><line x1="0" y1="0" x2="0" y2="6" stroke="#ff3b30" stroke-width="2.4" stroke-opacity=".85"/></pattern><pattern id="' + uid + 'hatch" width="4" height="4" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="4" stroke="#4a3025" stroke-width="1.6" stroke-opacity=".55"/></pattern></defs>');
 
     // the ground, with the street in front of the building
     o.push(poly(quadTop(0, 1.03, -0.62, 1.12, G), 'fill="' + p.ground + '" opacity=".85"'));
@@ -381,7 +381,8 @@
         // a floor-plan building: its tenant units, the stairs / elevator column and the plan's rooms the system doesn't have
         (part.extras || []).forEach(function (ex) { if (ex.side === side) o.push(extraTile(ex, part, t, v0, v1)); });
         list.forEach(function (it) {
-          var r = it.r, k = kind(r), j = it.pos - 1, w = 0.96 / part.cols;
+          var r = it.r, k = kind(r), kFocus = k, j = it.pos - 1, w = 0.96 / part.cols;
+          if (r.overdue && k === 'occupied') k = 'blocked';   // still checked in past the check-out day: blacked out
           var a = 0.02 + j * w, b = 0.02 + (j + (it.span || 1)) * w, u0 = a + gu, u1 = b - gu, top = t + ROOM_H;
           var face = quadTop(u0, u1, v0, v1, top);
           var leave = k === 'occupied' && !!r.leaving, L = leave ? LIT_RED : LIT;   // leaving today (late or not): the lit room is red; a LATE check-out also gets the blue strip below   // the guest leaves today: the lit room is red instead of yellow
@@ -389,12 +390,12 @@
           var col = k === 'occupied' ? L.bottom : k === 'vacant' ? p.empty : FILL[k];
           var stroke = k === 'occupied' ? L.edge : k === 'vacant' ? p.emptyEdge : p.tileStroke;
           var vip = !!r.vip;
-          var title = 'Room ' + r.no + ' (' + (side === 'front' ? 'Front' : 'Back') + ') · ' + LABEL[k].toLowerCase() + (r.guest && k === 'occupied' ? ' · ' + r.guest : '') + (r.arriving ? (btbOf(r) ? ' · back-to-back (BTB)' : r.arrivingLate ? ' · late check-in today' : ' · arriving today') : '') + (r.leaving ? (r.late ? ' · late check-out today' : ' · leaving today') : '') + (r.beds ? ' · ' + (r.beds >= 2 ? '2 beds' : '1 bed') : '') + (opt.view === 'housekeeping' && opt.requests && opt.requests[r.no] ? ' · request: ' + (opt.requests[r.no].mur ? 'MUR' : '') + (opt.requests[r.no].mur && opt.requests[r.no].custom ? ' + ' : '') + (opt.requests[r.no].custom ? 'custom' : '') : '');
+          var title = 'Room ' + r.no + ' (' + (side === 'front' ? 'Front' : 'Back') + ') · ' + LABEL[k].toLowerCase() + (r.guest && k === 'occupied' ? ' · ' + r.guest : '') + (r.arriving ? (btbOf(r) ? ' · back-to-back (BTB)' : r.arrivingLate ? ' · late check-in today' : ' · arriving today') : '') + (r.overdue ? ' · NEED TO CHECK OUT (past the check-out day)' : (r.leaving ? (r.late ? ' · late check-out today' : ' · leaving today') : '')) + (r.beds ? ' · ' + (r.beds >= 2 ? '2 beds' : '1 bed') : '') + (opt.view === 'housekeeping' && opt.requests && opt.requests[r.no] ? ' · request: ' + (opt.requests[r.no].mur ? 'MUR' : '') + (opt.requests[r.no].mur && opt.requests[r.no].custom ? ' + ' : '') + (opt.requests[r.no].custom ? 'custom' : '') : '');
           var cx = face.reduce(function (s, q) { return s + q[0]; }, 0) / 4, cy = face.reduce(function (s, q) { return s + q[1]; }, 0) / 4;
           var hit = side === 'front'
             ? [P(a, 0, at), P(b, 0, at), P(b, 0, top), P(b, 0.5, top), P(a, 0.5, top), P(a, 0, top)]
             : [P(a, 0.5, top), P(b, 0.5, top), P(b, 1, top), P(b, 1, top + Air), P(a, 1, top + Air), P(a, 1, top)];
-          var faded = opt.focus && !matchFocus(r, k, opt.focus, opt.requests);
+          var faded = opt.focus && !matchFocus(r, kFocus, opt.focus, opt.requests);
           if (k === 'tenant') {
             o.push('<g class="b3d-room" data-no="' + esc(r.no) + '"' + (full ? ' role="button" tabindex="0"' : '') + (faded ? ' style="opacity:.17"' : '') + '><title>' + esc('Room ' + r.no + ' · Tenant (not bookable)') + '</title>' +
               (full ? poly(hit, 'fill="transparent"') : '') + tenantBlock(u0, u1, v0, v1, t) + '</g>');
@@ -409,6 +410,7 @@
           });
           o.push(poly(face, 'class="b3d-face" fill="' + fill + '" stroke="' + stroke + '" stroke-opacity=".6" stroke-width=".7" stroke-linejoin="round"'));
           if (k === 'ooo') o.push(poly(face, 'fill="url(#' + uid + 'hatch)" pointer-events="none"'));
+          if (k === 'blocked') o.push(poly(face, 'fill="url(#' + uid + 'blk)" stroke="#ff3b30" stroke-width="1.6" stroke-linejoin="round" pointer-events="none"'));
           // late check-out today: a blue strip along the right side of the (red) room
           if (k === 'occupied' && r.leaving && r.late && !btbOf(r)) {   // (a back-to-back room is plain red with the BTB badge: no strip)
             o.push(poly(quadTop(u1 - (u1 - u0) * 0.15, u1, v0, v1, top), 'fill="' + LATE_BLUE + '" stroke="' + LIT_RED.edge + '" stroke-opacity=".8" stroke-width=".6" stroke-linejoin="round" pointer-events="none"'));
@@ -421,7 +423,7 @@
             // (two stacked dots: the number moves a little further right, so the bold outlined number of a red room keeps clear of the lower dot)
             var numX = NUM_X + (r.beds >= 2 ? NUM_X2 : 0);
             o.push('<text x="' + (afterDots ? numX - (u1 - u0) * len / 2 : -NUM_DX).toFixed(2) + '" y="' + (fs * 0.36 + NUM_DY).toFixed(2) + '" transform="matrix(1 0 ' + (-LEAN).toFixed(3) + ' ' + SQ + ' ' + cx.toFixed(1) + ' ' + cy.toFixed(1) + ')" text-anchor="' + (afterDots ? 'start' : 'middle') + '" font-size="' + fs.toFixed(2) + '" font-weight="' + (redInk ? 600 : 400) + '" letter-spacing="0.07em" style="font-variant-numeric:tabular-nums" pointer-events="none" fill="' + (redInk ? LEAVE_INK.fill : INK[k]) + '"' +
-              (k === 'ooo' ? ' stroke="' + FILL.ooo + '" stroke-width="2.4" paint-order="stroke"' : redInk ? ' stroke="' + LEAVE_INK.edge + '" stroke-width="2.2" stroke-linejoin="round" paint-order="stroke"' : '') + '>' + esc(r.no) + '</text>');
+              (k === 'blocked' ? ' stroke="#000" stroke-width="2.6" stroke-linejoin="round" paint-order="stroke"' : k === 'ooo' ? ' stroke="' + FILL.ooo + '" stroke-width="2.4" paint-order="stroke"' : redInk ? ' stroke="' + LEAVE_INK.edge + '" stroke-width="2.2" stroke-linejoin="round" paint-order="stroke"' : '') + '>' + esc(r.no) + '</text>');
           }
           // VIP room: a gold "V" in a royal serif font at the top-left corner of the tile (dark edge so it shows on every colour)
           if (full && vip) {
@@ -500,7 +502,7 @@
       '<mask id="' + uid + 'my" maskUnits="userSpaceOnUse" x="0" y="0" width="' + W + '" height="' + H + '"><rect width="' + W + '" height="' + H + '" fill="url(#' + uid + 'fy)"/></mask>' +
       '<linearGradient id="' + uid + 'lit" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="' + LIT.top + '"/><stop offset="1" stop-color="' + LIT.bottom + '"/></linearGradient>' +
       '<linearGradient id="' + uid + 'litr" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="' + LIT_RED.top + '"/><stop offset="1" stop-color="' + LIT_RED.bottom + '"/></linearGradient>' +
-      '<pattern id="' + uid + 'hatch" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="8" stroke="#4a3025" stroke-width="3" stroke-opacity=".55"/></pattern>' +
+      '<pattern id="' + uid + 'blk" width="10" height="10" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="10" height="10" fill="#000"/><line x1="0" y1="0" x2="0" y2="10" stroke="#ff3b30" stroke-width="4" stroke-opacity=".85"/></pattern><pattern id="' + uid + 'hatch" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="8" stroke="#4a3025" stroke-width="3" stroke-opacity=".55"/></pattern>' +
       '<filter id="' + uid + 'soft" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="26"/></filter>' +
       '<filter id="' + uid + 'glow" x="-40%" y="-40%" width="180%" height="180%"><feGaussianBlur stdDeviation="7"/></filter></defs>');
     // the picture, its edges fading into the card
@@ -509,7 +511,7 @@
       var sp = VILLA_SPOTS[String(r.no)], k = kind(r), leave = k === 'occupied' && !!r.leaving, btb = btbOf(r);
       var scol = k === 'occupied' ? (leave ? VILLA_COLORS.leave : VILLA_COLORS.occupied) : VILLA_COLORS[k];
       var faded = opt.focus && !matchFocus(r, k, opt.focus, opt.requests);
-      var word = k === 'occupied' ? (r.arriving && btb ? 'Back-to-back' : r.leaving ? (r.late ? 'Late check-out' : 'Leaving today') : 'Staying') : k === 'dirty' ? 'To be cleaned' : k === 'ooo' ? 'Out of order' : r.arriving ? (r.arrivingLate ? 'Late check-in today' : 'Arriving today') : 'Clean, empty';
+      var word = k === 'occupied' ? (r.arriving && btb ? 'Back-to-back' : r.leaving ? (r.late ? 'Late check-out' : 'Check out today') : 'Staying') : k === 'dirty' ? 'Dirty' : k === 'ooo' ? 'Out of order' : r.arriving ? (r.arrivingLate ? 'Late check-in today' : 'Arriving today') : 'Available';
       var title = 'Villa ' + r.no + ' · ' + LABEL[k].toLowerCase() + (r.guest && k === 'occupied' ? ' · ' + r.guest : '') + (r.arriving ? (btb ? ' · back-to-back (BTB)' : r.arrivingLate ? ' · late check-in today' : ' · arriving today') : '') + (r.leaving ? (r.late ? ' · late check-out today' : ' · leaving today') : '') +
         (opt.view === 'housekeeping' && opt.requests && opt.requests[r.no] ? ' · request: ' + (opt.requests[r.no].mur ? 'MUR' : '') + (opt.requests[r.no].mur && opt.requests[r.no].custom ? ' + ' : '') + (opt.requests[r.no].custom ? 'custom' : '') : '');
       // the label is filled with the color of the legend (the same as the tiles of the buildings): gold = staying, red = leaving, olive = to clean, hatched = out of order, dark = clean and empty

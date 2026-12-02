@@ -74,4 +74,4 @@ async function occupyRoom({ bookingId, roomId, userId, via }) {
   return setRoomStatus(roomId, 2, { bookingId, info, userId, via });
 }
 
-module.exports = { isCheckedIn, followGuest, occupyRoom, setRoomStatus, bookingInfo };
+module.exports = { otherGuestsIn, isCheckedIn, followGuest, occupyRoom, setRoomStatus, bookingInfo };
