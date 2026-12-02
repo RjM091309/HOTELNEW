@@ -330,7 +330,7 @@ class AgencyModel {
   }
 
   // Bulk pay multiple bookings for an agency in one transaction
-  static async bulkPay({ agencyId, bookingIds = [], amount, paymentMethod, remarks, encodedBy }) {
+  static async bulkPay({ agencyId, bookingIds = [], amount, paymentMethod, remarks, encodedBy, propertyId }) {
     const conn = await pool.promise().getConnection();
     try {
       await conn.beginTransaction();
@@ -383,39 +383,39 @@ class AgencyModel {
           GROUP BY BOOKING_ID
         ) ext ON ext.BOOKING_ID = b.IDNo
         LEFT JOIN (
-          SELECT BOOKING_ID, SUM(CASE WHEN PAYMENT_TYPE NOT IN ('reservation_fee','discount') THEN AMOUNT_PAID ELSE 0 END) AS total_paid
+          SELECT BOOKING_ID, SUM(CASE WHEN PAYMENT_TYPE NOT IN ('reservation_fee','discount','security_deposit') THEN AMOUNT_PAID ELSE 0 END) AS total_paid
           FROM payments
           GROUP BY BOOKING_ID
         ) pay ON pay.BOOKING_ID = b.IDNo
         WHERE b.ACTIVE = 1
           AND b.AGENCY_ID = ?
+          AND LOWER(COALESCE(b.BOOKING_STATUS, '')) NOT IN ('cancelled', 'canceled')
           ${bookingFilterSql}
         ORDER BY b.CHECK_IN_DATE ASC, b.IDNo ASC
         `,
         params
       );
 
-      // Compute balances and filter unpaid
-      const bookings = rows
-        .map((row) => {
-          const totalAmount =
-            (parseFloat(row.roomTotal) || 0) +
-            (parseFloat(row.servicesTotal) || 0) +
-            (parseFloat(row.extensionsTotal) || 0) +
-            (parseFloat(row.penalty) || 0) -
-            (parseFloat(row.reservationFee) || 0) -
-            (parseFloat(row.discountAmount) || 0);
-          const totalPaid = parseFloat(row.totalPaid) || 0;
-          const balance = Math.max(0, totalAmount - totalPaid);
-          return {
-            bookingId: row.bookingId,
-            billingId: row.billingId,
-            totalAmount,
-            totalPaid,
-            balance
-          };
-        })
-        .filter((b) => b.balance > 0);
+      // Each booking's balance exactly as the bookings window shows it (agency.js fetchBillingAndPayments): its bill from
+      // BookingModel.getBilling, less what was paid (with the master group's rooms, as listPayments gives them), a reservation fee, a
+      // discount or a security deposit not counting as payment; a booking with a cancellation penalty is settled by it. So what is shown
+      // is what is paid, also for master billing and extensions.
+      const BookingModel = require('./bookingModel');
+      const paymentsModel = require('./paymentsModel');
+      const NOT_PAYMENT = ['reservation_fee', 'discount', 'security_deposit'];
+      const num = (v) => (Number.isFinite(parseFloat(v)) ? parseFloat(v) : 0);
+      const bookings = [];
+      for (const row of rows) {
+        const billing = await BookingModel.getBilling(row.bookingId, propertyId);
+        if (!billing) continue;
+        const paid = await paymentsModel.listPayments({ bookingId: row.bookingId, propertyId, includeMates: true });
+        const totalPaid = (paid || []).reduce((sum, pay) => (NOT_PAYMENT.includes(pay.PAYMENT_TYPE) ? sum : sum + num(pay.AMOUNT_PAID)), 0);
+        const penalty = num(billing.penaltyAmount ?? billing.cancellationPenalty);
+        const subTotal = Number.isFinite(parseFloat(billing.effectiveSubTotal)) ? parseFloat(billing.effectiveSubTotal) : num(billing.subTotal);
+        const totalAmount = Math.max(0, subTotal - num(billing.reservationFee) - num(billing.discountAmount));
+        const balance = penalty > 0 ? 0 : Math.max(0, totalAmount - totalPaid);
+        if (balance > 0.0001) bookings.push({ bookingId: row.bookingId, billingId: row.billingId, totalAmount, totalPaid, balance: Math.round(balance * 100) / 100 });
+      }
 
       if (bookings.length === 0) {
         throw new Error('No unpaid bookings found for this agency.');

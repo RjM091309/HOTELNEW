@@ -7,6 +7,21 @@ let currentAgencyName = null;
 let agenciesDataTable = null;
 let agencyBookingsTable = null;
 const agencyBookingTotalsCache = {};
+// The bookings window is opened many times: its controls are bound once (see initializeBulkControls / initStatusTabs).
+let bulkControlsBound = false;
+let statusTabsBound = false;
+// The selection the Amount to pay was last filled from: it is filled again only when the selection changes, so a typed amount stays.
+let lastSelectionKey = null;
+/** Text from the database put into the table's HTML. */
+const escHtml = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+const isCancelledStatus = (s) => ['cancelled', 'canceled'].includes(String(s || '').toLowerCase());
+/** Every booking row of the list, on every page: DataTables keeps only the current page in the document. */
+function allBookingRows() {
+    if (agencyBookingsTable) return agencyBookingsTable.rows().nodes().toArray();
+    return Array.from(document.querySelectorAll('#agency-bookings-table tbody tr[data-booking-id]'));
+}
+/** A row can be paid: it has a balance, is not paid and is not a cancelled booking. */
+const rowPayable = (row) => (parseFloat(row.dataset.balance || '0') || 0) > 0.0001 && (row.dataset.paymentStatus || '') !== 'paid' && !isCancelledStatus(row.dataset.bookingStatus);
 
 // ========================================
 // INITIALIZATION
@@ -545,7 +560,7 @@ function fetchAgencyBookings(agencyId, agencyName) {
 
     const tbody = document.querySelector('#agency-bookings-table tbody');
     if (tbody) {
-        tbody.innerHTML = '<tr><td colspan="10" class="text-center">Loading...</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="10" class="text-center">Loading...</td></tr>'; // security-audit: ignore constant text, no data
     }
 
     // destroy any existing DataTable to avoid stale state
@@ -587,20 +602,20 @@ function renderAgencyBookings(bookings) {
 
     const hasData = bookings && bookings.length > 0;
     if (!hasData) {
-        tbody.innerHTML = '';
+        tbody.innerHTML = ''; // security-audit: ignore empties the table, no data
     } else {
         const rows = bookings.map((b, idx) => {
-            const checkIn = formatDateOnly(b.CHECK_IN_DATE);
-            const checkOut = formatDateOnly(b.CHECK_OUT_DATE);
+            const checkIn = escHtml(formatDateOnly(b.CHECK_IN_DATE));
+            const checkOut = escHtml(formatDateOnly(b.CHECK_OUT_DATE));
             const bookingStatus = bookingStatusBadge(b.BOOKING_STATUS);
             const paymentStatus = paymentStatusBadge(b.PAYMENT_STATUS);
-            const guest = b.CUSTOMER_NAME || '-';
-            const room = b.ROOM_NUMBER || '-';
-            const conf = b.CONFIRMATION_NUMBER || '-';
+            const guest = escHtml(b.CUSTOMER_NAME || '-');
+            const room = escHtml(b.ROOM_NUMBER || '-');
+            const conf = escHtml(b.CONFIRMATION_NUMBER || '-');
             return `
-                <tr class="booking-row-clickable" data-booking-id="${b.bookingId}" data-payment-status="${(b.PAYMENT_STATUS || '').toLowerCase()}">
+                <tr class="booking-row-clickable" data-booking-id="${escHtml(b.bookingId)}" data-payment-status="${escHtml((b.PAYMENT_STATUS || '').toLowerCase())}" data-booking-status="${escHtml((b.BOOKING_STATUS || '').toLowerCase())}">
                     <td class="text-center">
-                      <input type="checkbox" class="form-check-input booking-select" data-booking-id="${b.bookingId}">
+                      <input type="checkbox" class="form-check-input booking-select" data-booking-id="${escHtml(b.bookingId)}">
                     </td>
                     <td>${idx + 1}</td>
                     <td>${guest}</td>
@@ -615,7 +630,7 @@ function renderAgencyBookings(bookings) {
                 </tr>
             `;
         }).join('');
-        tbody.innerHTML = rows;
+        tbody.innerHTML = rows; // security-audit: ignore every database value in rows passes through escHtml (guest, room, confirmation, dates, ids, statuses)
     }
 
     // Initialize DataTable with pagination/search/info
@@ -649,7 +664,7 @@ function renderAgencyBookings(bookings) {
 function bookingStatusBadge(status) {
     const val = (status || '').toLowerCase();
     let cls = 'label-secondary';
-    let text = status || '-';
+    let text = escHtml(status || '-');
     if (val === 'pending') { cls = 'label-info'; text = 'Pending'; }
     else if (val === 'check-in' || val === 'check-in') { cls = 'label-success'; text = 'Check In'; }
     else if (val === 'check-out' || val === 'checkout') { cls = 'label-warning'; text = 'Check Out'; }
@@ -660,7 +675,7 @@ function bookingStatusBadge(status) {
 function paymentStatusBadge(status) {
     const val = (status || '').toLowerCase();
     let cls = 'label-secondary';
-    let text = status || '-';
+    let text = escHtml(status || '-');
     if (val === 'paid') { cls = 'label-success'; text = 'PAID'; }
     else if (val === 'partial') { cls = 'label-warning'; text = 'PARTIAL'; }
     else if (val === 'unpaid') { cls = 'label-danger'; text = 'UNPAID'; }
@@ -678,7 +693,7 @@ function enrichAgencyBookingsWithBilling(bookings) {
     Promise.all(tasks).then(results => {
         results.forEach(({ bookingId, total, balance }) => {
             agencyBookingTotalsCache[bookingId] = { total, balance };
-            const row = document.querySelector(`#agency-bookings-table tbody tr[data-booking-id="${bookingId}"]`);
+            const row = allBookingRows().find((r) => r.getAttribute('data-booking-id') === String(bookingId));
             if (!row) return;
             const totalCell = row.querySelector('.booking-total');
             const balanceCell = row.querySelector('.booking-balance');
@@ -691,7 +706,7 @@ function enrichAgencyBookingsWithBilling(bookings) {
                     balanceCell.classList.toggle('text-danger', balance > 0.0001);
                     const checkbox = row.querySelector('.booking-select');
                     if (checkbox) {
-                        const shouldDisable = balance <= 0.0001 || paymentStatusText === 'paid';
+                        const shouldDisable = balance <= 0.0001 || paymentStatusText === 'paid' || isCancelledStatus(row.dataset.bookingStatus);
                         checkbox.disabled = shouldDisable;
                         if (shouldDisable) {
                             checkbox.checked = false;
@@ -723,7 +738,7 @@ function applyCachedTotalsToTable() {
                 balanceCell.classList.toggle('text-danger', cached.balance > 0.0001);
                 const checkbox = row.querySelector('.booking-select');
                 if (checkbox) {
-                    const shouldDisable = cached.balance <= 0.0001 || paymentStatusText === 'paid';
+                    const shouldDisable = cached.balance <= 0.0001 || paymentStatusText === 'paid' || isCancelledStatus(row.dataset.bookingStatus);
                     checkbox.disabled = shouldDisable;
                     if (shouldDisable) {
                         checkbox.checked = false;
@@ -748,32 +763,43 @@ function initializeBulkControls() {
     const payAllBtn = document.getElementById('agency-bulk-pay-all');
     const tableEl = document.getElementById('agency-bookings-table');
 
-    if (checkAll) {
-        checkAll.checked = false;
-        checkAll.addEventListener('change', () => {
-            const rows = document.querySelectorAll('#agency-bookings-table tbody tr[data-booking-id]');
-            rows.forEach(row => {
-                const cb = row.querySelector('.booking-select');
-                const bal = parseFloat(row.dataset.balance || '0');
-                if (cb && !cb.disabled) {
-                    cb.checked = checkAll.checked && bal > 0.0001;
+    if (checkAll) checkAll.checked = false;
+    lastSelectionKey = null;
+
+    if (!bulkControlsBound) {
+        bulkControlsBound = true;
+        if (checkAll) {
+            checkAll.addEventListener('change', () => {
+                // Every page, as far as the Paid / Unpaid filter shows them.
+                const rows = agencyBookingsTable ? agencyBookingsTable.rows({ search: 'applied' }).nodes().toArray() : allBookingRows();
+                rows.forEach(row => {
+                    const cb = row.querySelector('.booking-select');
+                    if (cb && !cb.disabled) cb.checked = checkAll.checked && rowPayable(row);
+                });
+                updateBulkSummary();
+            });
+        }
+        if (tableEl) {
+            tableEl.addEventListener('change', (e) => {
+                if (e.target && e.target.classList.contains('booking-select')) {
+                    updateBulkSummary();
+                    // The check-all box is ticked when every payable booking (every page) is.
+                    const enabled = allBookingRows().map((r) => r.querySelector('.booking-select')).filter((cb) => cb && !cb.disabled);
+                    const box = document.getElementById('agency-bulk-check-all');
+                    if (box) box.checked = enabled.length > 0 && enabled.every((cb) => cb.checked);
                 }
             });
-            updateBulkSummary();
-        });
-    }
-
-    if (tableEl) {
-        tableEl.addEventListener('change', (e) => {
-            if (e.target && e.target.classList.contains('booking-select')) {
-                updateBulkSummary();
-                // sync check-all state
-                const allBoxes = Array.from(document.querySelectorAll('#agency-bookings-table tbody .booking-select'));
-                const enabled = allBoxes.filter(cb => !cb.disabled);
-                const allChecked = enabled.length > 0 && enabled.every(cb => cb.checked);
-                const checkAll = document.getElementById('agency-bulk-check-all');
-                if (checkAll) checkAll.checked = allChecked;
-            }
+        }
+        // Payment method cards
+        document.querySelectorAll('#agency-bulk-method-group .pay-option').forEach(card => {
+            card.addEventListener('click', () => {
+                const radio = card.querySelector('input[type="radio"]');
+                if (radio) {
+                    radio.checked = true;
+                    document.querySelectorAll('#agency-bulk-method-group .pay-option').forEach(c => c.classList.remove('active'));
+                    card.classList.add('active');
+                }
+            });
         });
     }
 
@@ -806,21 +832,10 @@ function initializeBulkControls() {
     const remarksInput = document.getElementById('agency-bulk-remarks');
     if (amountInput) amountInput.value = '';
     if (remarksInput) remarksInput.value = '';
-    if (amountInput) {
-        amountInput.addEventListener('input', updateBulkSummary);
-    }
+    // The amount can be typed (a part of the selected total): only a change of selection fills it again (updateBulkSummary).
 
-    // Payment method cards
     document.querySelectorAll('#agency-bulk-method-group .pay-option').forEach(card => {
-        card.classList.toggle('active', card.querySelector('input[type="radio"]')?.checked);
-        card.addEventListener('click', () => {
-            const radio = card.querySelector('input[type="radio"]');
-            if (radio) {
-                radio.checked = true;
-                document.querySelectorAll('#agency-bulk-method-group .pay-option').forEach(c => c.classList.remove('active'));
-                card.classList.add('active');
-            }
-        });
+        card.classList.toggle('active', Boolean(card.querySelector('input[type="radio"]')?.checked));
     });
 
     updateBulkSummary();
@@ -828,7 +843,7 @@ function initializeBulkControls() {
 
 function getSelectedBookingIds() {
     const ids = [];
-    document.querySelectorAll('#agency-bookings-table tbody tr[data-booking-id]').forEach(row => {
+    allBookingRows().forEach(row => {
         const cb = row.querySelector('.booking-select');
         if (cb && cb.checked) {
             const bookingId = parseInt(row.getAttribute('data-booking-id'), 10);
@@ -840,9 +855,9 @@ function getSelectedBookingIds() {
 
 function getUnpaidBookingIds() {
     const ids = [];
-    document.querySelectorAll('#agency-bookings-table tbody tr[data-booking-id]').forEach(row => {
-        const bal = parseFloat(row.dataset.balance || '0');
-        if (bal > 0.0001) {
+    // Every page, not only the one shown; never a cancelled or paid booking.
+    allBookingRows().forEach(row => {
+        if (rowPayable(row)) {
             const bookingId = parseInt(row.getAttribute('data-booking-id'), 10);
             if (Number.isInteger(bookingId)) ids.push(bookingId);
         }
@@ -901,24 +916,27 @@ function updateBulkSummary() {
     let selectedBalance = 0;
     let totalUnpaid = 0;
 
-    document.querySelectorAll('#agency-bookings-table tbody tr[data-booking-id]').forEach(row => {
+    const selectedIds = [];
+    allBookingRows().forEach(row => {
         const bal = parseFloat(row.dataset.balance || '0') || 0;
-        totalUnpaid += bal;
+        if (rowPayable(row)) totalUnpaid += bal;
         const cb = row.querySelector('.booking-select');
         if (cb && cb.checked) {
             selected += 1;
             selectedBalance += bal;
+            selectedIds.push(row.getAttribute('data-booking-id'));
         }
     });
+    const selectionKey = selectedIds.join(',');
 
     if (summaryEl) summaryEl.textContent = `Selected: ${selected} | Selected Unpaid: ${formatNumberPlain(selectedBalance)} | Total Unpaid: ${formatNumberPlain(totalUnpaid)}`;
     if (totalUnpaidEl) totalUnpaidEl.textContent = formatNumberPlain(totalUnpaid);
     if (selectedCountEl) selectedCountEl.textContent = selected;
     if (selectedUnpaidEl) selectedUnpaidEl.textContent = formatNumberPlain(selectedBalance);
-    // Keep amount in sync with selected unpaid (auto-set on every selection change, no decimals)
-    if (amountInput) {
-        const newVal = selectedBalance ? Math.round(selectedBalance) : '';
-        amountInput.value = newVal;
+    // Fill the amount with the selected unpaid total when the selection changes (no decimals); a typed amount is kept otherwise.
+    if (amountInput && selectionKey !== lastSelectionKey) {
+        lastSelectionKey = selectionKey;
+        amountInput.value = selectedBalance ? Math.round(selectedBalance) : '';
         amountInput.setAttribute('step', '1');
         amountInput.setAttribute('placeholder', '0');
     }
@@ -937,6 +955,10 @@ function applyBookingStatusFilter(value) {
 function initStatusTabs() {
     const tabs = document.querySelectorAll('.agency-status-tab');
     if (!tabs || tabs.length === 0) return;
+    // A new list has no filter: the tabs start on "All" again.
+    tabs.forEach(t => t.classList.toggle('is-active', (t.dataset.status || 'all') === 'all'));
+    if (statusTabsBound) return;
+    statusTabsBound = true;
     tabs.forEach(tab => {
         tab.addEventListener('click', (e) => {
             e.preventDefault();

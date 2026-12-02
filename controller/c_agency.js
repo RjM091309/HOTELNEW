@@ -206,8 +206,13 @@ class AgencyController {
       if (!agencyId) {
         return res.status(400).json({ success: false, message: 'Agency ID is required.' });
       }
-      if (!paymentMethod || !paymentMethod.trim()) {
+      if (!paymentMethod || !String(paymentMethod).trim()) {
         return res.status(400).json({ success: false, message: 'Payment method is required.' });
+      }
+      // Only the ways of paying the app knows (the bulk payment offers Cash, Agoda, Expedia; the others are the booking payment's).
+      const BULK_METHODS = ['cash', 'agoda', 'expedia', 'credit_card', 'bank_transfer'];
+      if (!BULK_METHODS.includes(String(paymentMethod).trim().toLowerCase())) {
+        return res.status(400).json({ success: false, message: 'Invalid payment method.' });
       }
       if (!parsedAmount || parsedAmount <= 0) {
         return res.status(400).json({ success: false, message: 'Amount must be greater than zero.' });
@@ -225,9 +230,10 @@ class AgencyController {
         agencyId: parseInt(agencyId, 10),
         bookingIds: bookingIdList,
         amount: parsedAmount,
-        paymentMethod: paymentMethod.trim(),
+        paymentMethod: String(paymentMethod).trim().toLowerCase(),
         remarks: remarks || '',
-        encodedBy
+        encodedBy,
+        propertyId: req.propertyId
       });
 
       res.json({

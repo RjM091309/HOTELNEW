@@ -30,10 +30,20 @@
       <div class="filter-btn-group">
         <button type="button" class="filter-btn active" data-filter="today">Today</button>
         <button type="button" class="filter-btn" data-filter="all">All</button>
-        <button type="button" class="filter-btn" data-filter="last3days">Last 3 Days</button>
         <button type="button" class="filter-btn" data-filter="thisWeek">This Week</button>
         <button type="button" class="filter-btn" data-filter="thisMonth">This Month</button>
+        <button type="button" class="filter-btn" data-filter="lastMonth">Last Month</button>
+        <button type="button" class="filter-btn" data-filter="range">Choose days</button>
         <button type="button" class="filter-btn" id="printDayBtn" title="Print the whole day's payments: every shift, then the total"><i class="fas fa-print"></i> Print Day</button>
+      </div>
+      <!-- "Today" only: pick a past hotel day to see its shifts and payments (empty = the day running now) -->
+      <div class="payment-date-pick" id="dayPickWrap">
+        <input type="text" id="dayPicker" class="form-control" placeholder="Pick a day" readonly>
+        <a href="#" id="backToToday" class="payment-date-pick__back" hidden>Back to today</a>
+      </div>
+      <!-- "Choose days" only: the first and last day to show -->
+      <div class="payment-date-pick" id="rangePickWrap" hidden>
+        <input type="text" id="rangePicker" class="form-control payment-date-pick__range" placeholder="Click the first day, then the last day" readonly>
       </div>
     </div>
 
@@ -119,6 +129,25 @@
           </button>
         </div>
       </div>
+
+      <!-- Every filter but "Today": one card for the selected period. Clicking Cash / Non-cash narrows the table to that method. -->
+      <div class="payment-sales-card payment-sales-card--period card-accent-blue" id="period-card" style="display:none;">
+        <div class="payment-sales-card__title"><i class="fas fa-calendar-check"></i> <span id="period-title">All Payments</span></div>
+        <div class="payment-sales-card__stats">
+          <div>
+            <div class="payment-sales-card__value payment-sales-card__value--total" id="period-total">0</div>
+            <div class="payment-sales-card__label">Total</div>
+          </div>
+          <div>
+            <div class="payment-sales-card__value payment-sales-card__value--paid" id="period-cash" role="button" title="Show only cash payments">0</div>
+            <div class="payment-sales-card__label">Cash</div>
+          </div>
+          <div>
+            <div class="payment-sales-card__value payment-sales-card__value--unpaid" id="period-noncash" role="button" title="Show only non-cash payments">0</div>
+            <div class="payment-sales-card__label">Non-cash</div>
+          </div>
+        </div>
+      </div>
     </div>
 
     <div class="table-scrollable">
@@ -200,7 +229,39 @@
   // Sub-filter within a shift: clicking the Cash / Non-cash stat on a shift
   // card narrows the table further by payment method. 'all' = no method filter.
   let currentMethod = 'all';
+  // "Today" + a day picked on the calendar ('' = the hotel day running now), and the "Choose days" range (yyyy-mm-dd).
+  let selectedDay = '';
+  let rangeFrom = '';
+  let rangeTo = '';
+  let dayPicker = null;
+  let rangePicker = null;
   let table;
+
+  const PERIOD_TITLES = { all: 'All Payments', thisWeek: 'This Week', thisMonth: 'This Month', lastMonth: 'Last Month' };
+
+  function ymd(d) {
+    return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+  }
+  function prettyDay(key) {
+    return new Date(key + 'T00:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+  }
+  // "Choose days" needs both days before anything is loaded.
+  function rangeReady() {
+    return currentFilter !== 'range' || Boolean(rangeFrom && rangeTo);
+  }
+  function periodTitle() {
+    if (currentFilter !== 'range') return PERIOD_TITLES[currentFilter] || 'Payments';
+    if (!rangeReady()) return 'Choose the days';
+    return rangeFrom === rangeTo ? prettyDay(rangeFrom) : prettyDay(rangeFrom) + ' – ' + prettyDay(rangeTo);
+  }
+  // Shows the pickers and the Print Day button that belong to the current filter.
+  function syncFilterExtras() {
+    const isToday = currentFilter === 'today';
+    document.getElementById('dayPickWrap').hidden = !isToday;
+    document.getElementById('rangePickWrap').hidden = currentFilter !== 'range';
+    document.getElementById('printDayBtn').hidden = !isToday;
+    document.getElementById('backToToday').hidden = !(isToday && selectedDay);
+  }
 
   $(document).ready(function () {
     table = $('#payments_tbl').DataTable({
@@ -210,7 +271,11 @@
       ajax: {
         url: '/payments/payments_data',
         type: 'GET',
-        data: function(d){ d.filter = currentFilter; d.shift = currentShift; d.method = currentMethod; },
+        data: function(d){
+          d.filter = currentFilter; d.shift = currentShift; d.method = currentMethod;
+          if (currentFilter === 'today' && selectedDay) d.day = selectedDay;
+          if (currentFilter === 'range') { d.from = rangeFrom; d.to = rangeTo; }
+        },
         dataSrc: function (json) {
           updatePaymentsTotalRow(json.totalAmount);
           return json.data;
@@ -276,15 +341,76 @@
       currentFilter = $(this).data('filter');
       currentShift = 'all';
       currentMethod = 'all';
+      // "Choose days" starts on this month so far; the calendar then picks any days.
+      if (currentFilter === 'range' && !(rangeFrom && rangeTo)) {
+        const now = new Date();
+        rangeFrom = ymd(new Date(now.getFullYear(), now.getMonth(), 1));
+        rangeTo = ymd(now);
+        if (rangePicker) rangePicker.setDate([rangeFrom, rangeTo], false);
+      }
+      syncFilterExtras();
       $('.payment-sales-card--shift').removeClass('payment-sales-card--shift-active');
       $('.payment-sales-card__value--method-active').removeClass('payment-sales-card__value--method-active');
-      table.ajax.reload();
+      if (rangeReady()) table.ajax.reload();
       if (typeof updateSummaryCardsForFilter === 'function') {
         updateSummaryCardsForFilter(currentFilter);
       }
       updateShiftMethodBadge();
     });
+
+    // "Today": pick a past hotel day (no future days) to see its shift cards and payments.
+    if (typeof flatpickr === 'function') {
+      dayPicker = flatpickr('#dayPicker', {
+        dateFormat: 'Y-m-d',
+        altInput: true,
+        altFormat: 'M j, Y',
+        maxDate: 'today',
+        disableMobile: true,
+        onChange: function (_dates, dateStr) { setSelectedDay(dateStr || ''); }
+      });
+      // "Choose days": click the first day, then the last; nothing reloads until both are picked.
+      rangePicker = flatpickr('#rangePicker', {
+        mode: 'range',
+        dateFormat: 'Y-m-d',
+        altInput: true,
+        altFormat: 'M j, Y',
+        disableMobile: true,
+        onChange: function (dates) {
+          if (dates.length !== 2) return;
+          rangeFrom = ymd(dates[0]);
+          rangeTo = ymd(dates[1]);
+          currentMethod = 'all';
+          $('.payment-sales-card__value--method-active').removeClass('payment-sales-card__value--method-active');
+          table.ajax.reload();
+          if (currentFilter === 'range') loadPeriodSummary();
+          updateShiftMethodBadge();
+        }
+      });
+    }
+
+    $('#backToToday').on('click', function (e) {
+      e.preventDefault();
+      if (dayPicker) dayPicker.clear(false);
+      setSelectedDay('');
+    });
+
+    syncFilterExtras();
   });
+
+  // "Today" + a picked day: the table, the shift cards and the Print buttons all follow it.
+  function setSelectedDay(day) {
+    if (day === selectedDay) return;
+    selectedDay = day;
+    currentShift = 'all';
+    currentMethod = 'all';
+    $('.payment-sales-card--shift').removeClass('payment-sales-card--shift-active');
+    $('.payment-sales-card__value--method-active').removeClass('payment-sales-card__value--method-active');
+    syncFilterExtras();
+    if (currentFilter !== 'today') return;
+    table.ajax.reload();
+    if (summaryMode === 'shift') applyShiftSummaryCards();
+    updateShiftMethodBadge();
+  }
 
   function loadSalesSummary(){
     fetch('/payments/sales-summary')
@@ -425,14 +551,61 @@
     loadShiftSummary();
   }
 
+  // "Today": the 3 shift cards. Every other filter: the one period card (Total / Cash / Non-cash of that period),
+  // in place of the old Daily / Weekly / Monthly cards.
   function updateSummaryCardsForFilter(filter) {
     captureOriginalCardMarkup();
-    if (filter === 'today') {
+    const isToday = filter === 'today';
+    SUMMARY_CARDS.forEach(function (c) {
+      const card = document.querySelector(c.sel);
+      if (card) card.style.display = isToday ? '' : 'none';
+    });
+    document.getElementById('period-card').style.display = isToday ? 'none' : '';
+    if (isToday) {
       applyShiftSummaryCards();
-    } else if (summaryMode === 'shift') {
-      restoreDefaultSummaryCards();
+    } else {
+      summaryMode = 'period';
+      showMonthStrip(false);
+      loadPeriodSummary();
     }
   }
+
+  let periodLoadSeq = 0;
+  function loadPeriodSummary() {
+    if (currentFilter === 'today') return;
+    const seq = ++periodLoadSeq;
+    document.getElementById('period-title').textContent = periodTitle();
+    ['period-total', 'period-cash', 'period-noncash'].forEach(function (id) {
+      document.getElementById(id).textContent = rangeReady() ? '…' : '-';
+    });
+    if (!rangeReady()) return;
+    const params = new URLSearchParams({ filter: currentFilter });
+    if (currentFilter === 'range') { params.set('from', rangeFrom); params.set('to', rangeTo); }
+    fetch('/payments/period-summary?' + params.toString())
+      .then(function (r) { return r.json(); })
+      .then(function (data) {
+        if (seq !== periodLoadSeq || !data || !data.success) return;
+        document.getElementById('period-total').textContent = formatShiftMoney(data.total);
+        document.getElementById('period-cash').textContent = formatShiftMoney(data.cash);
+        document.getElementById('period-noncash').textContent = formatShiftMoney(data.nonCash);
+      })
+      .catch(function (err) { console.error('Error loading period summary:', err); });
+  }
+
+  // Clicking Cash or Non-cash on the period card narrows the table to that method; clicking it again shows every method.
+  $(document).on('click', '#period-card .payment-sales-card__value--paid, #period-card .payment-sales-card__value--unpaid', function () {
+    if (typeof table === 'undefined' || !table || !rangeReady()) return;
+    const method = this.classList.contains('payment-sales-card__value--paid') ? 'cash' : 'noncash';
+    $('.payment-sales-card__value--method-active').removeClass('payment-sales-card__value--method-active');
+    if (currentMethod === method) {
+      currentMethod = 'all';
+    } else {
+      currentMethod = method;
+      $(this).addClass('payment-sales-card__value--method-active');
+    }
+    table.ajax.reload();
+    updateShiftMethodBadge();
+  });
   window.updateSummaryCardsForFilter = updateSummaryCardsForFilter;
 
   // "Today" is now the default active filter (see currentFilter above), so
@@ -459,15 +632,19 @@
 
   // Pulls the FO-controlled shift state (real STARTED_AT/ENDED_AT windows,
   // not fixed clock hours) instead of bucketing today's payments by hour.
+  // With a past day picked (selectedDay), the server sends that day's shifts and no open one (shift: null).
+  let shiftLoadSeq = 0;
   function loadShiftSummary() {
-    fetch('/payments/current-shift')
+    const seq = ++shiftLoadSeq;
+    const day = selectedDay;
+    fetch('/payments/current-shift' + (day ? '?day=' + encodeURIComponent(day) : ''))
       .then(function (r) { return r.json(); })
       .then(function (data) {
-        if (!data || !data.success || summaryMode !== 'shift') return;
+        if (seq !== shiftLoadSeq || !data || !data.success || summaryMode !== 'shift') return;
         const byNumber = {};
-        byNumber[data.shift.SHIFT_NUMBER] = data.shift;
+        if (data.shift) byNumber[data.shift.SHIFT_NUMBER] = data.shift;
         (data.pastShifts || []).forEach(function (s) { byNumber[s.SHIFT_NUMBER] = s; });
-        const openShiftNumber = data.shift.SHIFT_NUMBER;
+        const openShiftNumber = data.shift ? data.shift.SHIFT_NUMBER : null;
 
         SUMMARY_CARDS.forEach(function (c) {
           const card = document.querySelector(c.sel);
@@ -480,7 +657,7 @@
             // Hasn't happened yet today - dimmed placeholder, button shown
             // but disabled, not clickable.
             c.ids.forEach(function (id) { const el = document.getElementById(id); if (el) el.textContent = '-'; });
-            if (footer) footer.textContent = 'Not started yet';
+            if (footer) footer.textContent = data.shift ? 'Not started yet' : 'No shift that day';
             card.classList.add('payment-sales-card--shift-disabled');
             card.classList.remove('payment-sales-card--shift');
             delete card.dataset.shift;
@@ -604,7 +781,9 @@
     if (!$length.length) return;
     let $badge = $('#shift-method-badge');
 
-    if (currentFilter === 'today' && currentShift !== 'all' && currentMethod !== 'all') {
+    const shiftMethod = currentFilter === 'today' && currentShift !== 'all' && currentMethod !== 'all';
+    const periodMethod = currentFilter !== 'today' && currentMethod !== 'all';
+    if (shiftMethod || periodMethod) {
       if (!$badge.length) {
         $badge = $('<span id="shift-method-badge" class="shift-method-badge"></span>');
         $length.append($badge);
@@ -614,7 +793,7 @@
       $badge
         .removeClass('shift-method-badge--cash shift-method-badge--noncash')
         .addClass(isCash ? 'shift-method-badge--cash' : 'shift-method-badge--noncash')
-        .text('Shift ' + currentShift + ' · ' + methodLabel)
+        .text((shiftMethod ? 'Shift ' + currentShift : periodTitle()) + ' · ' + methodLabel)
         .show();
     } else if ($badge.length) {
       $badge.hide();
@@ -732,7 +911,12 @@
     const w = window.open('', '_blank');
     if (!w) { Swal.fire('Pop-up blocked', 'Please allow pop-ups for this site to print.', 'warning'); return; }
     w.document.write('<p style="font-family:Arial;padding:20px">Preparing report…</p>');
-    fetch('/payments/shift-report' + (shift ? '?shift=' + encodeURIComponent(shift) : ''))
+    // The day picked on the "Today" calendar, or the day running now.
+    const params = new URLSearchParams();
+    if (shift) params.set('shift', shift);
+    if (selectedDay) params.set('day', selectedDay);
+    const qs = params.toString();
+    fetch('/payments/shift-report' + (qs ? '?' + qs : ''))
       .then(function (r) { return r.json(); })
       .then(function (d) {
         if (!d || !d.success) throw new Error('report failed');
@@ -1256,6 +1440,48 @@
   }
   [data-theme="white"] .payment-filter-row .filter-btn:not(.active) {
     color: #374151;
+  }
+  /* The filter row also holds the "Today" day picker and the "Choose days" range picker */
+  .payment-filter-row {
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+  }
+  .payment-filter-row [hidden] {
+    display: none !important;
+  }
+  .payment-date-pick {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .payment-date-pick input.form-control {
+    width: 150px;
+    cursor: pointer;
+  }
+  .payment-date-pick input.payment-date-pick__range {
+    width: 240px;
+  }
+  .payment-date-pick__back {
+    font-size: 12px;
+    white-space: nowrap;
+  }
+
+  /* Every filter but "Today": the one period card spans the whole row */
+  .payment-sales-card--period {
+    grid-column: 1 / -1;
+  }
+  .payment-sales-card.payment-sales-card--period .payment-sales-card__title {
+    color: #ce93d8;
+  }
+  .payment-sales-card.payment-sales-card--period .payment-sales-card__value--unpaid {
+    color: #4dd0e1;
+  }
+  .payment-sales-card.payment-sales-card--period .payment-sales-card__value--paid,
+  .payment-sales-card.payment-sales-card--period .payment-sales-card__value--unpaid {
+    cursor: pointer;
+    border-radius: 6px;
+    transition: background 0.15s ease;
   }
 
   /* full width and low: title, figure and label share one centre line in each third; a little less space above than

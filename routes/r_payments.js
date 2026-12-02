@@ -14,6 +14,7 @@ router.get('/payments_data', paymentsController.tableData);
 
 // Sales summary
 router.get('/sales-summary', paymentsController.salesSummary);
+router.get('/period-summary', paymentsController.periodSummary);
 
 // Today's collected payments list
 router.get('/today-paid', paymentsController.todayPaidPayments);

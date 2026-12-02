@@ -8,6 +8,37 @@ const {
 const isUnsettledCreditPayment = (payment) =>
   ['credit', 'marker'].includes(String(payment.PAYMENT_METHOD || '').toLowerCase()) && !payment.SETTLED_DATE;
 
+// A real calendar date written yyyy-mm-dd (not 2026-02-31).
+const isDateKey = (v) => {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(v || ''))) return false;
+  const [y, m, d] = v.split('-').map(Number);
+  const x = new Date(y, m - 1, d);
+  return x.getFullYear() === y && x.getMonth() === m - 1 && x.getDate() === d;
+};
+
+/**
+ * The Payments page's named periods (every filter but "Today") as SQL on a date column, in calendar days, the week from Sunday
+ * (the same days the Weekly Sales numbers always used). "range" is the days picked with "Choose days" (?from=&to=, both included).
+ * Returns { sql: (col) => condition, params } ; sql is null for "all" (no date limit), and null overall for a range with bad dates.
+ */
+function periodCondition(filter, query) {
+  switch (filter) {
+    case 'thisWeek':
+      return { sql: (col) => `DATE(${col}) >= DATE_SUB(CURRENT_DATE(), INTERVAL (DAYOFWEEK(CURRENT_DATE()) - 1) DAY) AND DATE(${col}) <= CURRENT_DATE()`, params: [] };
+    case 'thisMonth':
+      return { sql: (col) => `MONTH(${col}) = MONTH(CURRENT_DATE()) AND YEAR(${col}) = YEAR(CURRENT_DATE())`, params: [] };
+    case 'lastMonth':
+      return { sql: (col) => `DATE(${col}) >= DATE_FORMAT(DATE_SUB(CURRENT_DATE(), INTERVAL 1 MONTH), '%Y-%m-01') AND DATE(${col}) < DATE_FORMAT(CURRENT_DATE(), '%Y-%m-01')`, params: [] };
+    case 'range': {
+      const { from, to } = query;
+      if (!isDateKey(from) || !isDateKey(to) || from > to) return null;
+      return { sql: (col) => `DATE(${col}) BETWEEN ? AND ?`, params: [from, to] };
+    }
+    default:
+      return { sql: null, params: [] };
+  }
+}
+
 function buildReceiptDataFromPayments(booking, payments, processedBy) {
   const received = payments.filter((payment) => !isUnsettledCreditPayment(payment));
   const totalAmount = received.reduce((sum, payment) => sum + Number(payment.AMOUNT_PAID || 0), 0);
@@ -157,24 +188,26 @@ const paymentsController = {
         // "Today" is the running business day: from the first shift of the open shift's business date until now, so a payment taken
         // at 2 AM before Shift 3 is ended still belongs to the day before.
         businessDay = await paymentsModel.getCurrentBusinessDay(req.propertyId);
-        dateCondition = `AND p.PAYMENT_DATE >= ?`;
-        searchParams.push(businessDay.startedAt);
-      } else if (filter === 'last3days') {
-        dateCondition = `
-          AND DATE(p.PAYMENT_DATE) >= DATE_SUB(CURRENT_DATE(), INTERVAL 2 DAY)
-          AND DATE(p.PAYMENT_DATE) <= CURRENT_DATE()
-        `;
-      } else if (filter === 'thisWeek') {
-        // Week starts on Sunday (same logic as Weekly Sales summary cards)
-        dateCondition = `
-          AND DATE(p.PAYMENT_DATE) >= DATE_SUB(CURRENT_DATE(), INTERVAL (DAYOFWEEK(CURRENT_DATE()) - 1) DAY)
-          AND DATE(p.PAYMENT_DATE) <= CURRENT_DATE()
-        `;
-      } else if (filter === 'thisMonth') {
-        dateCondition = `
-          AND MONTH(p.PAYMENT_DATE) = MONTH(CURRENT_DATE())
-          AND YEAR(p.PAYMENT_DATE) = YEAR(CURRENT_DATE())
-        `;
+        const day = isDateKey(req.query.day) ? req.query.day : null;
+        if (day && day !== businessDay.businessDate) {
+          // A past day picked on the calendar: that day's shifts, from the first one's start to the last one's end.
+          const w = await paymentsModel.getBusinessDayWindow(day, req.propertyId);
+          businessDay = { businessDate: day };
+          dateCondition = `AND p.PAYMENT_DATE >= ? AND p.PAYMENT_DATE < ?`;
+          searchParams.push(w.startedAt, w.endedAt);
+        } else {
+          dateCondition = `AND p.PAYMENT_DATE >= ?`;
+          searchParams.push(businessDay.startedAt);
+        }
+      } else {
+        // All / This Week / This Month / Last Month / Choose days (see periodCondition).
+        const period = periodCondition(filter, req.query);
+        if (!period) {
+          dateCondition = `AND 1 = 0`; // "Choose days" without two valid days: nothing to show
+        } else if (period.sql) {
+          dateCondition = `AND ${period.sql('p.PAYMENT_DATE')}`;
+          searchParams.push(...period.params);
+        }
       }
 
       if (dateCondition) {
@@ -280,9 +313,28 @@ const paymentsController = {
 
   // Current open shift (auto-creates Shift 1 if none is open yet) plus its
   // running total, and the day's already-closed shifts with their totals.
+  // The one card shown for every filter but "Today": Total / Cash / Non-cash of the period (?filter=, and ?from=&to= for "range").
+  periodSummary: async (req, res) => {
+    try {
+      const period = periodCondition(String(req.query.filter || 'all'), req.query);
+      if (!period) return res.status(400).json({ success: false, message: 'Pick the first and last day.' });
+      const totals = await paymentsModel.getPeriodTotals(period.sql, period.params, req.propertyId);
+      res.json({ success: true, ...totals });
+    } catch (err) {
+      console.error('Error fetching period summary:', err);
+      res.status(500).json({ success: false, message: 'Failed to fetch the period summary' });
+    }
+  },
+
+  // With ?day= (a past hotel day picked on the Payments page): that day's shifts only, nothing open (shift: null).
   currentShift: async (req, res) => {
     try {
       const shift = await paymentsModel.getCurrentShift(req.propertyId);
+      const day = isDateKey(req.query.day) ? req.query.day : null;
+      if (day && day !== paymentsModel._dateKey(shift.BUSINESS_DATE)) {
+        const dayShifts = await paymentsModel.getShiftsForBusinessDate(day, req.propertyId);
+        return res.json({ success: true, day, shift: null, pastShifts: dayShifts });
+      }
       const totals = await paymentsModel.getShiftTotals(shift);
       const pastShifts = await paymentsModel.getShiftsForBusinessDate(shift.BUSINESS_DATE, req.propertyId);
 

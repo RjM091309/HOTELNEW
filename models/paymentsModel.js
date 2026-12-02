@@ -669,6 +669,55 @@ const paymentsModel = {
     return { businessDate, startedAt: (rows[0] && rows[0].startedAt) || current.STARTED_AT, current };
   },
 
+  // A past hotel day picked on the Payments page ("Today" + a date): from its first shift's start to its last shift's end.
+  // A day with no shifts on record falls back to the plain hotel day, 6 AM to 6 AM.
+  getBusinessDayWindow: async (businessDate, propertyId) => {
+    const [rows] = await pool.promise().query(
+      `SELECT MIN(STARTED_AT) AS startedAt, MAX(ENDED_AT) AS endedAt FROM payment_shifts
+       WHERE BUSINESS_DATE = ? AND PROPERTY_ID = ? AND (ENDED_AT IS NULL OR ENDED_AT > STARTED_AT)`,
+      [businessDate, propertyId]
+    );
+    const r = rows[0] || {};
+    return {
+      startedAt: r.startedAt || `${businessDate} 06:00:00`,
+      endedAt: r.endedAt || `${paymentsModel._addDays(businessDate, 1)} 06:00:00`
+    };
+  },
+
+  // Total / Cash / Non-cash collected in a period (the one card shown for every Payments filter but "Today").
+  // Same sources and exclusions as getShiftTotals, so a period adds up the same way the shift cards do.
+  // `dateSql(col)` gives the period's condition on a date column; `dateParams` are its placeholders' values.
+  getPeriodTotals: async (dateSql, dateParams, propertyId) => {
+    const collectedCase = `CASE WHEN p.PAYMENT_METHOD NOT IN ('credit', 'marker') OR p.SETTLED_DATE IS NOT NULL THEN p.AMOUNT_PAID ELSE 0 END`;
+    const payCond = dateSql ? `AND ${dateSql('p.PAYMENT_DATE')}` : '';
+    const recCond = dateSql ? `AND ${dateSql('RECEIPT_DATE')}` : '';
+
+    const [paymentRows] = await pool.promise().query(
+      `SELECT
+         COALESCE(SUM(${collectedCase}), 0) AS total,
+         COALESCE(SUM(CASE WHEN p.PAYMENT_METHOD = 'cash' THEN (${collectedCase}) ELSE 0 END), 0) AS cash
+       FROM payments p
+       JOIN booking b ON b.IDNo = p.BOOKING_ID
+       WHERE b.PROPERTY_ID = ?
+         AND p.PAYMENT_TYPE NOT IN ('reservation_fee', 'discount', 'security_deposit')
+         ${payCond}`,
+      [propertyId, ...dateParams]
+    );
+
+    const [receiptRows] = await pool.promise().query(
+      `SELECT
+         COALESCE(SUM(AMOUNT_PAID), 0) AS total,
+         COALESCE(SUM(CASE WHEN PAYMENT_METHOD = 'cash' THEN AMOUNT_PAID ELSE 0 END), 0) AS cash
+       FROM payment_receipt
+       WHERE ACTIVE = 1 AND PROPERTY_ID = ? ${recCond}`,
+      [propertyId, ...dateParams]
+    );
+
+    const total = parseFloat(paymentRows[0].total) + parseFloat(receiptRows[0].total);
+    const cash = parseFloat(paymentRows[0].cash) + parseFloat(receiptRows[0].cash);
+    return { total, cash, nonCash: total - cash };
+  },
+
   // Real time window [STARTED_AT, ENDED_AT] for a given shift number on a
   // given business date, or null if that shift hasn't happened (yet) that
   // day. Used to filter the payments table to just that shift's rows.
