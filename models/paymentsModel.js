@@ -104,6 +104,7 @@ const paymentsModel = {
         p.SETTLED_DATE,
         p.ENCODED_BY,
         p.REMARKS,
+        p.REFERENCE_NO,
         b.CONFIRMATION_NUMBER,
         c.NAME AS GUEST_NAME,
         r.ROOM_NUMBER,

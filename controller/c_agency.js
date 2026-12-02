@@ -199,7 +199,7 @@ class AgencyController {
   static async bulkPayment(req, res) {
     try {
       const agencyId = req.params.id;
-      const { bookingIds = [], amount, paymentMethod, remarks = '' } = req.body;
+      const { bookingIds = [], amount, paymentMethod, remarks = '', referenceNo = '' } = req.body;
       const encodedBy = req.user ? req.user.userId : null;
 
       const parsedAmount = parseFloat(amount);
@@ -209,10 +209,16 @@ class AgencyController {
       if (!paymentMethod || !String(paymentMethod).trim()) {
         return res.status(400).json({ success: false, message: 'Payment method is required.' });
       }
-      // Only the ways of paying the app knows (the bulk payment offers Cash, Agoda, Expedia; the others are the booking payment's).
-      const BULK_METHODS = ['cash', 'agoda', 'expedia', 'credit_card', 'bank_transfer'];
+      // Only the ways the bulk payment offers: Cash and Bank transfer.
+      const BULK_METHODS = ['cash', 'bank_transfer'];
       if (!BULK_METHODS.includes(String(paymentMethod).trim().toLowerCase())) {
         return res.status(400).json({ success: false, message: 'Invalid payment method.' });
+      }
+      // A bank transfer is recorded with its reference number (payments.REFERENCE_NO, added at startup when missing).
+      const isBank = String(paymentMethod).trim().toLowerCase() === 'bank_transfer';
+      const refNo = isBank ? String(referenceNo || '').trim().slice(0, 60) : '';
+      if (isBank && !refNo) {
+        return res.status(400).json({ success: false, message: 'Enter the bank transfer reference no.' });
       }
       if (!parsedAmount || parsedAmount <= 0) {
         return res.status(400).json({ success: false, message: 'Amount must be greater than zero.' });
@@ -231,7 +237,8 @@ class AgencyController {
         bookingIds: bookingIdList,
         amount: parsedAmount,
         paymentMethod: String(paymentMethod).trim().toLowerCase(),
-        remarks: remarks || '',
+        remarks: String(remarks || '').trim().slice(0, 255),
+        referenceNo: refNo || null,
         encodedBy,
         propertyId: req.propertyId
       });
@@ -259,6 +266,7 @@ class AgencyController {
       const bookingIdsParam = req.query.bookingIds || '';
       const reference = req.query.reference || '';
       const method = req.query.method || '';
+      const refNo = String(req.query.refNo || '').slice(0, 60);
       const remarks = req.query.remarks || '';
       const totalPaid = req.query.total || 0;
       const processedBy = req.user?.FULLNAME || 'N/A';
@@ -284,6 +292,7 @@ class AgencyController {
         agencyName,
         reference,
         method,
+        refNo,
         remarks,
         totalPaid,
         bookings: rows,

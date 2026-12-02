@@ -29,8 +29,15 @@ const rowPayable = (row) => (parseFloat(row.dataset.balance || '0') || 0) > 0.00
 
 document.addEventListener('DOMContentLoaded', function() {
     initializeDataTable();
+    initAgencyViews();
     loadAgenciesData();
     initializeEventListeners();
+    // After paying in the bookings window, the agency's figures (list and card) are worked out again.
+    $('#agency-bookings-modal').on('hidden.bs.modal', function () {
+        if (!currentAgencyId) return;
+        const row = agenciesDataTable ? agenciesDataTable.row(`[data-id="${currentAgencyId}"]`).node() : null;
+        computeAgencyBalance(currentAgencyId, row);
+    });
 });
 
 // ========================================
@@ -88,20 +95,23 @@ function loadAgenciesData() {
 }
 
 function populateTableWithData(agencies) {
+    // The grid view shows the same agencies as cards.
+    agencyList = agencies || [];
+    renderAgencyGrid();
     if (!agenciesDataTable) return;
     
     agenciesDataTable.clear();
     
     agencies.forEach(agency => {
         const bookingsBtn = `
-            <button class="btn btn-link p-0 view-bookings" data-id="${agency.IDNo}" data-name="${agency.NAME}">
+            <button class="btn btn-link p-0 view-bookings" data-id="${escHtml(agency.IDNo)}" data-name="${escHtml(agency.NAME)}">
                 ${Number(agency.totalBookings || 0)}
             </button>
         `;
-        const balanceSpan = `<span class="agency-balance" data-id="${agency.IDNo}">-</span>`;
+        const balanceSpan = `<span class="agency-balance" data-id="${escHtml(agency.IDNo)}">-</span>`;
         const rowData = [
-            agency.NAME,
-            agency.CONTACT_NUMBER || '-',
+            escHtml(agency.NAME),
+            escHtml(agency.CONTACT_NUMBER || '-'),
             bookingsBtn,
             balanceSpan,
             createActionButtons(agency.IDNo)
@@ -249,6 +259,8 @@ function deleteAgency(agencyId) {
                 if (row.length) {
                     row.remove().draw();
                 }
+                agencyList = agencyList.filter((a) => String(a.IDNo) !== String(agencyId));
+                renderAgencyGrid();
                 showSuccess('Agency deleted successfully!');
             } else {
                 showError(data.message || 'Error deleting agency.');
@@ -387,14 +399,14 @@ function addAgencyToTable(agency) {
     if (!agenciesDataTable) return;
 
     const bookingsBtn = `
-        <button class="btn btn-link p-0 view-bookings" data-id="${agency.IDNo}" data-name="${agency.NAME}">
+        <button class="btn btn-link p-0 view-bookings" data-id="${escHtml(agency.IDNo)}" data-name="${escHtml(agency.NAME)}">
             ${Number(agency.totalBookings || 0)}
         </button>
     `;
-    const balanceSpan = `<span class="agency-balance" data-id="${agency.IDNo}">-</span>`;
+    const balanceSpan = `<span class="agency-balance" data-id="${escHtml(agency.IDNo)}">-</span>`;
     const rowData = [
-        agency.NAME,
-        agency.CONTACT_NUMBER || '-',
+        escHtml(agency.NAME),
+        escHtml(agency.CONTACT_NUMBER || '-'),
         bookingsBtn,
         balanceSpan,
         createActionButtons(agency.IDNo)
@@ -402,6 +414,8 @@ function addAgencyToTable(agency) {
 
     const newRow = agenciesDataTable.row.add(rowData).draw();
     newRow.node().setAttribute('data-id', agency.IDNo);
+    agencyList = [...agencyList, agency];
+    renderAgencyGrid();
     computeAgencyBalance(agency.IDNo, newRow.node());
 }
 
@@ -420,14 +434,14 @@ function updateAgencyInTable(agency) {
     
     if (rowIndex !== -1) {
         const bookingsBtn = `
-            <button class="btn btn-link p-0 view-bookings" data-id="${agency.IDNo}" data-name="${agency.NAME}">
+            <button class="btn btn-link p-0 view-bookings" data-id="${escHtml(agency.IDNo)}" data-name="${escHtml(agency.NAME)}">
                 ${Number(agency.totalBookings || 0)}
             </button>
         `;
-        const balanceSpan = `<span class="agency-balance" data-id="${agency.IDNo}">-</span>`;
+        const balanceSpan = `<span class="agency-balance" data-id="${escHtml(agency.IDNo)}">-</span>`;
         const rowData = [
-            agency.NAME,
-            agency.CONTACT_NUMBER || '-',
+            escHtml(agency.NAME),
+            escHtml(agency.CONTACT_NUMBER || '-'),
             bookingsBtn,
             balanceSpan,
             createActionButtons(agency.IDNo)
@@ -437,6 +451,8 @@ function updateAgencyInTable(agency) {
         updatedRow.node().setAttribute('data-id', agency.IDNo);
         computeAgencyBalance(agency.IDNo, updatedRow.node());
     }
+    agencyList = agencyList.map((a) => (String(a.IDNo) === String(agency.IDNo) ? { ...a, ...agency } : a));
+    renderAgencyGrid();
 }
 
 function createActionButtons(agencyId) {
@@ -560,7 +576,7 @@ function fetchAgencyBookings(agencyId, agencyName) {
 
     const tbody = document.querySelector('#agency-bookings-table tbody');
     if (tbody) {
-        tbody.innerHTML = '<tr><td colspan="10" class="text-center">Loading...</td></tr>'; // security-audit: ignore constant text, no data
+        tbody.innerHTML = '<tr><td colspan="11" class="text-center">Loading...</td></tr>'; // security-audit: ignore constant text, no data
     }
 
     // destroy any existing DataTable to avoid stale state
@@ -625,7 +641,7 @@ function renderAgencyBookings(bookings) {
                     <td>${checkOut}</td>
                     <td class="text-end booking-total">-</td>
                     <td class="text-end booking-balance">-</td>
-                    <td>${paymentStatus}</td>
+                    <td><button type="button" class="ab-hist-btn" data-booking-id="${escHtml(b.bookingId)}" title="Payment history">${paymentStatus}<i class="fa fa-caret-down"></i></button></td>
                     <td>${bookingStatus}</td>
                 </tr>
             `;
@@ -691,12 +707,13 @@ function enrichAgencyBookingsWithBilling(bookings) {
         .catch(() => ({ bookingId: b.bookingId, total: null, balance: null })));
 
     Promise.all(tasks).then(results => {
-        results.forEach(({ bookingId, total, balance }) => {
-            agencyBookingTotalsCache[bookingId] = { total, balance };
+        results.forEach(({ bookingId, total, balance, payments }) => {
+            agencyBookingTotalsCache[bookingId] = { total, balance, payments: payments || [] };
             const row = allBookingRows().find((r) => r.getAttribute('data-booking-id') === String(bookingId));
             if (!row) return;
             const totalCell = row.querySelector('.booking-total');
             const balanceCell = row.querySelector('.booking-balance');
+            setPaymentsButton(row, payments || []);
             row.dataset.balance = balance != null ? balance : '';
             const paymentStatusText = (row.dataset.paymentStatus || '').toLowerCase();
             if (totalCell) totalCell.textContent = total != null ? formatNumberPlain(total) : '-';
@@ -729,6 +746,7 @@ function applyCachedTotalsToTable() {
         if (!cached) return;
         const totalCell = row.querySelector('.booking-total');
         const balanceCell = row.querySelector('.booking-balance');
+        setPaymentsButton(row, cached.payments || []);
         row.dataset.balance = cached.balance != null ? cached.balance : '';
         const paymentStatusText = (row.dataset.paymentStatus || '').toLowerCase();
         if (totalCell) totalCell.textContent = cached.total != null ? formatNumberPlain(cached.total) : '-';
@@ -790,6 +808,7 @@ function initializeBulkControls() {
                 }
             });
         }
+        document.getElementById('agency-bulk-amount')?.addEventListener('input', formatAmountInput);
         // Payment method cards
         document.querySelectorAll('#agency-bulk-method-group .pay-option').forEach(card => {
             card.addEventListener('click', () => {
@@ -798,6 +817,7 @@ function initializeBulkControls() {
                     radio.checked = true;
                     document.querySelectorAll('#agency-bulk-method-group .pay-option').forEach(c => c.classList.remove('active'));
                     card.classList.add('active');
+                    syncBulkRefField();
                 }
             });
         });
@@ -837,9 +857,76 @@ function initializeBulkControls() {
     document.querySelectorAll('#agency-bulk-method-group .pay-option').forEach(card => {
         card.classList.toggle('active', Boolean(card.querySelector('input[type="radio"]')?.checked));
     });
+    const refInput = document.getElementById('agency-bulk-ref');
+    if (refInput) refInput.value = '';
+    syncBulkRefField();
 
     updateBulkSummary();
 }
+
+// ========================================
+// A BOOKING'S PAYMENT HISTORY (opened under its row)
+// ========================================
+
+const PAY_METHOD_LABEL = { cash: 'Cash', bank_transfer: 'Bank transfer', credit_card: 'Credit card', gcash: 'GCash', agoda: 'Agoda', expedia: 'Expedia', korean_bank: 'Korean bank' };
+const PAY_TYPE_LABEL = { room: 'Payment', extended: 'Extension', service: 'Service', pickdrop: 'Pick-up / drop', reservation_fee: 'Reservation fee', discount: 'Discount', refund: 'Refund', cancellation_fee: 'Cancellation fee', security_deposit: 'Security deposit' };
+// Not a payment of the bill (as the balance counts it): shown, marked.
+const NOT_BILL_PAYMENT = ['reservation_fee', 'discount', 'security_deposit'];
+
+/** The status badge's hint: how many payments its history holds. */
+function setPaymentsButton(row, payments) {
+    const btn = row.querySelector('.ab-hist-btn');
+    if (!btn) return;
+    const n = payments.length;
+    btn.title = n ? `${n} payment${n === 1 ? '' : 's'} — click for the history` : 'No payment yet — click for the history';
+}
+
+function paymentHistoryHtml(bookingId) {
+    const cached = agencyBookingTotalsCache[bookingId] || {};
+    const list = [...(cached.payments || [])].sort((a, b) => String(a.PAYMENT_DATE || '').localeCompare(String(b.PAYMENT_DATE || '')) || (a.IDNo || 0) - (b.IDNo || 0));
+    const sum = cached.total != null ? `Total ${formatNumberPlain(cached.total)} · Balance ${formatNumberPlain(cached.balance || 0)}` : '';
+    if (!list.length) {
+        return `<div class="ab-history"><div class="ab-history-title"><span>Payment history</span><span class="ab-history-sum">${escHtml(sum)}</span></div><div class="ab-history-empty">No payment recorded on this booking yet.</div></div>`;
+    }
+    const rows = list.map((p) => {
+        const type = String(p.PAYMENT_TYPE || '').toLowerCase();
+        const method = String(p.PAYMENT_METHOD || '').toLowerCase();
+        const notBill = NOT_BILL_PAYMENT.includes(type);
+        // An ordinary payment has no tag; a reservation fee, a discount, a refund… say what they are.
+        const tag = type && type !== 'room' ? `<span class="ab-type-tag">${escHtml(PAY_TYPE_LABEL[type] || p.PAYMENT_TYPE)}</span>${notBill ? '<span class="ab-not-paid">not counted as paid</span>' : ''}` : '';
+        return `<tr>
+            <td class="nowrap">${escHtml(formatDate(p.PAYMENT_DATE))}</td>
+            <td class="nowrap">${escHtml(PAY_METHOD_LABEL[method] || p.PAYMENT_METHOD || '-')}</td>
+            <td class="ab-ref-no">${escHtml(p.REFERENCE_NO || '—')}</td>
+            <td class="num">${escHtml(formatNumberPlain(p.AMOUNT_PAID))}</td>
+            <td>${tag}${escHtml(p.REMARKS || '')}</td>
+            <td class="nowrap">${escHtml(p.NAME || '-')}</td>
+        </tr>`;
+    }).join('');
+    return `<div class="ab-history">
+        <div class="ab-history-title"><span>Payment history</span><span class="ab-history-sum">${escHtml(sum)}</span></div>
+        <table>
+          <thead><tr><th>Date</th><th>Method</th><th>Ref No.</th><th class="num">Amount</th><th>Remarks</th><th>By</th></tr></thead>
+          <tbody>${rows}</tbody>
+        </table>
+      </div>`;
+}
+
+// One click handler for every list the window shows: opens or closes the booking's history under its row.
+$(document).on('click', '#agency-bookings-table .ab-hist-btn', function (e) {
+    e.preventDefault();
+    e.stopPropagation();
+    if (!agencyBookingsTable) return;
+    const tr = this.closest('tr');
+    const row = agencyBookingsTable.row(tr);
+    if (row.child.isShown()) {
+        row.child.hide();
+        tr.classList.remove('shown');
+    } else {
+        row.child(paymentHistoryHtml(this.getAttribute('data-booking-id'))).show(); // security-audit: ignore paymentHistoryHtml escapes every value
+        tr.classList.add('shown');
+    }
+});
 
 function getSelectedBookingIds() {
     const ids = [];
@@ -865,6 +952,50 @@ function getUnpaidBookingIds() {
     return ids;
 }
 
+/** The reference no. field is shown (and needed) for a bank transfer only. */
+function syncBulkRefField() {
+    const wrap = document.getElementById('agency-bulk-ref-wrap');
+    if (!wrap) return;
+    const bank = getSelectedBulkMethod() === 'bank_transfer';
+    wrap.style.display = bank ? '' : 'none';
+    if (bank) document.getElementById('agency-bulk-ref')?.focus();
+}
+
+/** The bank transfer's reference no., or '' (none needed / not typed). */
+function getBulkRefNo() {
+    return getSelectedBulkMethod() === 'bank_transfer' ? (document.getElementById('agency-bulk-ref')?.value || '').trim() : '';
+}
+
+/** The Amount to pay as a number (it is shown with thousands commas). */
+function getBulkAmount() {
+    return parseFloat(String(document.getElementById('agency-bulk-amount')?.value || '').replace(/,/g, '')) || 0;
+}
+
+/** 29100 → "29,100" (centavos kept when typed). */
+const withCommas = (n) => (n === '' || n == null ? '' : Number(n).toLocaleString('en-US', { maximumFractionDigits: 2 }));
+
+/** Commas while typing: digits and one decimal point (two places) kept, the caret stays after the same digit. */
+function formatAmountInput(e) {
+    const el = e.target;
+    const raw = el.value;
+    const caret = el.selectionStart ?? raw.length;
+    const kept = raw.slice(0, caret).replace(/[^0-9.]/g, '').length;
+    let clean = raw.replace(/[^0-9.]/g, '');
+    const dot = clean.indexOf('.');
+    if (dot !== -1) clean = clean.slice(0, dot + 1) + clean.slice(dot + 1).replace(/\./g, '').slice(0, 2);
+    const [whole, cents] = clean.split('.');
+    const wholeText = whole ? Number(whole).toLocaleString('en-US') : cents !== undefined ? '0' : '';
+    const out = cents !== undefined ? `${wholeText}.${cents}` : wholeText;
+    el.value = out;
+    let pos = 0;
+    let seen = 0;
+    while (pos < out.length && seen < kept) {
+        if (/[0-9.]/.test(out[pos])) seen += 1;
+        pos += 1;
+    }
+    try { el.setSelectionRange(pos, pos); } catch (err) { /* not focused */ }
+}
+
 function getSelectedBulkMethod() {
     const checked = document.querySelector('input[name="agencyBulkMethod"]:checked');
     return checked?.value || null;
@@ -876,9 +1007,13 @@ function confirmBulkPayment(targetIds, requireSelection) {
         showError('Select a payment method.');
         return;
     }
+    if (method === 'bank_transfer' && !getBulkRefNo()) {
+        showError('Enter the bank transfer reference no.');
+        document.getElementById('agency-bulk-ref')?.focus();
+        return;
+    }
 
-    const amountInput = document.getElementById('agency-bulk-amount');
-    const enteredAmount = parseFloat(amountInput?.value || '0') || 0;
+    const enteredAmount = getBulkAmount();
     const totalSelectedBalance = targetIds.reduce((sum, id) => {
         const cached = agencyBookingTotalsCache[id];
         const bal = cached?.balance != null ? parseFloat(cached.balance) : parseFloat(document.querySelector(`#agency-bookings-table tr[data-booking-id="${id}"]`)?.dataset.balance || '0');
@@ -936,9 +1071,7 @@ function updateBulkSummary() {
     // Fill the amount with the selected unpaid total when the selection changes (no decimals); a typed amount is kept otherwise.
     if (amountInput && selectionKey !== lastSelectionKey) {
         lastSelectionKey = selectionKey;
-        amountInput.value = selectedBalance ? Math.round(selectedBalance) : '';
-        amountInput.setAttribute('step', '1');
-        amountInput.setAttribute('placeholder', '0');
+        amountInput.value = selectedBalance ? withCommas(Math.round(selectedBalance)) : '';
     }
 }
 
@@ -983,8 +1116,13 @@ function submitBulkPayment(bookingIds, requireSelection = false) {
         return;
     }
 
-    const enteredAmount = parseFloat(amountInput?.value || '0');
+    const enteredAmount = getBulkAmount();
     const remarks = remarksInput?.value || '';
+    const referenceNo = getBulkRefNo();
+    if (method === 'bank_transfer' && !referenceNo) {
+        showError('Enter the bank transfer reference no.');
+        return;
+    }
 
     const targetIds = bookingIds && bookingIds.length > 0 ? bookingIds : [];
     if (requireSelection && targetIds.length === 0) {
@@ -1029,7 +1167,8 @@ function submitBulkPayment(bookingIds, requireSelection = false) {
           bookingIds: targetIds,
           amount,
           paymentMethod: method,
-          remarks
+          remarks,
+          referenceNo
         }),
         success: function(resp) {
           Swal.close();
@@ -1038,7 +1177,7 @@ function submitBulkPayment(bookingIds, requireSelection = false) {
             const bookingsCount = (resp.bookings && resp.bookings.length) ? resp.bookings.length : targetIds.length;
             const reference = resp.reference || '';
             const ids = targetIds.join(',');
-            const receiptUrl = `/agency/${currentAgencyId}/bulk-payment/receipt?bookingIds=${encodeURIComponent(ids)}&reference=${encodeURIComponent(reference)}&method=${encodeURIComponent(method)}&remarks=${encodeURIComponent(remarks)}&total=${resp.appliedTotal || 0}`;
+            const receiptUrl = `/agency/${currentAgencyId}/bulk-payment/receipt?bookingIds=${encodeURIComponent(ids)}&reference=${encodeURIComponent(reference)}&method=${encodeURIComponent(method)}&refNo=${encodeURIComponent(referenceNo)}&remarks=${encodeURIComponent(remarks)}&total=${resp.appliedTotal || 0}`;
             const downloadName = `bulk-payment-${reference || 'receipt'}.pdf`;
 
             Swal.fire({
@@ -1086,39 +1225,146 @@ function submitBulkPayment(bookingIds, requireSelection = false) {
 }
 
 // Compute total balance per agency for the main list
+/**
+ * An agency's figures, worked out as the bookings window does (its bookings' bills and payments, cancelled bookings left out): what was billed,
+ * what was paid, what is left unpaid and on how many bookings. Kept per agency; `fresh` works them out again (after a payment).
+ */
+function agencyFigures(agencyId, fresh = false) {
+    if (!fresh && agencyFiguresCache[agencyId]) return agencyFiguresCache[agencyId];
+    const work = fetch(`/agency/bookings/${agencyId}`)
+        .then(res => res.json())
+        .then(async data => {
+            if (!data.success) return null;
+            const all = data.bookings || [];
+            const open = all.filter((b) => !isCancelledStatus(b.BOOKING_STATUS));
+            const results = await Promise.all(open.map(b => fetchBillingAndPayments(b.bookingId).catch(() => ({ total: null, balance: null }))));
+            let billed = 0;
+            let balance = 0;
+            let unpaid = 0;
+            results.forEach((r) => {
+                const total = parseFloat(r.total);
+                const bal = parseFloat(r.balance);
+                if (!isNaN(total)) billed += total;
+                if (!isNaN(bal)) {
+                    balance += bal;
+                    if (bal > 0.0001) unpaid += 1;
+                }
+            });
+            return { bookings: all.length, billed, paid: Math.max(0, billed - balance), balance, unpaid };
+        })
+        .catch(() => null);
+    agencyFiguresCache[agencyId] = work;
+    return work;
+}
+
 function computeAgencyBalance(agencyId, rowNode) {
     const balanceEl = rowNode ? rowNode.querySelector('.agency-balance') : null;
     if (balanceEl) balanceEl.textContent = '...';
+    agencyFigures(agencyId, true).then((f) => {
+        if (balanceEl) balanceEl.textContent = f ? formatNumberPlain(f.balance) : '-';
+        updateAgencyCard(agencyId, f);
+    });
+}
 
-    fetch(`/agency/bookings/${agencyId}`)
-        .then(res => res.json())
-        .then(async data => {
-            if (!data.success) {
-                if (balanceEl) balanceEl.textContent = '-';
-                return;
-            }
-            const bookings = data.bookings || [];
-            if (bookings.length === 0) {
-                if (balanceEl) balanceEl.textContent = '0';
-                return;
-            }
+// ========================================
+// GRID VIEW (cards, as K Grand's Agency page) — the list view is the DataTable above
+// ========================================
 
-            const results = await Promise.all(bookings.map(b =>
-                fetchBillingAndPayments(b.bookingId)
-                    .then(res => ({ bookingId: b.bookingId, ...res }))
-                    .catch(() => ({ bookingId: b.bookingId, total: null, balance: null }))
-            ));
+/** The agencies shown (the same as the list's rows). */
+let agencyList = [];
+const agencyFiguresCache = {};
 
-            const sumBalance = results.reduce((sum, item) => {
-                const bal = parseFloat(item.balance);
-                return sum + (isNaN(bal) ? 0 : bal);
-            }, 0);
+/** Grid or List, remembered on this computer. */
+function initAgencyViews() {
+    let view = 'grid';
+    try {
+        view = localStorage.getItem('agencyView') === 'list' ? 'list' : 'grid';
+    } catch (e) { /* storage may be blocked: grid */ }
+    const apply = (v) => {
+        const grid = document.getElementById('agency-grid-view');
+        const list = document.getElementById('agency-list-view');
+        if (grid) grid.style.display = v === 'grid' ? '' : 'none';
+        if (list) list.style.display = v === 'list' ? '' : 'none';
+        document.querySelectorAll('.ag-view-btn').forEach((b) => b.classList.toggle('is-on', b.dataset.view === v));
+        // A table drawn while hidden has no widths: measure it again once shown.
+        if (v === 'list' && agenciesDataTable) agenciesDataTable.columns.adjust();
+        try { localStorage.setItem('agencyView', v); } catch (e) { /* not kept */ }
+    };
+    document.querySelectorAll('.ag-view-btn').forEach((b) => b.addEventListener('click', () => apply(b.dataset.view)));
+    const search = document.getElementById('agency-grid-search');
+    if (search) search.addEventListener('input', renderAgencyGrid);
+    apply(view);
+}
 
-            if (balanceEl) balanceEl.textContent = formatNumberPlain(sumBalance);
-        })
-        .catch(() => {
-            if (balanceEl) balanceEl.textContent = '-';
-        });
+function agencyCardHtml(a) {
+    const id = escHtml(a.IDNo);
+    const name = escHtml(a.NAME);
+    const count = Number(a.totalBookings || 0);
+    return `
+      <div class="ag-card" data-id="${id}">
+        <div class="ag-top">
+          <div class="ag-main">
+            <button type="button" class="ag-name view-bookings" data-id="${id}" data-name="${name}" title="Bookings & payments">${name}</button>
+            <div class="ag-contact">${escHtml(a.CONTACT_NUMBER || 'No contact number')}</div>
+            <div class="ag-label">Unpaid balance</div>
+            <div class="ag-balance">…</div>
+            <div class="ag-note">&nbsp;</div>
+          </div>
+          <button type="button" class="ag-pay view-bookings" data-id="${id}" data-name="${name}" title="Pay ${name}'s bookings">
+            <span class="ag-pay-circle"><i class="fa fa-credit-card"></i></span>
+            Pay
+          </button>
+        </div>
+        <div class="ag-strip">
+          <div class="ag-cell"><div class="ag-label">Total billed</div><div class="ag-value ag-billed">…</div></div>
+          <div class="ag-cell"><div class="ag-label">Paid</div><div class="ag-value ag-paid">…</div></div>
+          <div class="ag-cell"><div class="ag-label">Unpaid bookings</div><div class="ag-value ag-unpaid">…</div></div>
+        </div>
+        <div class="ag-foot">
+          <span class="ag-count">${count} booking${count === 1 ? '' : 's'}</span>
+          <div class="ag-actions">
+            <button type="button" class="ag-icon" onclick="editAgency('${id}')" title="Edit agency"><i class="fa fa-pencil"></i></button>
+            <button type="button" class="ag-icon" onclick="openAgencyVoucherModal('${id}')" title="Voucher"><i class="fa fa-file-pdf-o"></i></button>
+            <a href="#" class="ag-icon ag-danger delete-link" data-id="${id}" title="Delete agency"><i class="fa fa-trash-o"></i></a>
+            <span class="ag-sep"></span>
+            <button type="button" class="ag-link view-bookings" data-id="${id}" data-name="${name}">Bookings &amp; payments <i class="fa fa-arrow-right"></i></button>
+          </div>
+        </div>
+      </div>`;
+}
+
+function renderAgencyGrid() {
+    const grid = document.getElementById('agency-grid');
+    if (!grid) return;
+    const needle = (document.getElementById('agency-grid-search')?.value || '').trim().toLowerCase();
+    const shown = agencyList.filter((a) => !needle || [a.NAME, a.CONTACT_NUMBER].some((t) => String(t || '').toLowerCase().includes(needle)));
+    if (agencyList.length === 0) {
+        grid.innerHTML = `<div class="ag-empty">No agencies found. Click 'Add Agency' to get started.</div>`; // security-audit: ignore constant text
+    } else if (shown.length === 0) {
+        grid.innerHTML = `<div class="ag-empty">No agency matches the search.</div>`; // security-audit: ignore constant text
+    } else {
+        grid.innerHTML = shown.map(agencyCardHtml).join(''); // security-audit: ignore every agency value passes through escHtml in agencyCardHtml
+    }
+    shown.forEach((a) => agencyFigures(a.IDNo).then((f) => updateAgencyCard(a.IDNo, f)));
+}
+
+/** Puts an agency's figures on its card (when the grid shows it). */
+function updateAgencyCard(agencyId, f) {
+    const card = document.querySelector(`#agency-grid .ag-card[data-id="${CSS.escape(String(agencyId))}"]`);
+    if (!card) return;
+    const set = (sel, text) => { const el = card.querySelector(sel); if (el) el.textContent = text; };
+    if (!f) {
+        ['.ag-balance', '.ag-billed', '.ag-paid', '.ag-unpaid'].forEach((sel) => set(sel, '-'));
+        return;
+    }
+    set('.ag-balance', formatNumberPlain(f.balance));
+    set('.ag-note', f.balance > 0.0001 ? 'The agency owes the hotel' : 'Nothing owed');
+    set('.ag-billed', formatNumberPlain(f.billed));
+    set('.ag-paid', formatNumberPlain(f.paid));
+    set('.ag-unpaid', String(f.unpaid));
+    set('.ag-count', `${f.bookings} booking${f.bookings === 1 ? '' : 's'}`);
+    card.classList.toggle('owes', f.balance > 0.0001);
+    card.classList.toggle('has-paid', f.paid > 0.0001);
 }
 
 function fetchBillingAndPayments(bookingId) {
@@ -1148,12 +1394,12 @@ function fetchBillingAndPayments(bookingId) {
 
         // If cancelled with penalty, treat penalty as total and balance 0
         if (cancellationPenalty > 0) {
-            return { total: cancellationPenalty, balance: 0 };
+            return { total: cancellationPenalty, balance: 0, payments: paymentsArray };
         }
 
         const totalAmount = Math.max(0, effectiveSubTotal - reservationFee - discountAmount);
         const balance = Math.max(0, totalAmount - paymentsMade);
-        return { total: totalAmount, balance };
+        return { total: totalAmount, balance, payments: paymentsArray };
     });
 }
 

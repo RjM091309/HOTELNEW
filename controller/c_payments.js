@@ -39,6 +39,16 @@ function periodCondition(filter, query) {
   }
 }
 
+// paymentsModel.bookingBreakdown's BALANCE takes off the discount but not the reservation fee, which was paid ahead (its
+// 'reservation_fee' payment row is kept out of TOTAL_PAID). Taken off here so the breakdown modal and its receipt agree with
+// the BALANCE column of the payments table and the Unpaid list, which both subtract it.
+// (Done here rather than in the model for now: models/paymentsModel.js carries another worker's uncommitted change.)
+const lessReservationFee = (booking) => {
+  const fee = parseFloat(booking && booking.RESERVATION_FEE) || 0;
+  if (fee > 0) booking.BALANCE = (parseFloat(booking.BALANCE) || 0) - fee;
+  return booking;
+};
+
 function buildReceiptDataFromPayments(booking, payments, processedBy) {
   const received = payments.filter((payment) => !isUnsettledCreditPayment(payment));
   const totalAmount = received.reduce((sum, payment) => sum + Number(payment.AMOUNT_PAID || 0), 0);
@@ -104,6 +114,12 @@ function buildReceiptDataFromPayments(booking, payments, processedBy) {
     const billTotal = Number(booking.TOTAL_AMOUNT || 0) - Number(booking.DISCOUNT_AMOUNT || 0);
     purposeParts.push(`Bill Total: PHP ${fmt(billTotal)}`);
     purposeLines.push({ type: 'total', label: 'Bill Total', amount: fmt(billTotal) });
+    // Paid ahead and already off the balance (see lessReservationFee), so Bill Total − this − paid = Balance on the receipt.
+    const reservationFee = Number(booking.RESERVATION_FEE || 0);
+    if (reservationFee > 0) {
+      purposeParts.push(`Reservation Fee (paid ahead): PHP ${fmt(reservationFee)}`);
+      purposeLines.push({ type: 'total', label: 'Reservation Fee (paid ahead)', amount: fmt(reservationFee) });
+    }
   }
   purposeParts.push(`Total Paid: PHP ${formattedTotal}`);
   purposeLines.push({ type: 'total', label: 'Total Paid', amount: formattedTotal });
@@ -434,6 +450,7 @@ const paymentsController = {
       const bookingId = req.params.bookingId;
       const result = await paymentsModel.bookingBreakdown(bookingId, req.propertyId);
       if (!result) return res.status(404).json({ success: false, message: 'Booking not found' });
+      lessReservationFee(result.booking);
       res.json({ success: true, ...result });
     } catch (err) {
       console.error('Error fetching breakdown:', err);
@@ -446,6 +463,7 @@ const paymentsController = {
       const bookingId = req.params.bookingId;
       const result = await paymentsModel.bookingBreakdown(bookingId, req.propertyId);
       if (!result) return res.status(404).send('Booking not found');
+      lessReservationFee(result.booking);
 
       const paymentIdsParam = req.query.paymentIds || '';
       const selectedPaymentIds = paymentIdsParam

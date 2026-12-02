@@ -34,16 +34,25 @@
         <button type="button" class="filter-btn" data-filter="thisMonth">This Month</button>
         <button type="button" class="filter-btn" data-filter="lastMonth">Last Month</button>
         <button type="button" class="filter-btn" data-filter="range">Choose days</button>
-        <button type="button" class="filter-btn" id="printDayBtn" title="Print the whole day's payments: every shift, then the total"><i class="fas fa-print"></i> Print Day</button>
       </div>
-      <!-- "Today" only: pick a past hotel day to see its shifts and payments (empty = the day running now) -->
+      <!-- "Today" only: pick a past hotel day to see its shifts and payments (empty = the day running now), and print that day.
+           The inputs follow the Booking pages' date-range input (dark field + calendar icon; light theme via theme-color.css). -->
       <div class="payment-date-pick" id="dayPickWrap">
-        <input type="text" id="dayPicker" class="form-control" placeholder="Pick a day" readonly>
-        <a href="#" id="backToToday" class="payment-date-pick__back" hidden>Back to today</a>
+        <div class="date-picker-container">
+          <input type="text" id="dayPicker" class="payment-date-input" placeholder="Pick a day" readonly>
+          <i class="fa fa-calendar-alt date-picker-icon"></i>
+        </div>
+        <button type="button" id="backToToday" class="btn btn-secondary payment-date-clear" title="Back to today" hidden>
+          <i class="fa fa-times"></i> Today
+        </button>
+        <button type="button" class="shift-print-btn payment-print-day" id="printDayBtn" title="Print the whole day's payments: every shift, then the total"><i class="fas fa-print"></i> Print Day</button>
       </div>
       <!-- "Choose days" only: the first and last day to show -->
       <div class="payment-date-pick" id="rangePickWrap" hidden>
-        <input type="text" id="rangePicker" class="form-control payment-date-pick__range" placeholder="Click the first day, then the last day" readonly>
+        <div class="date-picker-container">
+          <input type="text" id="rangePicker" class="payment-date-input payment-date-input--range" placeholder="Click the first day, then the last day" readonly>
+          <i class="fa fa-calendar-alt date-picker-icon"></i>
+        </div>
       </div>
     </div>
 
@@ -288,10 +297,11 @@
         { data: 'BOOKING_ID', visible: false },
         { data: 'PAYMENT_ID', visible: false },
         { data: null, orderable: false, searchable: false, className: 'center' },
-        { data: 'GUEST_NAME', className: 'center' },
-        { data: 'ROOM_NUMBER', className: 'center' },
+        // Text columns are escaped: DataTables would otherwise put a guest name / room list straight in as HTML.
+        { data: 'GUEST_NAME', className: 'center', render: d => escPrint(d) },
+        { data: 'ROOM_NUMBER', className: 'center', render: d => escPrint(d) },
         { data: 'CONFIRMATION_NUMBER', className: 'center', render: function(data, type, row){
-            return `<a href="#" class="confirmation-link" data-booking-id="${row.BOOKING_ID}" style="color:#007bff;text-decoration:underline;cursor:pointer;">${data}</a>`;
+            return `<a href="#" class="confirmation-link" data-booking-id="${escPrint(row.BOOKING_ID)}" style="color:#007bff;text-decoration:underline;cursor:pointer;">${escPrint(data)}</a>`;
           }
         },
         { data: 'TOTAL_AMOUNT', className: 'center', render: d => '' + Number(d||0).toLocaleString('en-US', { maximumFractionDigits: 0 }) },
@@ -312,7 +322,7 @@
             const method = (row.PAYMENT_METHOD || '').toLowerCase();
             const label = methodLabels[method] || row.PAYMENT_METHOD || 'N/A';
             const key = (method === 'marker') ? 'credit' : (methodLabels[method] ? method : 'other');
-            return `<span class="pm-badge pm-${key}">${label}</span>`;
+            return `<span class="pm-badge pm-${key}">${escPrint(label)}</span>`;
           }
         },
         { 
@@ -323,7 +333,7 @@
         { 
           data: 'PROCESSED_BY_NAME', 
           className: 'center',
-          render: d => d || ''
+          render: d => escPrint(d || '')
         }
       ],
       order: [[1, 'desc']],
@@ -364,6 +374,7 @@
         dateFormat: 'Y-m-d',
         altInput: true,
         altFormat: 'M j, Y',
+        altInputClass: 'date-range-input payment-date-input', // the visible input (flatpickr's default class is "form-control input")
         maxDate: 'today',
         disableMobile: true,
         onChange: function (_dates, dateStr) { setSelectedDay(dateStr || ''); }
@@ -374,6 +385,7 @@
         dateFormat: 'Y-m-d',
         altInput: true,
         altFormat: 'M j, Y',
+        altInputClass: 'date-range-input payment-date-input payment-date-input--range',
         disableMobile: true,
         onChange: function (dates) {
           if (dates.length !== 2) return;
@@ -973,8 +985,9 @@
             Swal.fire('Shift Ended', `Shift ${data.closedShift.SHIFT_NUMBER} closed with ₱${formatShiftMoney(data.closedShift.total)} collected. Shift ${data.newShift.SHIFT_NUMBER} is now open.`, 'success');
             // Refresh all 3 cards - the newly-open shift's button lights up.
             if (summaryMode === 'shift') loadShiftSummary();
-            // The table may currently be filtered to the shift that just closed.
-            if (typeof table !== 'undefined' && table && currentFilter === 'today' && currentShift !== 'all') {
+            // Reload the live "Today" table too: it may be filtered to the shift that just closed, and ending Shift 3
+            // starts a new hotel day, so the cards (reloaded above) would otherwise show the new day over the old day's rows.
+            if (typeof table !== 'undefined' && table && currentFilter === 'today' && !selectedDay) {
               table.ajax.reload();
             }
           });
@@ -1011,7 +1024,7 @@
           displayBreakdown(data);
           $('#printBreakdownBtn').show();
         } else {
-          $('#breakdownContent').html(`<div class="alert alert-danger"><strong>Error:</strong> ${data.message}</div>`);
+          $('#breakdownContent').html(`<div class="alert alert-danger"><strong>Error:</strong> ${escPrint(data.message)}</div>`);
         }
       })
       .catch(() => $('#breakdownContent').html('<div class="alert alert-danger"><strong>Error:</strong> Failed to load breakdown data</div>'));
@@ -1023,15 +1036,16 @@
     const extensions = data.extensions;
     const payments = data.payments;
 
+    // Everything from the database is escaped before it goes into the modal's HTML.
     let html = `
       <div class="row mb-3">
         <div class="col-md-6">
-          <h6><strong>Guest:</strong> ${booking.GUEST_NAME}</h6>
-          <h6><strong>Room:</strong> ${booking.ROOM_NUMBER} (${booking.ROOM_TYPE})</h6>
+          <h6><strong>Guest:</strong> ${escPrint(booking.GUEST_NAME)}</h6>
+          <h6><strong>Room:</strong> ${escPrint(booking.ROOM_NUMBER)} (${escPrint(booking.ROOM_TYPE)})</h6>
         </div>
         <div class="col-md-6">
-          <h6><strong>Confirmation:</strong> ${booking.CONFIRMATION_NUMBER}</h6>
-          <h6><strong>Booking ID:</strong> ${booking.BOOKING_ID}</h6>
+          <h6><strong>Confirmation:</strong> ${escPrint(booking.CONFIRMATION_NUMBER)}</h6>
+          <h6><strong>Booking ID:</strong> ${escPrint(booking.BOOKING_ID)}</h6>
         </div>
       </div>
       <div class="table-responsive">
@@ -1039,7 +1053,7 @@
           <thead class="table-dark"><tr><th>Item</th><th class="text-right">Amount</th></tr></thead>
           <tbody>
             <tr>
-              <td><strong>Room Charges</strong><br><small class="text-muted">${booking.ROOM_TYPE} × ${booking.QTY} days @ ${Number(booking.ROOM_CHARGE||0).toLocaleString()}</small></td>
+              <td><strong>Room Charges</strong><br><small class="text-muted">${escPrint(booking.ROOM_TYPE)} × ${escPrint(booking.QTY)} days @ ${Number(booking.ROOM_CHARGE||0).toLocaleString()}</small></td>
               <td class="text-right"><strong>${Number(booking.ROOM_TOTAL||0).toLocaleString()}</strong></td>
             </tr>`;
 
@@ -1065,16 +1079,18 @@
 
     if (services.length > 0) {
       html += `<tr><td colspan="2"><strong>Additional Services:</strong></td></tr>`;
-      services.forEach(s => { html += `<tr><td style="padding-left:30px;"><small>${s.SERVICE_NAME} × ${s.QTY}</small></td><td class="text-right">${Number(s.TOTAL_COST).toLocaleString()}</td></tr>`; });
+      services.forEach(s => { html += `<tr><td style="padding-left:30px;"><small>${escPrint(s.SERVICE_NAME)} × ${escPrint(s.QTY)}</small></td><td class="text-right">${Number(s.TOTAL_COST).toLocaleString()}</td></tr>`; });
     }
 
     if (extensions.length > 0) {
       html += `<tr><td colspan="2"><strong>Room Extensions:</strong></td></tr>`;
-      extensions.forEach(x => { html += `<tr><td style="padding-left:30px;"><small>Extension on ${new Date(x.EXTEND_DATE).toLocaleDateString()} × ${x.QTY} days</small></td><td class="text-right">${Number(x.COST).toLocaleString()}</td></tr>`; });
+      extensions.forEach(x => { html += `<tr><td style="padding-left:30px;"><small>Extension on ${new Date(x.EXTEND_DATE).toLocaleDateString()} × ${escPrint(x.QTY)} days</small></td><td class="text-right">${Number(x.COST).toLocaleString()}</td></tr>`; });
     }
 
     html += `<tr class="table-info"><td><strong>SUBTOTAL</strong></td><td class="text-right"><strong>${Number(booking.TOTAL_AMOUNT).toLocaleString()}</strong></td></tr>`;
-    if (booking.RESERVATION_FEE > 0) html += `<tr><td><strong>Reservation Fee</strong></td><td class="text-right">${Number(booking.RESERVATION_FEE).toLocaleString()}</td></tr>`;
+    // The reservation fee was paid ahead (its payment row is kept out of TOTAL PAID), so it comes off what is owed,
+    // the same as the BALANCE column in the payments table.
+    if (booking.RESERVATION_FEE > 0) html += `<tr class="table-success"><td><strong>Reservation Fee (paid ahead)</strong></td><td class="text-right"><strong>-${Number(booking.RESERVATION_FEE).toLocaleString()}</strong></td></tr>`;
     if (booking.DISCOUNT_AMOUNT > 0) html += `<tr class="table-success"><td><strong>Discount Applied</strong></td><td class="text-right"><strong>-${Number(booking.DISCOUNT_AMOUNT).toLocaleString()}</strong></td></tr>`;
     html += `<tr class="table-warning"><td><strong>TOTAL PAID</strong></td><td class="text-right"><strong>${Number(booking.TOTAL_PAID).toLocaleString()}</strong></td></tr>`;
     html += `<tr class="table-danger"><td><strong>BALANCE</strong></td><td class="text-right"><strong>${Number(booking.BALANCE).toLocaleString()}</strong></td></tr>`;
@@ -1105,13 +1121,13 @@
         html += `
           <tr>
             <td class="text-center">
-              <input type="checkbox" class="breakdown-payment-check" value="${paymentId}" checked>
+              <input type="checkbox" class="breakdown-payment-check" value="${escPrint(paymentId)}" checked>
             </td>
             <td>${new Date(p.PAYMENT_DATE).toLocaleString()}</td>
-            <td>${p.PAYMENT_TYPE}</td>
-            <td>${methodLabel}</td>
+            <td>${escPrint(p.PAYMENT_TYPE)}</td>
+            <td>${escPrint(methodLabel)}</td>
             <td class="text-right">${Number(p.AMOUNT_PAID).toLocaleString()}</td>
-            <td>${p.NAME || '-'}</td>
+            <td>${escPrint(p.NAME || '-')}</td>
           </tr>`;
       });
       html += `</tbody></table></div>`;
@@ -1455,14 +1471,59 @@
     align-items: center;
     gap: 8px;
   }
-  .payment-date-pick input.form-control {
-    width: 150px;
+  /* Same look as the Booking pages' .date-range-input (defined per page there). Kept at one-class specificity so the shared
+     light-theme override in theme-color.css ([data-theme="white"] .date-range-input) still wins in light mode. */
+  .date-picker-container {
+    position: relative;
+    display: inline-block;
+  }
+  .payment-date-input {
+    background-color: #2a3135 !important;
+    border: 1px solid #3B3B3B !important;
+    color: #e0e0e0 !important;
+    border-radius: 4px;
+    padding: 8px 35px 8px 12px;
+    font-size: 12px;
+    width: 160px;
+    height: 35px;
     cursor: pointer;
+    transition: border-color 0.3s ease;
   }
-  .payment-date-pick input.payment-date-pick__range {
-    width: 240px;
+  .payment-date-input--range {
+    width: 230px;
   }
-  .payment-date-pick__back {
+  .payment-date-input:focus {
+    border-color: #007bff !important;
+    box-shadow: 0 0 0 0.2rem rgba(0, 123, 255, 0.25);
+    outline: none;
+  }
+  .date-picker-icon {
+    position: absolute;
+    right: 10px;
+    top: 50%;
+    transform: translateY(-50%);
+    color: #e0e0e0;
+    pointer-events: none;
+  }
+  /* "× Today": back to the day running now (same small Clear button as the Booking pages) */
+  .payment-date-clear {
+    height: 25px;
+    padding: 0 12px;
+    font-size: 10px;
+    border-radius: 4px;
+    white-space: nowrap;
+  }
+  .payment-date-clear,
+  .payment-date-clear i {
+    color: #ffffff !important;
+  }
+  /* Print Day: an action, not a filter - its own outlined button next to the day picker, sized to the date field */
+  .shift-print-btn.payment-print-day { /* two classes: beats .shift-print-btn's display:none further down */
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 35px;
+    padding: 0 12px;
     font-size: 12px;
     white-space: nowrap;
   }
@@ -1679,7 +1740,6 @@
   html[data-theme="white"] .shift-print-btn { color: #2b3338 !important; border-color: rgba(0, 0, 0, 0.35); }
   html[data-theme="white"] .shift-print-btn:hover { background: rgba(0, 0, 0, 0.07); }
   .payment-sales-card--shift .shift-print-btn { display: inline-block; }
-  #printDayBtn { margin-left: 10px; }
 
   .shift-end-btn--active {
     border-color: #ce93d8;

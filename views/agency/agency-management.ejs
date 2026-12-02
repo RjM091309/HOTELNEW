@@ -12,7 +12,12 @@
                         <a class="tab-item is-active" href="/agency">All Agencies</a>
                     </div>        
 
-                    <div style="flex: 0 0 auto;">
+                    <div style="flex: 0 0 auto; display: flex; align-items: center; gap: 10px;">
+                        <!-- Grid (cards) or List (table): remembered on this computer (agency.js initAgencyViews) -->
+                        <div class="ag-view-toggle" role="group" aria-label="View">
+                            <button type="button" class="ag-view-btn" data-view="grid" title="Cards"><i class="fa fa-th-large"></i> Grid</button>
+                            <button type="button" class="ag-view-btn" data-view="list" title="Table"><i class="fa fa-list"></i> List</button>
+                        </div>
                         <div class="btn-group" role="group" aria-label="Agency actions">
                             <button type="button" class="btn btn-success" data-bs-toggle="modal" data-bs-target="#new-agency-modal">
                                 <i class="fa fa-plus"></i> Add Agency
@@ -22,6 +27,18 @@
                 </div>
             </div>
             <div class="dashboard-card-body">
+                <!-- Grid view: one card per agency (agency.js renderAgencyGrid) -->
+                <div id="agency-grid-view">
+                    <div class="ag-grid-tools">
+                        <div class="ag-search">
+                            <i class="fa fa-search"></i>
+                            <input type="search" id="agency-grid-search" placeholder="Search agencies..." autocomplete="off">
+                        </div>
+                    </div>
+                    <div id="agency-grid" class="ag-grid"></div>
+                </div>
+                <!-- List view: the table -->
+                <div id="agency-list-view">
                 <div class="table-scrollable">
                     <table id="agencies_tbl" class="table table-hover table-bordered full-width">
                         <thead>
@@ -37,6 +54,7 @@
                             <!-- Data will be loaded via JavaScript -->
                         </tbody>
                     </table>
+                </div>
                 </div>
             </div>
         </div>
@@ -62,8 +80,78 @@
   #agencies_tbl .btn-xs i {
     margin: 0;
   }
+
+  /* ---- Grid view (as K Grand's Agency cards). Dark theme by default; [data-theme="white"] below. ---- */
+  .ag-view-toggle, #agency-grid-view {
+    --ag-card: rgba(255, 255, 255, 0.035);
+    --ag-strip: rgba(255, 255, 255, 0.03);
+    --ag-line: rgba(255, 255, 255, 0.09);
+    --ag-text: #e5e7eb;
+    --ag-muted: #9ca3af;
+    --ag-accent: #3b82f6;
+    --ag-input: rgba(255, 255, 255, 0.06);
+    --ag-input-line: rgba(255, 255, 255, 0.16);
+  }
+  .ag-view-toggle { display: inline-flex; gap: 2px; padding: 3px; border-radius: 9px; background: var(--ag-input); border: 1px solid var(--ag-line); }
+  .ag-view-btn { border: 0; background: transparent; color: var(--ag-muted); font-size: 0.85rem; font-weight: 600; padding: 5px 12px; border-radius: 7px; display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+  .ag-view-btn:hover { color: var(--ag-text); }
+  .ag-view-btn.is-on { background: var(--ag-accent); color: #fff; }
+
+  #agency-grid-view .ag-grid-tools { display: flex; justify-content: flex-end; margin-bottom: 14px; }
+  #agency-grid-view .ag-search { position: relative; width: 260px; max-width: 100%; }
+  #agency-grid-view .ag-search i { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); color: var(--ag-muted); font-size: 0.85rem; }
+  #agency-grid-view .ag-search input { width: 100%; height: 38px; padding: 0 12px 0 34px; border-radius: 8px; border: 1px solid var(--ag-input-line); background: var(--ag-input); color: var(--ag-text); outline: none; }
+  #agency-grid-view .ag-search input:focus { border-color: var(--ag-accent); }
+
+  #agency-grid-view .ag-grid { display: grid; gap: 16px; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); }
+  #agency-grid-view .ag-empty { grid-column: 1 / -1; text-align: center; padding: 40px 0; color: var(--ag-muted); }
+  #agency-grid-view .ag-card { display: flex; flex-direction: column; overflow: hidden; border-radius: 12px; border: 1px solid var(--ag-line); background: var(--ag-card); }
+  #agency-grid-view .ag-top { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 16px 20px; }
+  #agency-grid-view .ag-main { min-width: 0; }
+  #agency-grid-view .ag-name { display: block; max-width: 100%; padding: 0; border: 0; background: none; text-align: left; font-size: 1rem; font-weight: 700; color: var(--ag-text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
+  #agency-grid-view .ag-name:hover { color: var(--ag-accent); }
+  #agency-grid-view .ag-contact { font-size: 0.75rem; color: var(--ag-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #agency-grid-view .ag-label { font-size: 0.65rem; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--ag-muted); }
+  #agency-grid-view .ag-main .ag-label { margin-top: 12px; }
+  #agency-grid-view .ag-balance { font-size: 1.85rem; font-weight: 700; line-height: 1.15; color: var(--ag-text); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #agency-grid-view .ag-card.owes .ag-balance { color: #f87171; }
+  #agency-grid-view .ag-note { font-size: 0.75rem; color: var(--ag-muted); }
+  /* The big round Pay button, on its own beside the balance */
+  #agency-grid-view .ag-pay { flex: 0 0 auto; display: flex; flex-direction: column; align-items: center; gap: 4px; border: 0; background: none; color: var(--ag-muted); font-size: 0.7rem; font-weight: 600; cursor: pointer; }
+  #agency-grid-view .ag-pay:hover { color: var(--ag-text); }
+  #agency-grid-view .ag-pay-circle { width: 56px; height: 56px; border-radius: 50%; display: grid; place-items: center; background: #16a34a; color: #fff; font-size: 1.35rem; box-shadow: 0 4px 12px rgba(0, 0, 0, 0.25); transition: transform 0.15s ease, background 0.15s ease; }
+  #agency-grid-view .ag-pay:hover .ag-pay-circle { transform: scale(1.05); background: #15803d; }
+  /* How the balance is made */
+  #agency-grid-view .ag-strip { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); border-top: 1px solid var(--ag-line); border-bottom: 1px solid var(--ag-line); background: var(--ag-strip); }
+  #agency-grid-view .ag-cell { min-width: 0; padding: 10px 16px; }
+  #agency-grid-view .ag-cell + .ag-cell { border-left: 1px solid var(--ag-line); }
+  #agency-grid-view .ag-value { margin-top: 2px; font-size: 0.9rem; font-weight: 600; color: var(--ag-text); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #agency-grid-view .ag-card.has-paid .ag-paid { color: #4ade80; }
+  #agency-grid-view .ag-card.owes .ag-unpaid { color: #f87171; }
+  #agency-grid-view .ag-foot { margin-top: auto; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 20px; font-size: 0.75rem; color: var(--ag-muted); }
+  #agency-grid-view .ag-actions { display: flex; align-items: center; gap: 2px; }
+  #agency-grid-view .ag-icon { width: 30px; height: 30px; border-radius: 7px; display: inline-grid; place-items: center; border: 0; background: none; color: var(--ag-muted); text-decoration: none; cursor: pointer; }
+  #agency-grid-view .ag-icon:hover { background: var(--ag-input); color: var(--ag-text); }
+  #agency-grid-view .ag-icon.ag-danger:hover { color: #f87171; }
+  #agency-grid-view .ag-sep { width: 1px; height: 16px; margin: 0 6px; background: var(--ag-line); }
+  #agency-grid-view .ag-link { border: 0; background: none; color: var(--ag-text); font-weight: 600; font-size: 0.75rem; padding: 5px 8px; border-radius: 7px; display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+  #agency-grid-view .ag-link:hover { background: var(--ag-input); }
+
+  [data-theme="white"] .ag-view-toggle, [data-theme="white"] #agency-grid-view {
+    --ag-card: #ffffff;
+    --ag-strip: #f8fafc;
+    --ag-line: #e5e7eb;
+    --ag-text: #111827;
+    --ag-muted: #6b7280;
+    --ag-accent: #2196f3;
+    --ag-input: #f3f4f6;
+    --ag-input-line: #d1d5db;
+  }
+  [data-theme="white"] #agency-grid-view .ag-card.owes .ag-balance,
+  [data-theme="white"] #agency-grid-view .ag-card.owes .ag-unpaid { color: #dc2626; }
+  [data-theme="white"] #agency-grid-view .ag-card.has-paid .ag-paid { color: #16a34a; }
 </style>
 
 <!-- Include external JavaScript file -->
-<script src="/js/agency/agency.js?v=row-balance-col-fix-1"></script>
+<script src="/js/agency/agency.js?v=agency-history-3"></script>
 

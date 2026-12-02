@@ -336,6 +336,11 @@ async function runCheckInNotifierMigrations() {
   console.log('✅ Ensured table: check_in_notifier_log');
 }
 
+async function runPaymentReferenceNoMigration() {
+  // A bank transfer's reference number (the agency bulk payment asks for it), on the payment itself rather than in its remarks.
+  await ensureColumn('payments', 'REFERENCE_NO', "REFERENCE_NO VARCHAR(60) NULL DEFAULT NULL COMMENT 'Bank transfer reference no.'", 'REMARKS');
+}
+
 async function runPaymentShiftMigrations() {
   // FO-controlled cash-out shifts. Deliberately just start/end timestamps -
   // no FK on individual payment rows (there are 20+ INSERT sites for
@@ -1497,6 +1502,7 @@ async function runStartupMigrations() {
   await runChannexMigrations();
   await runCheckInNotifierMigrations();
   await runPaymentShiftMigrations();
+  await runPaymentReferenceNoMigration();
   await runPropertyMigrations();
   await runRoomRequestMigrations();
   await runStaffAppSessionMigrations();

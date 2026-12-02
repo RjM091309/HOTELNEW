@@ -61,7 +61,7 @@
     </tr>
     <tr>
       <th style="text-align:left; background-color: #ffffff;">Payment Method:</th>
-      <td style="text-align:left;"><%= method || 'N/A' %></td>
+      <td style="text-align:left;"><%= ({ cash: 'Cash', bank_transfer: 'Bank transfer', agoda: 'Agoda', expedia: 'Expedia', credit_card: 'Credit card' })[String(method || '').toLowerCase()] || method || 'N/A' %><% if (typeof refNo !== 'undefined' && refNo) { %> · Ref No. <%= refNo %><% } %></td>
       <th style="text-align:left; background-color: #ffffff;">Generated:</th>
       <td style="text-align:right;"><%= generatedAt ? new Date(generatedAt).toLocaleString() : '-' %></td>
     </tr>

@@ -47,7 +47,7 @@
             <div class="ab-pay-grid">
               <div class="ab-field">
                 <label class="ab-label" for="agency-bulk-amount">Amount to pay</label>
-                <input type="number" step="1" min="0" class="form-control ab-input" id="agency-bulk-amount" placeholder="0">
+                <input type="text" inputmode="decimal" class="form-control ab-input" id="agency-bulk-amount" placeholder="0" autocomplete="off">
               </div>
 
               <div class="ab-field">
@@ -64,28 +64,22 @@
                       <label for="agency-bulk-method-cash"></label>
                     </div>
                   </div>
-                  <div class="pay-option" data-method="agoda">
-                    <div class="option-icon"><i class="fa fa-globe"></i></div>
+                  <div class="pay-option" data-method="bank_transfer">
+                    <div class="option-icon"><i class="fa fa-university"></i></div>
                     <div class="option-body">
-                      <div class="option-title">Agoda</div>
-                      <div class="option-desc">Paid via Agoda</div>
+                      <div class="option-title">Bank transfer</div>
+                      <div class="option-desc">Paid to the bank</div>
                     </div>
                     <div class="option-radio">
-                      <input type="radio" name="agencyBulkMethod" id="agency-bulk-method-agoda" value="agoda">
-                      <label for="agency-bulk-method-agoda"></label>
+                      <input type="radio" name="agencyBulkMethod" id="agency-bulk-method-bank" value="bank_transfer">
+                      <label for="agency-bulk-method-bank"></label>
                     </div>
                   </div>
-                  <div class="pay-option" data-method="expedia">
-                    <div class="option-icon"><i class="fa fa-plane"></i></div>
-                    <div class="option-body">
-                      <div class="option-title">Expedia</div>
-                      <div class="option-desc">Paid via Expedia</div>
-                    </div>
-                    <div class="option-radio">
-                      <input type="radio" name="agencyBulkMethod" id="agency-bulk-method-expedia" value="expedia">
-                      <label for="agency-bulk-method-expedia"></label>
-                    </div>
-                  </div>
+                </div>
+                <!-- Bank transfer: its reference number is required (agency.js syncBulkRefField) -->
+                <div class="ab-ref" id="agency-bulk-ref-wrap" style="display: none;">
+                  <label class="ab-label" for="agency-bulk-ref">Reference no. <span class="ab-req">*</span></label>
+                  <input type="text" class="form-control ab-input" id="agency-bulk-ref" maxlength="60" placeholder="Bank transfer reference no." autocomplete="off">
                 </div>
               </div>
 
@@ -181,24 +175,26 @@
 #agency-bookings-modal .ab-field { min-width: 0; }
 #agency-bookings-modal .ab-label { display: block; font-size: 0.75rem; font-weight: 600; color: var(--ab-muted); margin-bottom: 6px; }
 #agency-bookings-modal .ab-optional { font-weight: 400; }
+#agency-bookings-modal .ab-ref { margin-top: 10px; }
+#agency-bookings-modal .ab-req { color: #f87171; }
 #agency-bookings-modal .ab-hint { display: block; font-size: 0.72rem; color: var(--ab-muted); margin-top: 5px; }
 #agency-bookings-modal .ab-input {
   background: var(--ab-input) !important;
   border: 1px solid var(--ab-input-line) !important;
   color: var(--ab-text) !important;
   border-radius: 8px;
-  min-height: 42px;
+  height: 48px;
   box-shadow: none !important;
 }
 #agency-bookings-modal .ab-input:focus { border-color: var(--ab-accent) !important; box-shadow: 0 0 0 3px var(--ab-accent-soft) !important; }
 #agency-bookings-modal .ab-input::placeholder { color: var(--ab-muted) !important; }
-#agency-bookings-modal textarea.ab-input { resize: vertical; min-height: 42px; }
+#agency-bookings-modal textarea.ab-input { resize: vertical; height: auto; min-height: 48px; }
 
 /* Payment method: selectable chips (the radio stays for agency.js, hidden) */
-#agency-bookings-modal .ab-methods { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+#agency-bookings-modal .ab-methods { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 #agency-bookings-modal .pay-option {
   display: flex; align-items: center; gap: 10px;
-  min-height: 42px; padding: 8px 12px;
+  height: 48px; padding: 0 12px;
   border: 1px solid var(--ab-input-line); border-radius: 8px;
   background: var(--ab-input);
   cursor: pointer; position: relative; min-width: 0;
@@ -257,6 +253,35 @@
   width: 15px; height: 15px; cursor: pointer; accent-color: var(--ab-accent);
   appearance: auto; -webkit-appearance: checkbox; -moz-appearance: checkbox;
 }
+
+/* A booking's payment history, opened under its row (agency.js paymentHistoryHtml) */
+/* The Payment Status badge is the button: a click opens the history (a caret beside it says so) */
+#agency-bookings-modal .ab-hist-btn { border: 0; background: none; padding: 2px 4px; border-radius: 6px; cursor: pointer; display: inline-flex; align-items: center; gap: 5px; }
+#agency-bookings-modal .ab-hist-btn:hover { background: var(--ab-input); }
+#agency-bookings-modal .ab-hist-btn:hover .label { filter: brightness(1.15); }
+#agency-bookings-modal .ab-hist-btn i { color: var(--ab-muted); font-size: 0.8rem; transition: transform 0.15s ease; }
+#agency-bookings-modal tr.shown .ab-hist-btn i { transform: rotate(180deg); color: var(--ab-accent); }
+#agency-bookings-modal .ab-history { padding: 10px 14px 14px; background: var(--ab-surface); border-left: 3px solid var(--ab-accent); }
+#agency-bookings-modal .ab-history-title { font-size: 0.75rem; font-weight: 700; color: var(--ab-text); margin-bottom: 8px; display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+#agency-bookings-modal .ab-history-sum { font-weight: 600; color: var(--ab-muted); }
+/* The history's own small table: it sits inside #agency-bookings-table, whose big centered, bordered cells it must not take on. */
+#agency-bookings-modal .ab-history table { width: 100%; border-collapse: collapse; font-size: 0.8rem; background: transparent !important; }
+#agency-bookings-modal .ab-history th,
+#agency-bookings-modal .ab-history td {
+  text-align: left !important; vertical-align: middle !important;
+  padding: 7px 10px !important; height: auto !important;
+  border: 0 !important; border-bottom: 1px solid var(--ab-line) !important;
+  background: transparent !important;
+}
+#agency-bookings-modal .ab-history th { font-size: 0.68rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--ab-muted) !important; font-weight: 600; }
+#agency-bookings-modal .ab-history td { color: var(--ab-text) !important; }
+#agency-bookings-modal .ab-history tr:last-child td { border-bottom: 0 !important; }
+#agency-bookings-modal .ab-history .nowrap { white-space: nowrap; }
+#agency-bookings-modal .ab-history td.num, #agency-bookings-modal .ab-history th.num { text-align: right !important; font-variant-numeric: tabular-nums; white-space: nowrap; }
+#agency-bookings-modal .ab-history .ab-ref-no { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; white-space: nowrap; }
+#agency-bookings-modal .ab-history .ab-type-tag { display: inline-block; margin-right: 6px; padding: 1px 7px; border-radius: 5px; font-size: 0.7rem; font-weight: 600; background: var(--ab-accent-soft); color: var(--ab-text); }
+#agency-bookings-modal .ab-history .ab-not-paid { color: var(--ab-muted); font-size: 0.72rem; margin-right: 6px; }
+#agency-bookings-modal .ab-history-empty { color: var(--ab-muted); font-size: 0.8rem; }
 
 /* ---- Light theme ---- */
 [data-theme="white"] #agency-bookings-modal {
