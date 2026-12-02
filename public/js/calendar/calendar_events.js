@@ -921,6 +921,27 @@ function fmtTooltipDate(d) {
   }
 }
 
+// The bill of a room of a group that shares one bill, as the Booking details window shows it (GET /booking/room-bill/:id):
+// a room that is not the main shows its OWN total / paid / balance, the main room the group's. Kept per booking id and
+// fetched again on every hover (the last one is shown meanwhile), so a payment shows on the next hover.
+const tooltipRoomBills = new Map();
+
+function isGroupRoomEvent(p) {
+  const status = String(p.bookingStatus || '').toLowerCase();
+  return Boolean(p.groupBookingId) && status !== 'cancelled' && status !== 'maintenance';
+}
+
+function loadTooltipRoomBill(id) {
+  return fetch(`/booking/room-bill/${encodeURIComponent(id)}?_=${Date.now()}`)
+    .then((r) => r.json())
+    .then((j) => {
+      const bill = j && j.success ? j : { isMaster: false };
+      tooltipRoomBills.set(String(id), bill);
+      return bill;
+    })
+    .catch(() => null);
+}
+
 function buildEventTooltipHtml(event) {
   const p = event.extendedProps || {};
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"]/g, c => (
@@ -955,7 +976,14 @@ function buildEventTooltipHtml(event) {
   const coText = lateCO ? 'Late Check-Out (11:00 PM)' : 'Regular (12:00 noon)';
   const coAccent = lateCO ? '#1A3FA0' : null;
 
-  const pay = String(p.paymentStatus || '').toLowerCase().replace('partial_paid', 'partial');
+  // A room of a one-bill group: its own figures (the main room: the group's), once the room bill is in.
+  const groupRoom = isGroupRoomEvent(p);
+  const roomBill = groupRoom ? tooltipRoomBills.get(String(event.id)) : null;
+  const billLoading = groupRoom && !roomBill;
+  const fig = roomBill && roomBill.isMaster ? (roomBill.isMain ? roomBill.group : roomBill.own) : null;
+
+  let pay = String(p.paymentStatus || '').toLowerCase().replace('partial_paid', 'partial');
+  if (fig) pay = Number(fig.balance) <= 0.009 ? 'paid' : (Number(fig.paid) > 0.009 ? 'partial' : 'unpaid');
   const isReservation = String(p.bookingStatus || '').toLowerCase() === 'pending';
   const payText = pay === 'paid' ? 'Fully paid'
     : (pay === 'partial' && isReservation) ? 'Reservation fee paid (partial)'
@@ -973,13 +1001,25 @@ function buildEventTooltipHtml(event) {
   add('Room', roomNo);
   add('Check-in', `${fmtTooltipDate(event.start)} - ${ciText}`, ciAccent);
   add('Check-out', `${fmtTooltipDate(event.end)} - ${coText}`, coAccent);
-  add('Payment', payText, payAccent);
+  add('Payment', billLoading ? 'Loading…' : payText, billLoading ? null : payAccent);
   const fmtMoney = (n) => '₱' + Number(n || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  if (billLoading) {
+    add('Total', 'Loading…');
+  } else if (fig) {
+    // the same figures as the Booking details window: this room's own bill, or the group's on the main room
+    const scope = roomBill.isMain ? ' (group)' : '';
+    const total = Number(fig.total) || 0;
+    const paid = Number(fig.paid) || 0;
+    const owed = Number(fig.balance) || 0;
+    add('Total' + scope, fmtMoney(total));
+    if (paid > 0.009 || owed > 0.009) add('Paid' + scope, fmtMoney(paid), paid > 0.009 ? '#2f7d32' : null);
+    if (owed > 0.009) add('Balance' + scope, fmtMoney(owed) + (Number(p.creditBalance) > 0.009 ? ' · on credit' : ''), '#c62828');
+  }
   // Total = what the booking is billed (room, extension, services), the same figure the Paid / Balance below are measured against.
-  if (p.billedTotal != null && Number(p.billedTotal) > 0) add('Total' + (p.balanceIsGroup ? ' (group)' : ''), fmtMoney(p.billedTotal));
+  else if (p.billedTotal != null && Number(p.billedTotal) > 0) add('Total' + (p.balanceIsGroup ? ' (group)' : ''), fmtMoney(p.billedTotal));
   else if (p.totalCost != null) add('Total', fmtMoney(p.totalCost));
   // How much was paid and what is still owed (a room of a one-bill group shows the GROUP's figures, from the main booking).
-  if (status !== 'cancelled' && status !== 'maintenance' && p.billedTotal != null) {
+  if (!fig && !billLoading && status !== 'cancelled' && status !== 'maintenance' && p.billedTotal != null) {
     const owed = Number(p.outstandingBalance) || 0;
     const paidSoFar = Math.max(0, (Number(p.billedTotal) || 0) - owed);
     const scope = p.balanceIsGroup ? ' (group)' : '';
@@ -1019,6 +1059,12 @@ function attachEventTooltip(event, el) {
           ? (window.calendar.getEventById(event.id) || event)
           : event;
         instance.setContent(buildEventTooltipHtml(live));
+        // a room of a group: its own bill, fetched fresh on each hover (shown when it arrives, if the card is still open)
+        if (isGroupRoomEvent(live.extendedProps || {})) {
+          loadTooltipRoomBill(live.id).then(() => {
+            if (instance.state && instance.state.isVisible) instance.setContent(buildEventTooltipHtml(live));
+          });
+        }
       },
       allowHTML: true,
       theme: 'light',
