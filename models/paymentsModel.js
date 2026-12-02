@@ -173,14 +173,11 @@ const paymentsModel = {
     return rows;
   },
 
-  getCollectedPayments: async (range = 'today', propertyId) => {
-    let dateCondition = 'DATE(p.PAYMENT_DATE) = CURRENT_DATE()';
-    if (range === 'last7days') {
-      dateCondition = `
-        DATE(p.PAYMENT_DATE) >= DATE_SUB(CURRENT_DATE(), INTERVAL 6 DAY)
-        AND DATE(p.PAYMENT_DATE) <= CURRENT_DATE()
-      `;
-    }
+  // The "Collected Sales" pop-up: every booking payment actually collected in the period selected on the Payments page.
+  // Same exclusions as the shift / period cards (getShiftTotals, getPeriodTotals), so its total matches them.
+  // `dateSql(col)` gives the period's condition on a date column (null = no date limit); `dateParams` are its values.
+  getCollectedPayments: async (dateSql, dateParams, propertyId) => {
+    const dateCondition = dateSql ? dateSql('p.PAYMENT_DATE') : '1 = 1';
 
     const [rows] = await pool.promise().query(
       `SELECT
@@ -204,25 +201,15 @@ const paymentsModel = {
          AND p.PAYMENT_TYPE NOT IN ('reservation_fee', 'discount', 'security_deposit')
          AND (p.PAYMENT_METHOD NOT IN ('credit', 'marker') OR p.SETTLED_DATE IS NOT NULL)
        ORDER BY p.IDNo DESC`,
-      [propertyId]
+      [...dateParams, propertyId]
     );
     return rows;
   },
 
-  getCollectedReceipts: async (range = 'today', dateStr = null, propertyId) => {
-    let dateCondition = 'DATE(pr.RECEIPT_DATE) = CURRENT_DATE()';
-    const params = [];
-
-    if (dateStr) {
-      dateCondition = 'DATE(pr.RECEIPT_DATE) = ?';
-      params.push(dateStr);
-    } else if (range === 'last7days') {
-      dateCondition = `
-        DATE(pr.RECEIPT_DATE) >= DATE_SUB(CURRENT_DATE(), INTERVAL 6 DAY)
-        AND DATE(pr.RECEIPT_DATE) <= CURRENT_DATE()
-      `;
-    }
-    params.push(propertyId);
+  // Standalone receipts (Receipt menu) collected in the same period, for the "Collected Sales" pop-up.
+  getCollectedReceipts: async (dateSql, dateParams, propertyId) => {
+    const dateCondition = dateSql ? dateSql('pr.RECEIPT_DATE') : '1 = 1';
+    const params = [...dateParams, propertyId];
 
     const [rows] = await pool.promise().query(
       `SELECT

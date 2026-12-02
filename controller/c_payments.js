@@ -39,6 +39,21 @@ function periodCondition(filter, query) {
   }
 }
 
+/**
+ * The "Today" filter's window: the hotel day running now (from its first shift's start, still open: endedAt null), or a past
+ * day picked on the calendar (?day=yyyy-mm-dd: from its first shift's start to its last shift's end). Shared by the table and
+ * the Collected Sales pop-up so both cut the day the same way.
+ */
+async function todayWindow(dayParam, propertyId) {
+  const current = await paymentsModel.getCurrentBusinessDay(propertyId);
+  const day = isDateKey(dayParam) ? dayParam : null;
+  if (day && day !== current.businessDate) {
+    const w = await paymentsModel.getBusinessDayWindow(day, propertyId);
+    return { businessDate: day, startedAt: w.startedAt, endedAt: w.endedAt };
+  }
+  return { businessDate: current.businessDate, startedAt: current.startedAt, endedAt: null };
+}
+
 // paymentsModel.bookingBreakdown's BALANCE takes off the discount but not the reservation fee, which was paid ahead (its
 // 'reservation_fee' payment row is kept out of TOTAL_PAID). Taken off here so the breakdown modal and its receipt agree with
 // the BALANCE column of the payments table and the Unpaid list, which both subtract it.
@@ -203,14 +218,11 @@ const paymentsController = {
       if (filter === 'today') {
         // "Today" is the running business day: from the first shift of the open shift's business date until now, so a payment taken
         // at 2 AM before Shift 3 is ended still belongs to the day before.
-        businessDay = await paymentsModel.getCurrentBusinessDay(req.propertyId);
-        const day = isDateKey(req.query.day) ? req.query.day : null;
-        if (day && day !== businessDay.businessDate) {
-          // A past day picked on the calendar: that day's shifts, from the first one's start to the last one's end.
-          const w = await paymentsModel.getBusinessDayWindow(day, req.propertyId);
-          businessDay = { businessDate: day };
+        // A past day picked on the calendar: that day's shifts, from the first one's start to the last one's end.
+        businessDay = await todayWindow(req.query.day, req.propertyId);
+        if (businessDay.endedAt) {
           dateCondition = `AND p.PAYMENT_DATE >= ? AND p.PAYMENT_DATE < ?`;
-          searchParams.push(w.startedAt, w.endedAt);
+          searchParams.push(businessDay.startedAt, businessDay.endedAt);
         } else {
           dateCondition = `AND p.PAYMENT_DATE >= ?`;
           searchParams.push(businessDay.startedAt);
@@ -421,11 +433,24 @@ const paymentsController = {
     }
   },
 
+  // The "Collected Sales" pop-up: what was actually collected in the period selected on the page (?filter=, plus ?day= for a
+  // picked day on "Today", ?from=&to= for "Choose days"). Today = the hotel day as the shift cards count it (up to now while
+  // it is still running); the other filters are the same days the period card and the table use.
   todayPaidPayments: async (req, res) => {
     try {
-      const range = req.query.range === 'last7days' ? 'last7days' : 'today';
-      const payments = await paymentsModel.getCollectedPayments(range, req.propertyId);
-      const receipts = await paymentsModel.getCollectedReceipts(range, null, req.propertyId);
+      const filter = String(req.query.filter || 'today');
+      let period;
+      if (filter === 'today') {
+        const w = await todayWindow(req.query.day, req.propertyId);
+        period = w.endedAt
+          ? { sql: (col) => `${col} >= ? AND ${col} < ?`, params: [w.startedAt, w.endedAt] }
+          : { sql: (col) => `${col} >= ? AND ${col} < NOW()`, params: [w.startedAt] };
+      } else {
+        period = periodCondition(filter, req.query);
+        if (!period) return res.status(400).json({ success: false, message: 'Pick the first and last day.' });
+      }
+      const payments = await paymentsModel.getCollectedPayments(period.sql, period.params, req.propertyId);
+      const receipts = await paymentsModel.getCollectedReceipts(period.sql, period.params, req.propertyId);
 
       const paymentsTotal = payments.reduce((sum, row) => sum + Number(row.AMOUNT_PAID || 0), 0);
       const receiptsTotal = receipts.reduce((sum, row) => sum + Number(row.AMOUNT_PAID || 0), 0);
@@ -437,7 +462,7 @@ const paymentsController = {
         paymentsTotal,
         receiptsTotal,
         total: paymentsTotal + receiptsTotal,
-        range
+        filter
       });
     } catch (err) {
       console.error('Error fetching today paid payments:', err);

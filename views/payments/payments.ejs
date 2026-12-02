@@ -54,6 +54,8 @@
           <i class="fa fa-calendar-alt date-picker-icon"></i>
         </div>
       </div>
+      <!-- Every filter: the payments and receipts actually collected in the selected period, in a pop-up -->
+      <button type="button" class="shift-print-btn payment-print-day" id="collectedSalesBtn" title="List every payment and receipt collected in the selected period"><i class="fas fa-receipt"></i> Collected Sales</button>
     </div>
 
     <!-- Sales Summary Cards -->
@@ -719,12 +721,15 @@
     currentPaidShift = 'all';
   }
 
-  // The whole Daily Sales card opens the collected-sales modal (all of today).
-  $(document).on('click', '.payment-sales-card--daily', function () {
-    if (summaryMode === 'shift') return; // handled by the shift-card handler below
-    currentPaidRange = 'today';
+  // "Collected Sales" (filter row): the pop-up for whatever is selected - Today (or the picked day) or the period.
+  // (It used to open from the Daily Sales card, which is gone now that every filter but Today shows the one period card.)
+  $(document).on('click', '#collectedSalesBtn', function () {
+    if (!rangeReady()) {
+      Swal.fire('Choose the days', 'Click the first day, then the last day, on the calendar first.', 'info');
+      return;
+    }
     resetPaidShift();
-    showTodayPaidModal('today');
+    showTodayPaidModal();
   });
 
   // In "Today" (shift) mode, clicking a card filters the table below by that
@@ -1175,27 +1180,41 @@
     window.open(printUrl.replace('embed=1', ''), '_blank');
   }
 
-  function showTodayPaidModal(range = 'today') {
-    currentPaidRange = range;
+  // What the pop-up is showing, for its title and empty message: "Today", a picked day, or the period's name / dates.
+  let currentPaidLabel = 'Today';
+  let paidLoadSeq = 0;
+
+  function showTodayPaidModal() {
+    currentPaidRange = currentFilter;
+    currentPaidLabel = currentFilter === 'today' ? (selectedDay ? prettyDay(selectedDay) : 'Today') : periodTitle();
     $('#todayPaidModal').modal('show');
-    loadTodayPaidPayments(range);
+    loadTodayPaidPayments();
   }
 
-  function loadTodayPaidPayments(range = 'today') {
+  // The same period the page shows: the filter, the picked day on "Today", or the "Choose days" range.
+  function loadTodayPaidPayments() {
+    const seq = ++paidLoadSeq;
+    $('#todayPaidModalLabel').text(currentPaidLabel + ' Collected Sales');
     $('#todayPaidContent').html('<div class="text-center"><div class="spinner-border" role="status"><span class="sr-only">Loading...</span></div></div>');
 
-    fetch(`/payments/today-paid?range=${encodeURIComponent(range)}`)
+    const params = new URLSearchParams({ filter: currentFilter });
+    if (currentFilter === 'today' && selectedDay) params.set('day', selectedDay);
+    if (currentFilter === 'range') { params.set('from', rangeFrom); params.set('to', rangeTo); }
+
+    fetch('/payments/today-paid?' + params.toString())
       .then(r => r.json())
       .then(data => {
+        if (seq !== paidLoadSeq) return;
         if (!data.success) {
           loadedPaidData = null;
-          $('#todayPaidContent').html(`<div class="alert alert-danger"><strong>Error:</strong> ${data.message || 'Failed to load payments'}</div>`);
+          $('#todayPaidContent').html(`<div class="alert alert-danger"><strong>Error:</strong> ${escPrint(data.message || 'Failed to load payments')}</div>`);
           return;
         }
         loadedPaidData = data;
         renderPaidCollections();
       })
       .catch(() => {
+        if (seq !== paidLoadSeq) return;
         loadedPaidData = null;
         $('#todayPaidContent').html('<div class="alert alert-danger"><strong>Error:</strong> Failed to load paid payments</div>');
       });
@@ -1230,8 +1249,7 @@
     const data = loadedPaidData;
     if (!data) return;
 
-    const range = data.range || 'today';
-    const applyShift = range === 'today' && currentPaidShift !== 'all';
+    const applyShift = data.filter === 'today' && currentPaidShift !== 'all';
 
     let payments = (data.payments || []).slice().sort((a, b) => Number(b.IDNo || 0) - Number(a.IDNo || 0));
     let receipts = (data.receipts || []).slice().sort((a, b) => Number(b.IDNo || 0) - Number(a.IDNo || 0));
@@ -1245,20 +1263,19 @@
     const receiptsTotal = receipts.reduce((sum, row) => sum + Number(row.AMOUNT_PAID || 0), 0);
     const combinedTotal = paymentsTotal + receiptsTotal;
 
-    const rangeLabel = range === 'last7days' ? 'Last 7 Days' : 'Today';
     const shiftLabel = applyShift ? ` – ${PAID_SHIFT_LABELS[currentPaidShift]}` : '';
-    $('#todayPaidModalLabel').text(`${rangeLabel} Collected Sales${shiftLabel}`);
+    $('#todayPaidModalLabel').text(`${currentPaidLabel} Collected Sales${shiftLabel}`);
 
     if (!payments.length && !receipts.length) {
       let emptyMessage;
       if (applyShift) {
         emptyMessage = `No collections recorded for ${PAID_SHIFT_LABELS[currentPaidShift]} today.`;
       } else {
-        emptyMessage = range === 'last7days'
-          ? 'No collections recorded in the last 7 days.'
-          : 'No collections recorded for today.';
+        emptyMessage = currentPaidLabel === 'All Payments'
+          ? 'No collections recorded yet.'
+          : `No collections recorded for ${currentPaidLabel === 'Today' ? 'today' : currentPaidLabel}.`;
       }
-      $('#todayPaidContent').html(`<div class="alert alert-info mb-0">${emptyMessage}</div>`);
+      $('#todayPaidContent').html(`<div class="alert alert-info mb-0">${escPrint(emptyMessage)}</div>`);
       return;
     }
 
@@ -1317,14 +1334,14 @@
       bodyRows += `
         <tr>
           <td class="text-center">${index + 1}</td>
-          <td>${payment.GUEST_NAME || 'N/A'}</td>
-          <td class="text-center">${payment.ROOM_NUMBER || '-'}</td>
-          <td class="text-center">${payment.CONFIRMATION_NUMBER || '-'}</td>
-          <td class="text-center">${payment.PAYMENT_TYPE || '-'}</td>
-          <td class="text-center">${methodLabel}</td>
+          <td>${escPrint(payment.GUEST_NAME || 'N/A')}</td>
+          <td class="text-center">${escPrint(payment.ROOM_NUMBER || '-')}</td>
+          <td class="text-center">${escPrint(payment.CONFIRMATION_NUMBER || '-')}</td>
+          <td class="text-center">${escPrint(payment.PAYMENT_TYPE || '-')}</td>
+          <td class="text-center">${escPrint(methodLabel)}</td>
           <td class="text-end">${Number(payment.AMOUNT_PAID || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
           <td class="text-center">${payment.PAYMENT_DATE ? new Date(payment.PAYMENT_DATE).toLocaleString('en-US') : '-'}</td>
-          <td class="text-center">${payment.PROCESSED_BY_NAME || '-'}</td>
+          <td class="text-center">${escPrint(payment.PROCESSED_BY_NAME || '-')}</td>
         </tr>`;
     });
 
@@ -1350,13 +1367,13 @@
       bodyRows += `
         <tr>
           <td class="text-center">${index + 1}</td>
-          <td>${receipt.GUEST_NAME || 'N/A'}</td>
-          <td class="text-center">${receipt.ROOM_NUMBER || '-'}</td>
-          <td class="text-center">${receipt.RECEIPT_NO || '-'}</td>
+          <td>${escPrint(receipt.GUEST_NAME || 'N/A')}</td>
+          <td class="text-center">${escPrint(receipt.ROOM_NUMBER || '-')}</td>
+          <td class="text-center">${escPrint(receipt.RECEIPT_NO || '-')}</td>
           <td class="text-end">${Number(receipt.AMOUNT_PAID || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
-          <td class="text-center">${methodLabel}</td>
+          <td class="text-center">${escPrint(methodLabel)}</td>
           <td class="text-center">${receipt.PAYMENT_DATE ? new Date(receipt.PAYMENT_DATE).toLocaleString('en-US') : '-'}</td>
-          <td class="text-center">${receipt.PROCESSED_BY_NAME || '-'}</td>
+          <td class="text-center">${escPrint(receipt.PROCESSED_BY_NAME || '-')}</td>
         </tr>`;
     });
 
