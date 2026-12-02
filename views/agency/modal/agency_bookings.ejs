@@ -264,23 +264,17 @@
 #agency-bookings-modal .ab-history { padding: 10px 14px 14px; background: var(--ab-surface); border-left: 3px solid var(--ab-accent); }
 #agency-bookings-modal .ab-history-title { font-size: 0.75rem; font-weight: 700; color: var(--ab-text); margin-bottom: 8px; display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
 #agency-bookings-modal .ab-history-sum { font-weight: 600; color: var(--ab-muted); }
-/* The history's own small table: it sits inside #agency-bookings-table, whose big centered, bordered cells it must not take on. */
-#agency-bookings-modal .ab-history table { width: 100%; border-collapse: collapse; font-size: 0.8rem; background: transparent !important; }
+#agency-bookings-modal .ab-history table { width: 100%; border-collapse: collapse; font-size: 0.8rem; }
+#agency-bookings-modal .ab-history th { font-size: 0.68rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--ab-muted); font-weight: 600; padding: 6px 10px; border-bottom: 1px solid var(--ab-line); }
+#agency-bookings-modal .ab-history td { padding: 8px 10px; border-bottom: 1px solid var(--ab-line); color: var(--ab-text); }
+/* One alignment for the whole history (header and cells together, centered like the bookings list it opens from), and one line per
+   cell except Remarks: the outer table's cell rules would otherwise mix left / centered / right and wrap the date over several lines. */
 #agency-bookings-modal .ab-history th,
-#agency-bookings-modal .ab-history td {
-  text-align: left !important; vertical-align: middle !important;
-  padding: 7px 10px !important; height: auto !important;
-  border: 0 !important; border-bottom: 1px solid var(--ab-line) !important;
-  background: transparent !important;
-}
-#agency-bookings-modal .ab-history th { font-size: 0.68rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--ab-muted) !important; font-weight: 600; }
-#agency-bookings-modal .ab-history td { color: var(--ab-text) !important; }
-#agency-bookings-modal .ab-history tr:last-child td { border-bottom: 0 !important; }
-#agency-bookings-modal .ab-history .nowrap { white-space: nowrap; }
-#agency-bookings-modal .ab-history td.num, #agency-bookings-modal .ab-history th.num { text-align: right !important; font-variant-numeric: tabular-nums; white-space: nowrap; }
-#agency-bookings-modal .ab-history .ab-ref-no { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; white-space: nowrap; }
-#agency-bookings-modal .ab-history .ab-type-tag { display: inline-block; margin-right: 6px; padding: 1px 7px; border-radius: 5px; font-size: 0.7rem; font-weight: 600; background: var(--ab-accent-soft); color: var(--ab-text); }
-#agency-bookings-modal .ab-history .ab-not-paid { color: var(--ab-muted); font-size: 0.72rem; margin-right: 6px; }
+#agency-bookings-modal .ab-history td { text-align: center !important; vertical-align: middle !important; white-space: nowrap; height: auto !important; }
+#agency-bookings-modal .ab-history td.ab-remarks { white-space: normal; }
+#agency-bookings-modal .ab-history td.num { font-variant-numeric: tabular-nums; }
+#agency-bookings-modal .ab-history .ab-ref-no { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+#agency-bookings-modal .ab-history .ab-not-paid { color: var(--ab-muted); font-size: 0.72rem; }
 #agency-bookings-modal .ab-history-empty { color: var(--ab-muted); font-size: 0.8rem; }
 
 /* ---- Light theme ---- */

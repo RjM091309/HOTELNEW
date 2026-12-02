@@ -892,15 +892,16 @@ function paymentHistoryHtml(bookingId) {
         const type = String(p.PAYMENT_TYPE || '').toLowerCase();
         const method = String(p.PAYMENT_METHOD || '').toLowerCase();
         const notBill = NOT_BILL_PAYMENT.includes(type);
-        // An ordinary payment has no tag; a reservation fee, a discount, a refund… say what they are.
-        const tag = type && type !== 'room' ? `<span class="ab-type-tag">${escHtml(PAY_TYPE_LABEL[type] || p.PAYMENT_TYPE)}</span>${notBill ? '<span class="ab-not-paid">not counted as paid</span>' : ''}` : '';
+        // No Type column: an ordinary payment says nothing more; a reservation fee, a discount, a refund… say what they are in Remarks.
+        const kind = type && type !== 'room' ? `${escHtml(PAY_TYPE_LABEL[type] || p.PAYMENT_TYPE)}${notBill ? ' <span class="ab-not-paid">(not counted as paid)</span>' : ''}` : '';
+        const remarks = [kind, escHtml(p.REMARKS || '')].filter(Boolean).join(' · ');
         return `<tr>
-            <td class="nowrap">${escHtml(formatDate(p.PAYMENT_DATE))}</td>
-            <td class="nowrap">${escHtml(PAY_METHOD_LABEL[method] || p.PAYMENT_METHOD || '-')}</td>
+            <td>${escHtml(formatDate(p.PAYMENT_DATE))}</td>
+            <td>${escHtml(PAY_METHOD_LABEL[method] || p.PAYMENT_METHOD || '-')}</td>
             <td class="ab-ref-no">${escHtml(p.REFERENCE_NO || '—')}</td>
             <td class="num">${escHtml(formatNumberPlain(p.AMOUNT_PAID))}</td>
-            <td>${tag}${escHtml(p.REMARKS || '')}</td>
-            <td class="nowrap">${escHtml(p.NAME || '-')}</td>
+            <td class="ab-remarks">${remarks}</td>
+            <td>${escHtml(p.NAME || '-')}</td>
         </tr>`;
     }).join('');
     return `<div class="ab-history">
