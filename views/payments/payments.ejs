@@ -45,7 +45,6 @@
         <button type="button" id="backToToday" class="btn btn-secondary payment-date-clear" title="Back to today" hidden>
           <i class="fa fa-times"></i> Today
         </button>
-        <button type="button" class="shift-print-btn payment-print-day" id="printDayBtn" title="Print the whole day's payments: every shift, then the total"><i class="fas fa-print"></i> Print Day</button>
       </div>
       <!-- "Choose days" only: the first and last day to show -->
       <div class="payment-date-pick" id="rangePickWrap" hidden>
@@ -54,8 +53,6 @@
           <i class="fa fa-calendar-alt date-picker-icon"></i>
         </div>
       </div>
-      <!-- Every filter: the payments and receipts actually collected in the selected period, in a pop-up -->
-      <button type="button" class="shift-print-btn payment-print-day" id="collectedSalesBtn" title="List every payment and receipt collected in the selected period"><i class="fas fa-receipt"></i> Collected Sales</button>
     </div>
 
     <!-- Sales Summary Cards -->
@@ -270,7 +267,8 @@
     const isToday = currentFilter === 'today';
     document.getElementById('dayPickWrap').hidden = !isToday;
     document.getElementById('rangePickWrap').hidden = currentFilter !== 'range';
-    document.getElementById('printDayBtn').hidden = !isToday;
+    const printDayBtn = document.getElementById('printDayBtn'); // removed for now (Print Day / Collected Sales taken off the filter bar)
+    if (printDayBtn) printDayBtn.hidden = !isToday;
     document.getElementById('backToToday').hidden = !(isToday && selectedDay);
   }
 
@@ -468,6 +466,11 @@
   const SHIFT_STAT_LABELS = ['Total', 'Cash', 'Non-cash'];
   let summaryMode = 'default';
   let originalCardMarkup = null;
+  // Each shift-card load is numbered so a slow, older answer can't overwrite a newer one (loadShiftSummary). Declared up here:
+  // updateSummaryCardsForFilter('today') runs while the script loads, before loadShiftSummary's own line, and a `let` read
+  // before its line throws ("Cannot access 'shiftLoadSeq' before initialization") and stops the rest of this script —
+  // the shift cards stayed "…", End Shift stayed disabled and its click, Print and the handlers below were never bound.
+  let shiftLoadSeq = 0;
 
   // Dead code: not called anywhere. Left in place (not deleted) per request,
   // but flagged so it's never mistaken for the real shift boundaries - it
@@ -544,8 +547,9 @@
     SUMMARY_CARDS.forEach(function (c) {
       const card = document.querySelector(c.sel);
       if (!card) return;
-      card.querySelector('.payment-sales-card__title').innerHTML =
-        '<i class="fas ' + c.icon + '"></i> ' + c.title;
+      const titleEl = card.querySelector('.payment-sales-card__title');
+      // The title (its hours are in it: "Shift 2 (1PM–10PM)") with the shift's status chip, centered.
+      titleEl.innerHTML = '<i class="fas ' + c.icon + '"></i> ' + c.title + ' <span class="shift-chip"></span>';
       const labels = card.querySelectorAll('.payment-sales-card__label');
       Array.prototype.forEach.call(labels, function (l, i) {
         if (SHIFT_STAT_LABELS[i]) l.textContent = SHIFT_STAT_LABELS[i];
@@ -560,7 +564,8 @@
         if (el) el.textContent = '…';
       });
       const btn = card.querySelector('.shift-end-btn');
-      if (btn) { btn.style.display = ''; btn.disabled = true; btn.classList.remove('shift-end-btn--active'); }
+      // Shown only on the open shift, once it is known (loadShiftSummary).
+      if (btn) { btn.style.display = 'none'; btn.disabled = true; btn.classList.remove('shift-end-btn--active'); }
     });
     loadShiftSummary();
   }
@@ -647,7 +652,7 @@
   // Pulls the FO-controlled shift state (real STARTED_AT/ENDED_AT windows,
   // not fixed clock hours) instead of bucketing today's payments by hour.
   // With a past day picked (selectedDay), the server sends that day's shifts and no open one (shift: null).
-  let shiftLoadSeq = 0;
+  // (shiftLoadSeq is declared at the top, with summaryMode.)
   function loadShiftSummary() {
     const seq = ++shiftLoadSeq;
     const day = selectedDay;
@@ -666,16 +671,22 @@
           const s = byNumber[c.shift];
           const footer = card.querySelector('.payment-sales-card__footer');
           const btn = card.querySelector('.shift-end-btn');
+          const chip = card.querySelector('.shift-chip');
+          const setChip = function (text, kind) {
+            if (!chip) return;
+            chip.textContent = text;
+            chip.className = 'shift-chip shift-chip--' + kind;
+          };
 
           if (!s) {
-            // Hasn't happened yet today - dimmed placeholder, button shown
-            // but disabled, not clickable.
+            // Hasn't happened yet today - dimmed placeholder, no buttons.
             c.ids.forEach(function (id) { const el = document.getElementById(id); if (el) el.textContent = '-'; });
-            if (footer) footer.textContent = data.shift ? 'Not started yet' : 'No shift that day';
+            if (footer) footer.textContent = '';
+            setChip(data.shift ? 'Not started' : 'None', 'later');
             card.classList.add('payment-sales-card--shift-disabled');
             card.classList.remove('payment-sales-card--shift');
             delete card.dataset.shift;
-            if (btn) { btn.disabled = true; btn.classList.remove('shift-end-btn--active'); }
+            if (btn) { btn.style.display = 'none'; btn.disabled = true; btn.classList.remove('shift-end-btn--active'); }
             return;
           }
 
@@ -687,15 +698,12 @@
             const el = document.getElementById(id);
             if (el) el.textContent = formatShiftMoney(vals[i]);
           });
-          if (footer) {
-            footer.textContent = s.ENDED_AT
-              ? (formatShiftTime(s.STARTED_AT) + '–' + formatShiftTime(s.ENDED_AT))
-              : (formatShiftTime(s.STARTED_AT) + '–now');
-          }
-          // Only the currently-open shift's button is actually clickable -
-          // an already-closed shift can't be re-ended.
+          if (footer) footer.textContent = '';
+          // Only the currently-open shift has an End Shift button - an already-closed shift can't be re-ended.
           const isOpen = c.shift === openShiftNumber && !s.ENDED_AT;
+          setChip(isOpen ? 'Now' : 'Closed', isOpen ? 'now' : 'closed');
           if (btn) {
+            btn.style.display = isOpen ? '' : 'none';
             btn.disabled = !isOpen;
             btn.classList.toggle('shift-end-btn--active', isOpen);
           }
@@ -1768,6 +1776,42 @@
   .shift-end-btn--active:hover {
     filter: brightness(1.1);
   }
+
+  /* Shift view, centered: title (its hours are in it) with a status chip, Total / Cash / Non-cash as three equal columns with thin
+     dividers, then End Shift (open shift only) and Print side by side across the card. */
+  .payment-sales-card--shift .payment-sales-card__title,
+  .payment-sales-card--shift-disabled .payment-sales-card__title {
+    margin-bottom: 14px; text-align: center;
+    display: flex; align-items: center; justify-content: center; gap: 8px; flex-wrap: wrap;
+  }
+  .shift-chip {
+    font-size: 10px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; line-height: 1;
+    padding: 4px 8px; border-radius: 999px; white-space: nowrap;
+  }
+  .shift-chip:empty { display: none; }
+  .shift-chip--now { color: #ce93d8; background: rgba(206, 147, 216, 0.16); border: 1px solid #ce93d8; }
+  .shift-chip--closed { color: rgba(255, 255, 255, 0.72); background: rgba(255, 255, 255, 0.06); border: 1px solid rgba(255, 255, 255, 0.22); }
+  .shift-chip--later { color: rgba(255, 255, 255, 0.6); background: transparent; border: 1px dashed rgba(255, 255, 255, 0.3); }
+  .payment-sales-card--shift .payment-sales-card__stats,
+  .payment-sales-card--shift-disabled .payment-sales-card__stats { gap: 0; }
+  .payment-sales-card--shift .payment-sales-card__stats > div + div,
+  .payment-sales-card--shift-disabled .payment-sales-card__stats > div + div { border-left: 1px solid rgba(255, 255, 255, 0.1); }
+  .payment-sales-card--shift .payment-sales-card__footer,
+  .payment-sales-card--shift-disabled .payment-sales-card__footer { display: none; }
+  .payment-sales-card--shift .shift-btn-row,
+  .payment-sales-card--shift-disabled .shift-btn-row { justify-content: center; margin-top: 14px; }
+  /* End Shift | Print share the row half and half; a card with Print only (a closed shift) gives it the whole row. */
+  .payment-sales-card .shift-btn-row .shift-end-btn,
+  .payment-sales-card .shift-btn-row .shift-print-btn {
+    flex: 1 1 0; width: auto; min-width: 0; height: 36px; padding: 0 14px; margin: 0;
+    align-items: center; justify-content: center; gap: 6px; font-size: 13px; white-space: nowrap;
+  }
+  .payment-sales-card .shift-btn-row .shift-end-btn { display: inline-flex; }
+  .payment-sales-card--shift .shift-btn-row .shift-print-btn { display: inline-flex; }
+  html[data-theme="white"] .payment-sales-card--shift .payment-sales-card__stats > div + div,
+  html[data-theme="white"] .payment-sales-card--shift-disabled .payment-sales-card__stats > div + div { border-left-color: rgba(0, 0, 0, 0.1); }
+  html[data-theme="white"] .shift-chip--closed { color: rgba(0, 0, 0, 0.65); background: rgba(0, 0, 0, 0.04); border-color: rgba(0, 0, 0, 0.2); }
+  html[data-theme="white"] .shift-chip--later { color: rgba(0, 0, 0, 0.5); border-color: rgba(0, 0, 0, 0.25); }
 
   /* Indicator next to "Show N entries" while a Cash / Non-cash sub-filter is active */
   .shift-method-badge {

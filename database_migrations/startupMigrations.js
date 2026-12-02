@@ -1014,12 +1014,14 @@ async function runLateCheckoutServiceBackfill() {
   // Every active late check-out (LATE_CHECKOUT = 1) should carry a SERVICE_ID 72
   // line so it appears in Extra Services - including free ones set from the
   // booking form before this was enforced. One-time, idempotent (only fills gaps).
+  // ENCODED_BY is an INT NOT NULL: 0 is "the system" (as bookingModel's `encodedBy || 0`); the text 'System' stopped the
+  // server under strict SQL mode. One line per booking even when it has several active billing rows (GROUP BY).
   const res = await queryDatabasePromise(`
     INSERT INTO booking_service (BOOKING_ID, SERVICE_ID, QTY, TOTAL_COST, STATUS, ENCODED_BY, ENCODED_DT, ACTIVE)
     SELECT b.IDNo, 72, 1,
-           COALESCE(bill.LATE_CHECKOUT_CHARGE, 0),
-           CASE WHEN COALESCE(bill.LATE_CHECKOUT_CHARGE, 0) > 0 THEN 'unpaid' ELSE 'paid' END,
-           'System', NOW(), 1
+           COALESCE(MAX(bill.LATE_CHECKOUT_CHARGE), 0),
+           CASE WHEN COALESCE(MAX(bill.LATE_CHECKOUT_CHARGE), 0) > 0 THEN 'unpaid' ELSE 'paid' END,
+           0, NOW(), 1
     FROM booking b
     LEFT JOIN billing bill ON bill.BOOKING_ID = b.IDNo AND bill.ACTIVE = 1
     WHERE b.ACTIVE = 1
@@ -1028,6 +1030,7 @@ async function runLateCheckoutServiceBackfill() {
         SELECT 1 FROM booking_service bs
         WHERE bs.BOOKING_ID = b.IDNo AND bs.SERVICE_ID = 72 AND bs.ACTIVE = 1
       )
+    GROUP BY b.IDNo
   `);
   if (res.affectedRows) {
     console.log(`✅ Backfilled ${res.affectedRows} late check-out service line(s)`);
@@ -1470,7 +1473,12 @@ async function runStartupMigrations() {
     console.error('⚠️ Breakfast services seed failed (app keeps starting):', error.message);
   }
   await runExpensesRevampMigration();
-  await runLateCheckoutServiceBackfill();
+  // A data backfill: if it fails, the app still starts (as the other repairs here).
+  try {
+    await runLateCheckoutServiceBackfill();
+  } catch (error) {
+    console.error('⚠️ Late check-out service backfill failed (app keeps starting):', error.message);
+  }
   await runHoldPendingStatusBackfill();
   await runBookingActualTimesMigration();
   await runTransferLogUserMigration();
