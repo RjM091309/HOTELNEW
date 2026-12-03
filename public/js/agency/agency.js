@@ -1263,6 +1263,11 @@ function computeAgencyBalance(agencyId, rowNode) {
     if (balanceEl) balanceEl.textContent = '...';
     agencyFigures(agencyId, true).then((f) => {
         if (balanceEl) balanceEl.textContent = f ? formatNumberPlain(f.balance) : '-';
+        // The table keeps what it sorts on from when the row was added ("-"): read the cell again so Balance sorts by the amount.
+        if (balanceEl && agenciesDataTable) {
+            const cell = balanceEl.closest('td');
+            if (cell) agenciesDataTable.cell(cell).invalidate('dom');
+        }
         updateAgencyCard(agencyId, f);
     });
 }

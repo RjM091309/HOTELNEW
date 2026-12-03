@@ -304,6 +304,7 @@
   .an-donut { position: relative; width: 176px; height: 176px; flex: 0 0 176px; }
   .an-donut__center { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; pointer-events: none; }
   .an-donut__center strong { font-size: 18px; color: var(--an-ink); }
+  #anSourceCaption { white-space: pre-line; text-align: center; line-height: 1.35; }
   .an-donut__center span { max-width: 90px; font-size: 10px; color: var(--an-faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .an-source__list, .an-methods, .an-bars, .an-types__list { list-style: none; margin: 0; padding: 0; }
   .an-source__list { flex: 1 1 auto; width: 100%; max-width: 384px; min-width: 0; display: flex; flex-direction: column; }
@@ -319,6 +320,7 @@
   .an-source__name { flex: 1; min-width: 0; font-size: 13px; color: var(--an-ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .an-source__n { flex: 0 0 auto; font-size: 13px; font-weight: 600; color: var(--an-ink); white-space: nowrap; }
   .an-source__n small { font-size: 11px; font-weight: 400; color: var(--an-faint); }
+  .an small.an-faint { font-size: 11px; color: var(--an-faint); }
   .an-source__pct { flex: 0 0 48px; text-align: right; font-size: 12px; color: var(--an-soft); }
   .an-methods { display: flex; flex-direction: column; gap: 8px; }
   .an-method__name { flex: 0 0 120px; font-size: 12px; color: var(--an-ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -359,6 +361,8 @@
   .an-table tbody tr[data-an-open]:hover td { background: var(--an-hover); }
   .an-bal { font-weight: 600; color: var(--an-bad); }
   .an-table tfoot td { font-weight: 700; border-bottom: 0; }
+  /* the totals stay in sight at the bottom of a list that scrolls */
+  .an-table tfoot td { position: sticky; bottom: 0; z-index: 1; background: var(--an-card); border-top: 1px solid var(--an-line); }
 
   /* ---------- breakdown window ---------- */
   .an-modal { background: var(--an-card); color: var(--an-ink); border: 1px solid var(--an-line); }
@@ -432,7 +436,8 @@
   function sum(rows, f) { return rows.reduce(function (s, r) { return s + f(r); }, 0); }
   function inRange(rows, a, b) { return rows.filter(function (r) { return r.day >= a && r.day <= b; }); }
   function methodLabel(m) { return METHOD_LABELS[m] || String(m || 'Other').replace(/_/g, ' ').replace(/\b\w/g, function (c) { return c.toUpperCase(); }); }
-  function sourceLabel(b) { return b.channel === 'agency' ? (b.agency || 'Agency') : (CHANNEL_LABELS[b.channel] || b.channel); }
+  // The source is the booking's rate channel (as the Room Rates module): every agency is "Agency", not the agency's own name.
+  function sourceLabel(b) { return CHANNEL_LABELS[b.channel] || b.channel; }
   function statusLabel(s) { return { pending: 'Pending', 'check-In': 'Check In', 'check-Out': 'Check Out', maintenance: 'Maintenance' }[s] || s; } // as the Booking list names them
   function property() { return window.__tabProperty || document.documentElement.getAttribute('data-property-theme') || ''; }
   function css(name) { return getComputedStyle(document.getElementById('analyticsPane')).getPropertyValue(name).trim(); }
@@ -594,10 +599,17 @@
     expNow.forEach(function (x) { var l = x.main || UNCATEGORIZED; byCat[l] = (byCat[l] || 0) + x.amount; });
     byCat = Object.keys(byCat).map(function (k) { return { label: k, value: byCat[k] }; }).sort(function (a, b) { return b.value - a.value; }).slice(0, 8);
 
-    // Bookings by source: arriving in the period, none cancelled, no maintenance block.
+    // Bookings by source: arriving in the period, none cancelled, no maintenance block. A booking is a reservation: a group's
+    // rooms count once (count), and how many rooms that is stays beside it (rooms).
     var arrivals = data.bookings.filter(function (b) { return live(b) && b.checkIn >= c.from && b.checkIn <= c.to; });
     var bySource = {};
-    arrivals.forEach(function (b) { var l = sourceLabel(b); var e = bySource[l] || (bySource[l] = { label: l, value: 0, count: 0 }); e.value += b.total; e.count++; });
+    arrivals.forEach(function (b) {
+      var l = sourceLabel(b);
+      var e = bySource[l] || (bySource[l] = { label: l, value: 0, count: 0, rooms: 0, keys: {} });
+      var key = b.groupId ? 'g' + b.groupId : 'b' + b.id;
+      e.value += b.total; e.rooms++;
+      if (!e.keys[key]) { e.keys[key] = 1; e.count++; }
+    });
     bySource = Object.keys(bySource).map(function (k) { return bySource[k]; }).sort(function (a, b) { return b.count - a.count || b.value - a.value; });
 
     // Room revenue by room type: the nights already stayed (up to last night, as k-grand: tonight and later are not earned
@@ -808,29 +820,32 @@
   function topFive(all) {
     if (all.length <= 5) return all.slice();
     var rest = all.slice(4).reduce(function (o, r) {
-      o.value += r.value; o.count += r.count; o.members = o.members.concat(r.members || [r.label]);
+      o.value += r.value; o.count += r.count; o.rooms += r.rooms || 0; o.members = o.members.concat(r.members || [r.label]);
       Object.keys(r.methods || {}).forEach(function (m) { o.methods[m] = 1; });
       return o;
-    }, { label: 'Other', value: 0, count: 0, members: [], methods: {}, isRest: true });
+    }, { label: 'Other', value: 0, count: 0, rooms: 0, members: [], methods: {}, isRest: true });
     return all.slice(0, 4).concat([rest]);
   }
 
   function drawSource(f, animate) {
     var lines = topFive(f.bySource), count = sum(f.bySource, function (r) { return r.count; });
+    var rooms = sum(f.bySource, function (r) { return r.rooms; });
+    var plural = function (n, word) { return n + ' ' + word + (n === 1 ? '' : 's'); };
     var empty = !lines.length;
     var listEl = document.getElementById('anSourceList');
     document.getElementById('anSource').hidden = empty;
     document.getElementById('anSourceEmpty').hidden = !empty;
     listEl.innerHTML = lines.map(function (r, i) {
       return '<li><button type="button" class="an-row-btn" data-an-source="' + i + '" title="Show its bookings"><span class="an-dot" style="background:' + SLICE_COLORS[i % SLICE_COLORS.length] + '"></span>' +
-        '<span class="an-source__name">' + esc(r.label) + '</span><span class="an-source__n">' + r.count + ' <small>booking' + (r.count === 1 ? '' : 's') + '</small></span>' +
+        '<span class="an-source__name">' + esc(r.label) + '</span><span class="an-source__n">' + r.count + ' <small>booking' + (r.count === 1 ? '' : 's') +
+        (r.rooms !== r.count ? ' · ' + plural(r.rooms, 'room') : '') + '</small></span>' +
         '<span class="an-source__pct">' + pct(r.count, count) + '%</span></button></li>';
     }).join('');
     // A slice and its line light up together; the middle shows the one pointed at (else the total).
     function lit(i, fromList) {
       var r = lines[i];
       document.getElementById('anSourceCenter').textContent = r ? r.count : count;
-      document.getElementById('anSourceCaption').textContent = r ? r.label : count === 1 ? 'Booking' : 'Bookings';
+      document.getElementById('anSourceCaption').textContent = r ? r.label : (count === 1 ? 'Booking' : 'Bookings') + (rooms !== count ? '\n' + plural(rooms, 'room') : '');
       listEl.querySelectorAll('.an-row-btn').forEach(function (b, j) { b.classList.toggle('is-lit', j === i); });
       if (fromList && charts.source) { charts.source.setActiveElements(r ? [{ datasetIndex: 0, index: i }] : []); charts.source.update(); }
     }
@@ -849,7 +864,7 @@
       options: {
         responsive: true, maintainAspectRatio: false, cutout: '58%', layout: { padding: 6 },
         animation: animate ? { animateRotate: true, animateScale: false, duration: 800, easing: 'easeOutQuart' } : false,
-        plugins: { legend: { display: false }, tooltip: { callbacks: { label: function (item) { return ' ' + item.label + ': ' + item.raw + ' (' + pct(item.raw, count) + '%)'; } } } },
+        plugins: { legend: { display: false }, tooltip: { callbacks: { label: function (item) { var r = lines[item.dataIndex]; return ' ' + item.label + ': ' + plural(item.raw, 'booking') + (r && r.rooms !== r.count ? ' · ' + plural(r.rooms, 'room') : '') + ' (' + pct(item.raw, count) + '%)'; } } } },
         onClick: function (evt, els) { if (els.length) showSource(lines[els[0].index], f); },
         onHover: function (evt, els) { evt.native.target.style.cursor = els.length ? 'pointer' : 'default'; lit(els.length ? els[0].index : -1, false); }
       }
@@ -984,8 +999,8 @@
     (line.members || [line.label]).forEach(function (m) { members[m] = 1; });
     var rows = f.arrivals.filter(function (b) { return members[sourceLabel(b)]; }).sort(function (a, b) { return a.checkIn < b.checkIn ? -1 : 1; });
     var body = table('<th>Booking</th><th>Guest</th><th>Room</th><th>Stay</th><th>Status</th><th class="r">Total</th>',
-      rows.map(function (b) { return '<tr data-an-open="' + esc(b.id) + '"><td>' + esc(b.code) + '</td><td>' + esc(b.guest) + '</td><td>' + esc(b.room) + '</td><td>' + esc(fmtDay(b.checkIn)) + ' – ' + esc(fmtDay(b.checkOut, true)) + '</td><td>' + esc(statusLabel(b.status)) + '</td><td class="r">' + money(b.total) + '</td></tr>'; }).join(''),
-      '<td colspan="5">' + rows.length + ' booking' + (rows.length === 1 ? '' : 's') + '</td><td class="r">' + money(sum(rows, function (b) { return b.total; })) + '</td>');
+      rows.map(function (b) { return '<tr data-an-open="' + esc(b.id) + '"><td>' + esc(b.code) + '</td><td>' + esc(b.guest) + (b.channel === 'agency' && b.agency ? ' <small class="an-faint">· ' + esc(b.agency) + '</small>' : '') + '</td><td>' + esc(b.room) + '</td><td>' + esc(fmtDay(b.checkIn)) + ' – ' + esc(fmtDay(b.checkOut, true)) + '</td><td>' + esc(statusLabel(b.status)) + '</td><td class="r">' + money(b.total) + '</td></tr>'; }).join(''),
+      '<td colspan="5">' + line.count + ' booking' + (line.count === 1 ? '' : 's') + (rows.length !== line.count ? ' · ' + rows.length + ' room' + (rows.length === 1 ? '' : 's') : '') + '</td><td class="r">' + money(sum(rows, function (b) { return b.total; })) + '</td>');
     openModal(line.label, 'Bookings by source · ' + f.c.label, body);
   }
   function showCancellations(f) {
