@@ -199,7 +199,7 @@ function openInOwnTab(path, query, key) {
         hide();
         input.value = '';
         if (r.roomId && r.checkIn && r.checkOut) {
-            var q = '?hlRoomId=' + encodeURIComponent(r.roomId) + '&hlStart=' + r.checkIn + '&hlEnd=' + r.checkOut;
+            var q = '?hlRoomId=' + encodeURIComponent(r.roomId) + '&hlStart=' + r.checkIn + '&hlEnd=' + r.checkOut + '&hlBooking=' + encodeURIComponent(r.bookingId);
             if (typeof openInOwnTab !== 'function' || !openInOwnTab('/calendar', q)) window.open('/calendar' + q, '_blank');
         } else {
             // No room assigned yet - nothing to highlight on the calendar, so show it in the booking list.

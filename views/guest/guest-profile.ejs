@@ -1,3 +1,4 @@
+<script>window.__receiptHotelName = <%- JSON.stringify(typeof propertyDisplayName !== 'undefined' ? String(propertyDisplayName).toLowerCase().replace(/\b\w/g, function (c) { return c.toUpperCase(); }) : '') %>;</script>
 <!-- start page content -->
 <div class="row">
     <div class="col-xl-12 col-md-12 col-12">
@@ -367,7 +368,7 @@
 			// Load view_guest.js after guest_data.js
 			setTimeout(function() {
 				var viewGuestScript = document.createElement('script');
-				viewGuestScript.src = '/js/guest/view_guest.js';
+				viewGuestScript.src = '/js/guest/view_guest.js?v=hotel-1';
 				document.body.appendChild(viewGuestScript);
 			}, 100);
 

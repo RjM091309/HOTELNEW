@@ -3004,7 +3004,7 @@ const OVERDUE_POPUP_ENABLED = true;
 function warnAboutOverdue(overdue, missed, decisions) {
     if (!OVERDUE_POPUP_ENABLED) return;
     try {
-        missed = missed || [];
+        missed = [];   // the pop-up of the reservations that were never checked in is switched off for now (the bell still lists them)
         decisions = decisions || [];   // guests 12 hours past their own check-out time
         if ((!decisions.length && !missed.length) || !window.Swal) return;
         if (document.visibilityState && document.visibilityState !== 'visible') return;
@@ -3091,6 +3091,77 @@ function warnAboutOverdue(overdue, missed, decisions) {
         askDecision(0);
     } catch (e) { /* the bell still lists them */ }
 }
+
+// A click on the bar of a guest who is 12+ hours past the check-out time asks the same question AT ONCE (Check out / Extend / Pending) instead of waiting
+// for the 30-minute notice. Here the X closes it (the person asked for it): the caller then opens the booking window as usual.
+// d = { bookingId, roomNumber, guest, dueAt, hoursOver }. Resolves 'done' (answered) or 'closed'.
+window.openPastCheckoutDecision = function (d) {
+    return new Promise(function (resolve) {
+        if (!window.Swal) { resolve('closed'); return; }
+        attentionPopupStyle();
+        const esc = navbarEscapeHtml;
+        const hrs = Math.max(0, Math.floor(Number(d.hoursOver) || 0));
+        const stay = { allowOutsideClick: false };
+        function pressButton(id, action) {
+            let tries = 0;
+            (function press() {
+                const modal = document.getElementById('dynamicRoomModal_' + id);
+                const btn = modal && (action === 'checkout'
+                    ? modal.querySelector('#btnCheckout-' + id + ', button[onclick*="triggerCheckout"]')
+                    : modal.querySelector('#btnExtend, button[onclick*="openExtendModal"]'));
+                if (btn && !btn.disabled) { btn.click(); return; }
+                if (++tries < 40) setTimeout(press, 250);
+            })();
+        }
+        function go(action) {
+            resolve('done');
+            if (document.getElementById('calendar') && typeof window.openRoomMenuModal === 'function') {
+                window.openRoomMenuModal(d.bookingId);
+                setTimeout(function () { pressButton(d.bookingId, action); }, 500);
+            } else {
+                navbarGotoDashboard('/calendar?openBooking=' + encodeURIComponent(d.bookingId) + '&action=' + action);
+            }
+        }
+        function ask() {
+            Swal.fire(Object.assign({
+                width: 620, buttonsStyling: false, title: '', showCloseButton: true,
+                showDenyButton: true, showCancelButton: true, confirmButtonText: 'Check out', denyButtonText: 'Extend', cancelButtonText: 'Pending',
+                customClass: { popup: 'ap-popup ap-red', title: 'ap-title', htmlContainer: 'ap-body', actions: 'ap-actions', confirmButton: 'ap-btn ap-btn-red', denyButton: 'ap-btn ap-btn-extend', cancelButton: 'ap-btn ap-btn-later' },
+                html: '<div class="ap-head"><span class="ap-icon ap-icon-red"><i class="fas fa-hourglass-end"></i></span><div><div class="ap-h">Room ' + esc(d.roomNumber) + ' passed its check-out time</div>'
+                    + '<div class="ap-lead">' + esc(d.guest) + ' is still checked in. Check-out was ' + esc(d.dueAt) + ' (' + hrs + (hrs === 1 ? ' hour' : ' hours') + ' ago).</div></div></div>'
+                    + '<div class="ap-foot"><i class="fas fa-info-circle"></i> <b>Check out</b>: check them out now &middot; <b>Extend</b>: add days to the stay &middot; <b>Pending</b>: the guest is outside; the room becomes dirty, then available. <b>X</b>: just open the booking.</div>'
+            }, stay)).then(function (r) {
+                if (r.isConfirmed) go('checkout');
+                else if (r.isDenied) go('extend');
+                else if (r.dismiss === Swal.DismissReason.cancel) pending();
+                else resolve('closed');
+            });
+        }
+        function pending() {
+            Swal.fire(Object.assign({
+                width: 520, buttonsStyling: false, title: '', showCancelButton: true, confirmButtonText: 'Yes, mark Pending', cancelButtonText: 'Back',
+                customClass: { popup: 'ap-popup ap-red', title: 'ap-title', htmlContainer: 'ap-body', actions: 'ap-actions', confirmButton: 'ap-btn ap-btn-red', cancelButton: 'ap-btn ap-btn-later' },
+                html: '<div class="ap-head"><span class="ap-icon ap-icon-red"><i class="fas fa-user-clock"></i></span><div><div class="ap-h">Mark ' + esc(d.guest) + ' as Pending?</div>'
+                    + '<div class="ap-lead">Room ' + esc(d.roomNumber) + ' becomes dirty, then available again. The booking stays on the calendar with a PENDING tag until it is checked out.</div></div></div>'
+            }, stay)).then(function (r) {
+                if (!r.isConfirmed) { ask(); return; }
+                fetch('/dashboard/booking/out-pending', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest' }, body: JSON.stringify({ bookingId: d.bookingId }) })
+                    .then(function (res) { return res.json(); })
+                    .then(function (j) {
+                        if (j && j.success) {
+                            try { if (window.calendar && window.calendar.refetchEvents) window.calendar.refetchEvents(); } catch (e) { /* the page refreshes soon */ }
+                            setTimeout(function () { try { fetchNavbarNotifications(); } catch (e) { /* the bell updates itself soon */ } }, 2000);
+                            resolve('done');
+                            return;
+                        }
+                        Swal.fire(Object.assign({ icon: 'error', title: 'Could not mark Pending', text: (j && j.message) || 'Please try again.', confirmButtonText: 'OK' }, stay)).then(ask);
+                    })
+                    .catch(function () { Swal.fire(Object.assign({ icon: 'error', title: 'Could not mark Pending', text: 'Please try again.', confirmButtonText: 'OK' }, stay)).then(ask); });
+            });
+        }
+        ask();
+    });
+};
 
 // The look of the "need to check out / check in" windows: the system's dark panel with the orange edge.
 function attentionPopupStyle() {

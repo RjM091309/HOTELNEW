@@ -375,27 +375,15 @@ function buildRoomCostPaymentBadgeHtml(paymentStatus, remarks) {
     badge = '<span class="badge bg-warning room-cost-status-badge">Unpaid</span>';
   }
 
-  if (paymentStatus !== 'paid') {
-    return badge;
-  }
-
-  const remarkSuffix = formatPaymentRemarkSuffix(remarks);
-  if (!remarkSuffix) {
-    return badge;
-  }
-
-  return `${badge}<span class="payment-remark-label ms-1" style="font-size: 0.85rem; font-weight: 600; color: #6c757d;">${escapeRoomMenuHtml(remarkSuffix)}</span>`;
+  // Only the badge: the payment note (card receipt, who paid...) is read in Messages & Reports, not repeated under the Room Cost.
+  return badge;
 }
 
 async function updateRoomCostPaymentDisplay(bookingId, paymentStatus, formattedRoomCost) {
   const totalRoomCostElement = document.getElementById(`total-room-cost-${bookingId}`);
   if (!totalRoomCostElement) return;
 
-  const remarks = paymentStatus === 'paid'
-    ? await fetchLatestPaymentRemark(bookingId)
-    : '';
-
-  totalRoomCostElement.innerHTML = `₱${formattedRoomCost} ${buildRoomCostPaymentBadgeHtml(paymentStatus, remarks)}`;
+  totalRoomCostElement.innerHTML = `₱${formattedRoomCost} ${buildRoomCostPaymentBadgeHtml(paymentStatus)}`;
 }
 
 function formatStayDateTime(value) {

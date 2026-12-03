@@ -3909,10 +3909,42 @@ class BookingModel {
       // Base room billing. subTotal uses roomAmount (not roomRate *
       // roomDaysBilled again) so the group-aware override above is reflected
       // consistently here too.
+      // The main booking of a group with one bill carries EVERY room on this one line: say how many rooms and which, so the reader does not
+      // have to guess why the amount is more than one room's ("King Bedroom × 3 rooms (402, 405, 406)").
+      let roomLineText = `${b.ROOM_TYPE}`;
+      let lineNightly = roomRate;   // the "Rate / Night" column: one room's rate, or all the rooms of the line together
+      if (groupAwareRoomAmount !== null) {
+        const groupRooms = await queryDatabasePromise(
+          `SELECT r.ROOM_NUMBER AS roomNo, COALESCE(rt.NAME, 'Room') AS typeName, bill2.ROOM_PRICE AS price, bill2.QTY AS nights
+             FROM booking b2
+             JOIN room r ON r.IDNo = b2.ROOM_ID
+             LEFT JOIN room_type rt ON rt.IDNo = r.ROOM_TYPE_ID
+             LEFT JOIN billing bill2 ON bill2.BOOKING_ID = b2.IDNo
+            WHERE b2.GROUP_BOOKING_ID = ? AND b2.ACTIVE = 1 AND ${countedRoom('b2')}
+            ORDER BY r.ROOM_NUMBER`,
+          [b.GROUP_BOOKING_ID]
+        );
+        if (groupRooms.length > 1) {
+          const byType = new Map();
+          groupRooms.forEach((g) => byType.set(g.typeName, (byType.get(g.typeName) || 0) + 1));
+          const nums = groupRooms.map((g) => g.roomNo).join(', ');
+          // short and plain: "2 King VIP (401, 402, 403, 404) — Rate ₱4,000 × 4 rooms = ₱16,000" (the nights are in the Days / QTY column)
+          roomLineText = byType.size === 1
+            ? `${[...byType.keys()][0]} (${nums})`
+            : `${groupRooms.length} rooms (${nums}): ${[...byType.entries()].map(([name, n]) => `${name} ×${n}`).join(', ')}`;
+          const prices = new Set(groupRooms.map((g) => Math.round(Number(g.price) || 0)));
+          const nightsSet = new Set(groupRooms.map((g) => Number(g.nights) || 0));
+          if (prices.size === 1 && nightsSet.size === 1) {
+            const price = [...prices][0];
+            roomLineText += ` — Rate ₱${price.toLocaleString('en-US')} × ${groupRooms.length} rooms`;
+            lineNightly = price * groupRooms.length;   // the total of the rooms for one night goes in the rate column (× nights = sub total)
+          }
+        }
+      }
       const roomItems = [{
         date: b.CHECK_IN_DATE,
-        description: `${b.ROOM_TYPE}`,
-        basePrice: roomRate,
+        description: roomLineText,
+        basePrice: lineNightly,
         qty: roomDaysBilled,
         subTotal: roomAmount,
         status: roomStatus

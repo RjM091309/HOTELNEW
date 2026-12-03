@@ -171,6 +171,7 @@ function resetRoomCheckerSummary() {
   if (discountManualBtn) discountManualBtn.classList.remove('active');
   document.getElementById('rateSummaryIncludeLateCheckout').checked = false;
   document.getElementById('rateSummaryLateCheckoutTotalRow').style.display = 'none';
+  { const f = document.getElementById('rateSummaryLateCheckoutRate'); if (f) { delete f.dataset.touched; f.value = window.__rateSummaryLateCheckoutRate != null ? window.__rateSummaryLateCheckoutRate : LATE_CHECKOUT_PRICE; } }
   document.getElementById('rateSummaryDateRange').textContent = 'Select a range on the calendar';
   window.__rateSummaryBreakfastTier = 'no';
   document.querySelectorAll('.rate-summary-preset-btn[data-breakfast-preset]').forEach((btn) => {
@@ -287,6 +288,8 @@ function fetchRoomCheckerLateCheckoutRate() {
           || (name.includes('late') && name.includes('check') && name.includes('out') && !name.includes('free')));
       });
       window.__rateSummaryLateCheckoutRate = lateCheckoutService ? (parseFloat(lateCheckoutService.SERVICE_COST) || 0) : null;
+      const feeInput = document.getElementById('rateSummaryLateCheckoutRate');
+      if (feeInput && !feeInput.dataset.touched) feeInput.value = window.__rateSummaryLateCheckoutRate != null ? window.__rateSummaryLateCheckoutRate : LATE_CHECKOUT_PRICE;
       recomputeRateSummaryTotals();
     })
     .catch((err) => {
@@ -695,6 +698,9 @@ function initRateSummary() {
     recomputeRateSummaryTotals();
   });
   document.getElementById('rateSummaryIncludeLateCheckout').addEventListener('change', recomputeRateSummaryTotals);
+  // the late checkout fee can be typed over; once it is, a refetch of the service price no longer replaces it
+  const lateFeeInput = document.getElementById('rateSummaryLateCheckoutRate');
+  if (lateFeeInput) lateFeeInput.addEventListener('input', () => { lateFeeInput.dataset.touched = '1'; recomputeRateSummaryTotals(); });
   wireRoomCheckerBreakfastPresets();
   wireRoomCheckerDiscountModeButtons();
 
@@ -807,7 +813,25 @@ function renderRoomCheckerExtraRows() {
   recomputeRateSummaryTotals();
 }
 
+// "Rooms free for the whole stay": how many rooms of each category are free on EVERY night of the selected dates
+// (the same count Add Group Booking's search uses), so a 3 - 10 stay shows what can really be booked.
+function renderRoomCheckerAvailabilityBox() {
+  const box = document.getElementById('rateSummaryAvailBox');
+  const host = document.getElementById('rateSummaryAvailList');
+  if (!box || !host) return;
+  const avail = window.__rateSummaryRangeAvailability;
+  if (!avail) { box.style.display = 'none'; return; }
+  const esc = (t) => String(t == null ? '' : t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const rows = [['King', avail.single], ['Queen', avail.double]].concat((avail.extra || []).map((x) => [x.name, x.available != null ? x.available : x.count]));
+  host.innerHTML = rows.map(([name, n]) => {
+    const v = Math.max(0, Number(n) || 0);
+    return '<span class="rate-summary-avail-chip' + (v === 0 ? ' is-zero' : '') + '">' + esc(name) + ' <b>' + v + '</b></span>';
+  }).join('');
+  box.style.display = '';
+}
+
 function recomputeRateSummaryTotals() {
+  renderRoomCheckerAvailabilityBox();
   // window.__rateSummaryKingTotal/QueenTotal are the exact per-room totals for
   // the WHOLE stay (already split weekday/weekend per night by the server -
   // see RoomRatesModel.getRoomCheckerRates) - used for the actual math.
@@ -893,7 +917,8 @@ function recomputeRateSummaryTotals() {
   // Opt-in (see the checkbox listener in initRateSummary) - never applied
   // automatically. Rule from the "LATE CHECK OUT" /services entry: a short
   // stay (2 nights or fewer) still bills the fee, 3+ nights is free.
-  const lateCheckoutRate = window.__rateSummaryLateCheckoutRate != null ? window.__rateSummaryLateCheckoutRate : LATE_CHECKOUT_PRICE;
+  const lateFeeEl = document.getElementById('rateSummaryLateCheckoutRate');
+  const lateCheckoutRate = lateFeeEl ? Math.max(0, parseFloat(lateFeeEl.value) || 0) : (window.__rateSummaryLateCheckoutRate != null ? window.__rateSummaryLateCheckoutRate : LATE_CHECKOUT_PRICE);
   const includeLateCheckout = document.getElementById('rateSummaryIncludeLateCheckout').checked;
   const lateCheckoutWaived = nights >= 3;
   const lateCheckoutFee = (includeLateCheckout && !lateCheckoutWaived) ? lateCheckoutRate : 0;
@@ -938,9 +963,10 @@ function recomputeRateSummaryTotals() {
   document.getElementById('rateSummaryExtraBedTotal').textContent = formatPeso(extraBedTotal);
   const lateCheckoutTotalRow = document.getElementById('rateSummaryLateCheckoutTotalRow');
   if (lateCheckoutTotalRow) lateCheckoutTotalRow.style.display = includeLateCheckout ? '' : 'none';
-  document.getElementById('rateSummaryLateCheckoutTotal').textContent = includeLateCheckout && lateCheckoutWaived
-    ? 'FREE (3+ nights)'
-    : formatPeso(lateCheckoutFee);
+  const lateFreeText = document.getElementById('rateSummaryLateCheckoutTotal');
+  lateFreeText.textContent = 'FREE (3+ nights)';
+  lateFreeText.style.display = includeLateCheckout && lateCheckoutWaived ? '' : 'none';   // 3+ nights: free, the price box gives way to the note
+  if (lateFeeEl) lateFeeEl.style.display = includeLateCheckout && lateCheckoutWaived ? 'none' : '';
   document.getElementById('rateSummarySubTotal').textContent = formatPeso(subTotal);
   document.getElementById('rateSummaryDiscountTotal').textContent = (discount > 0 ? '-' : '') + formatPeso(discount);
   document.getElementById('rateSummaryGrandTotal').textContent = formatPeso(grandTotal);

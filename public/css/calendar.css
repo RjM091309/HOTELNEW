@@ -2599,6 +2599,8 @@ body.move-rooms-dragging #calendar .fc-timeline-event.move-picked:not(.fc-event-
   background-image: repeating-linear-gradient(135deg, rgba(255, 77, 79, 0.2) 0 2px, transparent 2px 9px);
 }
 /* the label beside the bar of a guest who still has to be checked out (the harness is the bar's positioned box) */
+/* the label sits beside the bar, where the next booking starts: its bar (and a black cancelled one) must not draw over the label */
+#calendar .fc-timeline-event-harness.has-status-tag { z-index: 40 !important; }
 #calendar .fc-timeline-event-harness .need-checkout-tag.pending-tag { background: #6b5fa0; box-shadow: 0 0 10px rgba(123, 111, 168, 0.8); }
 .need-checkout-tag {
   position: absolute; left: 100%; top: 50%; transform: translateY(-50%); margin-left: 8px; z-index: 6; white-space: nowrap; cursor: pointer;
@@ -2642,7 +2644,7 @@ html[data-bd-embed] .cal-focus-bar, html[data-bd-embed] .cal-focus-spacer { disp
 /* the booking-name chips of the calendar bars set visibility: visible themselves, so they showed through the hidden page (the blurred box with names over the dashboard's building) */
 html[data-bd-embed] .event-title-chip, html[data-bd-embed] .fc-event, html[data-bd-embed] .fc-timeline-event { display: none !important; }
 html[data-bd-embed] .page-wrapper :not(.modal):not(.modal *) { visibility: hidden !important; }
-html[data-bd-embed] body > :not(.page-wrapper):not(.modal):not(.modal-backdrop):not(.swal2-container):not(script):not(style):not(link) { visibility: hidden !important; pointer-events: none !important; }
+html[data-bd-embed] body > :not(.page-wrapper):not(.modal):not(.modal-backdrop):not(.swal2-container):not(#receiptPreviewOverlay):not(script):not(style):not(link) { visibility: hidden !important; pointer-events: none !important; }
 
 /* A room whose room type is named VIP: its number is gold (beats the room-view green / blue above in every theme). */
 #calendar .calendar-room-label .calendar-room-number.is-vip.is-vip.is-vip.is-vip { color: #F2B705 !important; text-shadow: 0 0 6px rgba(242, 183, 5, .35); }

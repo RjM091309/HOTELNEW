@@ -2608,7 +2608,7 @@ function hideLoading() {
 function clearIncomingHighlightParams() {
   try {
     const url = new URL(window.location.href);
-    ['hlRoomId', 'hlStart', 'hlEnd', 'hlColor'].forEach(function(key) {
+    ['hlRoomId', 'hlStart', 'hlEnd', 'hlColor', 'hlBooking'].forEach(function(key) {
       url.searchParams.delete(key);
     });
     window.history.replaceState({}, '', url.toString());
@@ -2642,6 +2642,35 @@ function applyIncomingHighlight() {
   }
 
   if (!roomId || !startStr || !endStr) return; // nothing to do
+
+  // From the header search: point at the booking's own bar (its real times), not at a box guessed from the dates.
+  const hlBooking = params.get('hlBooking');
+  if (hlBooking && typeof calendar.getEventById === 'function') {
+    try {
+      const target = calendar.getEventById(String(hlBooking));
+      if (target && target.start) {
+        calendar.gotoDate(target.start);
+        let tries = 0;
+        const timer = setInterval(() => {
+          tries++;
+          const el = window.eventElements && window.eventElements[target.id];
+          if (el && document.body.contains(el)) {
+            clearInterval(timer);
+            el.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'center' });
+            let blinks = 0;
+            const blink = () => {
+              el.classList.remove('cal-focus-flash'); void el.offsetWidth; el.classList.add('cal-focus-flash');
+              if (++blinks < 4) setTimeout(blink, 900);
+              else setTimeout(() => el.classList.remove('cal-focus-flash'), 800);
+            };
+            setTimeout(blink, 600);   // after the scroll has settled
+            clearIncomingHighlightParams();
+          } else if (tries > 40) { clearInterval(timer); clearIncomingHighlightParams(); }
+        }, 150);
+        return;
+      }
+    } catch (e) { /* fall back to the date highlight below */ }
+  }
 
   // Parse dates; accept "MMM d, yyyy" or "yyyy-mm-dd"
   const startDate = new Date(startStr);

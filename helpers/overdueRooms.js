@@ -10,6 +10,12 @@ const db = require('../config/database');
 
 const HOTEL_DAY = 'DATE(DATE_SUB(NOW(), INTERVAL 6 HOUR))';
 
+// THE SWITCH. OFF for now: a room with a guest past the check-out day, or a reservation that never arrived, is NOT blocked any more:
+// no blackout lines on the calendar, new bookings / moves / assigns / check-ins / check-outs / payments are all allowed, the booking window shows no
+// block notice and keeps its buttons. (The lists, the bell, the labels, the legend and the check-out notice are not part of this switch.)
+// Turn it back on with the environment variable ROOM_RESTRICTIONS=1, or by setting this to true.
+const RESTRICTIONS_ENABLED = process.env.ROOM_RESTRICTIONS ? process.env.ROOM_RESTRICTIONS === '1' : false;
+
 // property.CODE of the properties that get the missed-arrival restriction and the notifications (bell + warning window)
 const MISSED_ARRIVAL_PROPERTY_CODES = ['clark_central'];
 const NOTIFY_PROPERTY_CODES = MISSED_ARRIVAL_PROPERTY_CODES;
@@ -33,6 +39,7 @@ function notOverdueGuestSql(alias = 'r') {
 
 // SQL for an availability list: "this room has no blocking booking" (alias = the room table's alias in that query)
 function notOverdueSql(alias = 'r') {
+  if (!RESTRICTIONS_ENABLED) return '1 = 1';   // availability lists: every room that is not Out of order / Tenant is offered
   return `(${notOverdueGuestSql(alias)}
           AND NOT EXISTS (SELECT 1 FROM booking ma JOIN room mr ON mr.IDNo = ma.ROOM_ID JOIN property mp ON mp.IDNo = mr.PROPERTY_ID
             WHERE ma.ROOM_ID = ${alias}.IDNo AND ma.ACTIVE = 1 AND COALESCE(ma.IS_CANCELLED, 0) = 0 AND ${missedWhere('ma')} AND mp.CODE IN (${CODES_SQL})))`;
@@ -56,6 +63,7 @@ function targetRooms(roomIds, roomNumbers) {
 // The first of these rooms that is blocked (an overdue guest, then a missed arrival), or null.
 // excludeBookingId = a booking that may keep using its own room. ignoreMissed = do not look at missed arrivals (checking in a missed arrival).
 async function findOverdueRoom({ roomIds = [], roomNumbers = [], propertyId = null, excludeBookingId = null, excludeGroupId = null, ignoreMissed = false } = {}) {
+  if (!RESTRICTIONS_ENABLED) return null;
   const { conds, params: roomParams } = targetRooms(roomIds, roomNumbers);
   if (!conds.length) return null;
 
@@ -138,6 +146,7 @@ async function checkInBlockedBy(bookingId) {
 // the guest in / cancel the reservation. Its dates, room and pencil status are NOT to be edited around the restriction.
 // Returns { kind, current: {roomId, checkIn, checkOut}, message } or null.
 async function settleLock(bookingId) {
+  if (!RESTRICTIONS_ENABLED) return null;
   if (!bookingId) return null;
   const rows = await db.queryDatabasePromise(
     `SELECT b.ROOM_ID AS roomId, DATE_FORMAT(b.CHECK_IN_DATE, '%Y-%m-%d') AS checkIn, DATE_FORMAT(b.CHECK_OUT_DATE, '%Y-%m-%d') AS checkOut,
@@ -159,6 +168,7 @@ async function settleLock(bookingId) {
 const settleFirst = (lock) => 'This booking has to be settled first, so it cannot be moved to another room. '
   + (lock.kind === 'checkout' ? 'Check the guest out (or use Extend Stay if they are really staying).' : 'Check the guest in or cancel the reservation.');
 async function leaveBlockedBy(bookingId) {
+  if (!RESTRICTIONS_ENABLED) return null;
   if (!bookingId) return null;
   const own = await settleLock(bookingId);
   if (own) return settleFirst(own);
@@ -172,6 +182,7 @@ const leaveMessage = (hit) => `Room ${hit.roomNumber} is blocked: ${hit.kind ===
   + `Settle that booking first (${hit.kind === 'checkout' ? 'check them out' : 'check them in or cancel it'}). Nothing can be moved out of this room until then.`;
 
 async function frozenBy(bookingIds) {
+  if (!RESTRICTIONS_ENABLED) return null;
   const ids = [].concat(bookingIds || []).map((x) => parseInt(x, 10)).filter(Number.isInteger);
   for (const id of ids) {
     const rows = await db.queryDatabasePromise('SELECT ROOM_ID FROM booking WHERE IDNo = ? LIMIT 1', [id]);
@@ -198,4 +209,4 @@ async function listPastCheckoutTime(propertyId) {
       ORDER BY b.CHECK_OUT_DATE ASC, r.ROOM_NUMBER ASC`, propertyId ? [propertyId] : []);
 }
 
-module.exports = { listPastCheckoutTime, PAST_CHECKOUT_HOURS, frozenBy, settleFirst, leaveBlockedBy, leaveMessage, settleLock, notOverdueSql, notOverdueGuestSql, findOverdueRoom, listOverdue, listMissed, checkInBlockedBy, notifiesProperty, missedWhere, HOTEL_DAY };
+module.exports = { RESTRICTIONS_ENABLED, listPastCheckoutTime, PAST_CHECKOUT_HOURS, frozenBy, settleFirst, leaveBlockedBy, leaveMessage, settleLock, notOverdueSql, notOverdueGuestSql, findOverdueRoom, listOverdue, listMissed, checkInBlockedBy, notifiesProperty, missedWhere, HOTEL_DAY };

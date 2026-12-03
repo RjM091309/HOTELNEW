@@ -2,7 +2,7 @@
 // Only the room changes - dates, prices and payments stay as they are.
 const { pool } = require('../config/database');
 const ActivityLogModel = require('./activityLogModel');
-const { notifiesProperty, findOverdueRoom, leaveMessage, settleLock, settleFirst } = require('../helpers/overdueRooms');
+const { RESTRICTIONS_ENABLED, notifiesProperty, findOverdueRoom, leaveMessage, settleLock, settleFirst } = require('../helpers/overdueRooms');
 
 const MOVABLE = ['pending', 'check-In'];
 
@@ -44,10 +44,10 @@ function findProblems(moving, staying, rooms, propertyId, missedOn = false) {
     // a guest who is still checked in past the check-out day blocks the room until they are checked out
     const hotelDay = new Date(Date.now() - 6 * 3600 * 1000);
     const dayKey = `${hotelDay.getFullYear()}-${String(hotelDay.getMonth() + 1).padStart(2, '0')}-${String(hotelDay.getDate()).padStart(2, '0')}`;
-    const overdue = staying.find((o) => Number(o.roomId) === Number(b.newRoomId) && o.status === 'check-In' && o.outDay < dayKey);
+    const overdue = RESTRICTIONS_ENABLED && staying.find((o) => Number(o.roomId) === Number(b.newRoomId) && o.status === 'check-In' && o.outDay < dayKey);
     if (overdue) return add(b, `Room ${room.ROOM_NUMBER} is blocked: ${overdue.guest} is still checked in (check-out day was ${overdue.outDay}). Check them out first`);
     // (Clark Central) a reservation whose arrival day has passed without a check-in blocks the room until it is checked in or cancelled
-    const missed = missedOn && staying.find((o) => Number(o.roomId) === Number(b.newRoomId) && o.status === 'pending' && !Number(o.hold) && o.inDay < dayKey);
+    const missed = RESTRICTIONS_ENABLED && missedOn && staying.find((o) => Number(o.roomId) === Number(b.newRoomId) && o.status === 'pending' && !Number(o.hold) && o.inDay < dayKey);
     if (missed) return add(b, `Room ${room.ROOM_NUMBER} is blocked: the reservation of ${missed.guest} (arrival ${missed.inDay}) was never checked in. Check them in or cancel it first`);
 
     staying.filter((o) => Number(o.roomId) === Number(b.newRoomId)).forEach((o) => {

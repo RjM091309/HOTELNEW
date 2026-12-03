@@ -14,6 +14,7 @@
   var ROOM_W = 48, GAP_H = 36, OX = 58, TOP = 46;
   var ROWS = { front: [0.05, 0.45], back: [0.55, 0.95] };
   var LIT = { top: '#fff4d6', bottom: '#ffc65e', glow: '#ffd27a', edge: '#fff0c4' };   // occupied: lit warm gold against the orange building
+  var BLACKOUT = false;   // OFF for now: a guest past the check-out day is drawn like any occupied room (no black striped tile); set true to bring the blackout back
   var FILL = { blocked: '#050404', dirty: '#8a7433', ooo: '#b3aaa6' };   // blocked = a guest past the check-out day: the room is blacked out (not counted as occupied)   // dirty: a muddy olive-brown, like something that needs cleaning
   var INK = { blocked: '#ffffff', occupied: '#3a2300', vacant: '#fff1e6', dirty: '#fff3d0', ooo: '#241b18' };   // vacant: white on the dark tile (the original; other colors were tried and dropped)
   var LABEL = { blocked: 'Need to check out', occupied: 'Occupied', vacant: 'Available', dirty: 'Dirty', ooo: 'Out of order', tenant: 'Tenant' };
@@ -173,8 +174,8 @@
 
   // (urgent = a DIRTY room where a guest arrives today; a leaving room with an arrival is the BTB badge)
   function counts(rooms, code) {
-    var c = { overdue: 0, occupied: 0, vacant: 0, dirty: 0, ooo: 0, arriving: 0, leaving: 0, late: 0, arrLate: 0, arrReg: 0, btb: 0, stay: 0, urgent: 0, tenant: 0 };
-    (rooms || []).forEach(function (r) { c[kind(r)]++; if (r.overdue && kind(r) === 'occupied') { c.occupied--; c.overdue++; }   /* past the check-out day: to check out, not occupied */ if (r.arriving) c.arriving++; if (r.leaving) c.leaving++; if (r.leaving && r.late && !btbOf(r)) c.late++; if (btbOf(r)) c.btb++; if (kind(r) === 'occupied' && !r.leaving) c.stay++; if (r.arriving && kind(r) === 'dirty') c.urgent++; if (r.arriving && !btbOf(r)) { if (r.arrivingLate) c.arrLate++; else c.arrReg++; } });
+    var c = { leavingNow: 0, overdue: 0, occupied: 0, vacant: 0, dirty: 0, ooo: 0, arriving: 0, leaving: 0, late: 0, arrLate: 0, arrReg: 0, btb: 0, stay: 0, urgent: 0, tenant: 0 };
+    (rooms || []).forEach(function (r) { c[kind(r)]++; if (r.overdue && kind(r) === 'occupied') { c.occupied--; c.overdue++; }   /* past the check-out day: to check out, not occupied */ if (r.arriving) c.arriving++; if (r.leaving) c.leaving++; if (r.leaving && !r.overdue) c.leavingNow++; if (r.leaving && r.late && !btbOf(r)) c.late++; if (btbOf(r)) c.btb++; if (kind(r) === 'occupied' && !r.leaving) c.stay++; if (r.arriving && kind(r) === 'dirty') c.urgent++; if (r.arriving && !btbOf(r)) { if (r.arrivingLate) c.arrLate++; else c.arrReg++; } });
     // (the rooms with the Tenant status are counted above; a floor plan may also have tenant units that are not rooms - T tokens)
     if (LAYOUTS[code]) c.tenant += planTokens(LAYOUTS[code]).filter(function (x) { return x.kind === 'tenant'; }).length;
     return c;
@@ -382,7 +383,7 @@
         (part.extras || []).forEach(function (ex) { if (ex.side === side) o.push(extraTile(ex, part, t, v0, v1)); });
         list.forEach(function (it) {
           var r = it.r, k = kind(r), kFocus = k, j = it.pos - 1, w = 0.96 / part.cols;
-          if (r.overdue && k === 'occupied') k = 'blocked';   // still checked in past the check-out day: blacked out
+          if (BLACKOUT && r.overdue && k === 'occupied') k = 'blocked';   // still checked in past the check-out day: blacked out
           var a = 0.02 + j * w, b = 0.02 + (j + (it.span || 1)) * w, u0 = a + gu, u1 = b - gu, top = t + ROOM_H;
           var face = quadTop(u0, u1, v0, v1, top);
           var leave = k === 'occupied' && !!r.leaving, L = leave ? LIT_RED : LIT;   // leaving today (late or not): the lit room is red; a LATE check-out also gets the blue strip below   // the guest leaves today: the lit room is red instead of yellow

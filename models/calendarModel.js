@@ -1,5 +1,5 @@
 const { pool, queryDatabase, queryDatabasePromise } = require('../config/database');
-const { notOverdueSql, checkInBlockedBy, listOverdue, listMissed, notifiesProperty, HOTEL_DAY } = require('../helpers/overdueRooms');
+const { RESTRICTIONS_ENABLED, notOverdueSql, checkInBlockedBy, listOverdue, listMissed, notifiesProperty, HOTEL_DAY } = require('../helpers/overdueRooms');
 const { syncPerNightServices } = require('../utils/perNightServices');
 const { restoreCancelledBooking, countedRoom } = require('../utils/cancelledRooms');
 const { followGuest, occupyRoom } = require('../helpers/roomOccupancy');
@@ -88,6 +88,7 @@ class CalendarModel {
       `, [propertyId]);
       // the rooms that are blocked: a guest is still checked in although the check-out day has passed
       // (or a reservation whose arrival day has passed without a check-in: late arrival / no-show - only for the properties that have it)
+      if (!RESTRICTIONS_ENABLED) return rows;   // restrictions are switched off: no room is flagged, so the calendar draws no blackout line
       const overdue = new Map((await listOverdue(propertyId)).map((o) => [o.roomId, { ...o, kind: 'checkout' }]));
       (await listMissed(propertyId)).forEach((m) => {
         if (overdue.has(m.roomId)) return;   // an overdue guest is the first thing to resolve in that room

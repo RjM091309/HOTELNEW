@@ -291,7 +291,7 @@
   @media (prefers-reduced-motion: reduce) { .fd.is-enter .fd-card, .fd.is-enter .fd-a, .fd.is-enter .fd-head > *, .fd.is-enter .fd-bar, .fd-card.re .fd-bar, .fd.is-enter .fd-seg > span, .fd.is-enter .fd-draw, .fd.is-enter .fd-area, .fd.is-enter .fd-dotp { animation: none !important; } .fd.is-enter .fd-draw { stroke-dasharray: none; stroke-dashoffset: 0; } .fd-skel { animation: none; } .fd-splash { transition: none; } }
 </style>
 
-<script src="/js/dashboard/building3d.js?v=82"></script>
+<script src="/js/dashboard/building3d.js?v=83"></script>
 <% var BV = !!(typeof currentProperty !== 'undefined' && currentProperty && currentProperty.BUILDING_VIEW); %>
 <div class="fd<%= BV ? ' fd-bv' : '' %>" id="fd">
   <div class="fd-head">
@@ -477,7 +477,7 @@
     var side, legend, note;
     if (hk) {
       // HOUSEKEEPING: the work first. Dirty rooms, rooms that are about to be left (late ones too), who stays, who arrives (a dirty room with an arrival is URGENT)
-      var leavingToday = c.leaving - c.overdue;   // only the guests leaving TODAY (the ones past their day are blacked out: "Need to update")
+      var leavingToday = c.leavingNow;   // only the guests leaving TODAY (the ones past their day are blacked out: "Need to update")
       var goingOut = leavingToday - c.late;
       side = hkTile('dirty', 'To clean', 'fa-broom', c.dirty, 'warn', c.urgent ? c.urgent + ' urgent: arrives today' : (c.dirty ? 'dirty rooms' : 'all clean')) +
         hkTile('leaving', 'Going to check out', 'fa-sign-out-alt', leavingToday, 'bad', leavingToday ? (goingOut + ' regular &middot; ' + c.late + ' late') : 'none today') +
@@ -533,7 +533,7 @@
         '<span><i class="fd-sd" style="background:' + B.ARRIVE + '"></i>Arriving today <b>' + c.arrReg + '</b></span>' +
         '<span><i class="fd-sd" style="background:' + B.LATE_IN + '"></i>Late check-in <b>' + c.arrLate + '</b></span>' +
         '<span><i class="fd-btb-pill">BTB</i>Back-to-back <b>' + c.btb + '</b></span>' +
-        '<span>' + sw('linear-gradient(#ff8f8f,#e8343a)') + 'Check out today <b>' + (c.leaving - c.late - c.overdue) + '</b></span>' +
+        '<span>' + sw('linear-gradient(#ff8f8f,#e8343a)') + 'Check out today <b>' + Math.max(0, c.leavingNow - c.late) + '</b></span>' +
         '<span>' + sw('linear-gradient(90deg,#f0494e 0 72%,' + B.LATE + ' 72% 100%)') + 'Late check-out <b>' + c.late + '</b></span>' + tenantKey + bedsKey + vipKey;
       note = (D.building || []).length + ' rooms &middot; click a room to open it' + warn;
     }

@@ -266,7 +266,7 @@ function printDiv(divId) {
 
     const thankYouMessage = document.createElement('p');
     thankYouMessage.className = 'billing-print-thank-you';
-    thankYouMessage.textContent = 'Thank you for choosing Main Stay Hotel. We look forward to welcoming you again!';
+    thankYouMessage.textContent = 'Thank you for choosing ' + (window.__receiptHotelName || 'us') + '. We look forward to welcoming you again!';
     clone.appendChild(thankYouMessage);
 
     clone.querySelectorAll('img').forEach((img) => {
@@ -721,6 +721,15 @@ window.showBilling = async function (bookingID) {
                 let discountAppliedToRoom = false; // Track if discount has been applied to a room item
                 let totalSubtotal = 0; // Track total of all subtotals
                 
+                // how many EXTRA breakfasts (priced, on their own line) each room has: they are taken out of the persons the room rate covers
+                const bfTag = (d) => ((String(d || '').match(/·\s*room\s+(\S+)\s*$/i) || [])[1] || '');
+                const extraBfByRoom = {};
+                const receiptHasRoomTags = data.items.some((it) => !!bfTag(it.description));   // a group receipt: some lines already say "· Room NNN"
+                data.items.forEach((it) => {
+                    if (String(it.description || '').toLowerCase().startsWith('extra breakfast')) {
+                        extraBfByRoom[bfTag(it.description)] = (extraBfByRoom[bfTag(it.description)] || 0) + (parseInt(it.qty, 10) || 0);
+                    }
+                });
                 data.items.forEach((item, index) => {
                     const isPaid = item.status === 'paid';
                     const isPartial = item.status === 'partial';
@@ -752,6 +761,12 @@ window.showBilling = async function (bookingID) {
                     let displayBasePrice = isSpecialService ? '-' : (parseFloat(item.basePrice) || 0);
                     // For special services (Upgrade, Pick-up, Drop-off), display "-" instead of qty
                     let displayQty = isSpecialService ? '-' : (item.qty || '-');
+                    // Breakfast that costs nothing here is INCLUDED in the room rate (2 persons per room): say so instead of showing the catalog price with a 0.00 total
+                    const includedBreakfast = !isPenalty && serviceName.includes('breakfast') && !serviceName.startsWith('extra') && (parseFloat(item.subTotal) || 0) === 0 && String(item.status || '').toLowerCase() !== 'cancelled';
+                    const includedPax = includedBreakfast ? Math.max(0, (parseInt(item.qty, 10) || 0) - (extraBfByRoom[bfTag(item.description)] || 0)) : 0;
+                    if (includedBreakfast) displayQty = includedPax + ' pax';
+                    // On a group's receipt the other rooms' lines say "· Room 402": the main room's own lines say which room they are too ("· Room 401")
+                    const mainRoomTag = (receiptHasRoomTags && index > 0 && !isPenalty && data.roomNumber && !bfTag(item.description)) ? ' · Room ' + data.roomNumber : '';
 
                     if (isLateCheckout) {
                         const feeAmount = Math.max(
@@ -779,14 +794,14 @@ window.showBilling = async function (bookingID) {
                     totalSubtotal += displaySubTotal;
                     
                     rowIndex++;
-                    const basePriceCell = (isSpecialService && !isLateCheckout)
+                    const basePriceCell = ((isSpecialService && !isLateCheckout) || includedBreakfast)
                         ? '-'
                         : formatBillingMoney(displayBasePrice);
                     const row = `
                     <tr>
                     <td class="col-index ${paidTextClass}">${rowIndex}</td>
                     <td class="col-date ${paidTextClass}">${new Date(item.date).toLocaleDateString()}</td>
-                    <td class="col-desc ${paidTextClass}">${item.description}</td>
+                    <td class="col-desc ${paidTextClass}">${item.description}${mainRoomTag}${includedBreakfast ? ' <span style="font-weight:600;">— ' + includedPax + ' included in the room rate</span>' : ''}</td>
                     <td class="col-money ${paidTextClass}">${basePriceCell}</td>
                     <td class="col-money ${paidTextClass}">${displayQty}</td>
                     <td class="col-money ${paidTextClass}">${subtotalDisplay}</td>

@@ -743,6 +743,14 @@
     color: #212529;
   }
 
+  .rate-summary-avail { padding: 8px 0 10px; border-bottom: 1px solid rgba(255, 255, 255, 0.08); }
+  .rate-summary-avail-title { font-size: 12px; color: #9aa4ac; margin-bottom: 6px; }
+  .rate-summary-avail-list { display: flex; flex-wrap: wrap; gap: 6px; }
+  .rate-summary-avail-chip { display: inline-flex; align-items: baseline; gap: 6px; padding: 4px 10px; border-radius: 999px; background: rgba(33, 150, 243, 0.14); border: 1px solid rgba(33, 150, 243, 0.35); font-size: 12px; color: #dfe6ec; }
+  .rate-summary-avail-chip b { font-size: 14px; color: #5bc0ff; }
+  .rate-summary-avail-chip.is-zero { background: rgba(244, 67, 54, 0.14); border-color: rgba(244, 67, 54, 0.4); }
+  .rate-summary-avail-chip.is-zero b { color: #ff7b72; }
+
   #rateSummaryDateRange {
     font-size: 13px;
     color: #9aa4ac;
@@ -795,6 +803,11 @@
           <div class="rate-summary-row">
             <span>Selected Dates</span>
             <span id="rateSummaryDateRange">Select a range on the calendar</span>
+          </div>
+
+          <div class="rate-summary-avail" id="rateSummaryAvailBox" style="display: none;">
+            <div class="rate-summary-avail-title">Rooms free for the whole stay</div>
+            <div class="rate-summary-avail-list" id="rateSummaryAvailList"></div>
           </div>
 
           <div class="rate-summary-bed-group">
@@ -924,7 +937,7 @@
           </div>
           <div class="rate-summary-row" id="rateSummaryLateCheckoutTotalRow" style="display: none;">
             <span>Late Checkout Fee</span>
-            <span id="rateSummaryLateCheckoutTotal">&#8369;0.00</span>
+            <span><input type="number" id="rateSummaryLateCheckoutRate" class="rate-summary-discount-input" value="2000" min="0" step="1" title="Late checkout fee (editable)"><span id="rateSummaryLateCheckoutTotal" style="display:none;"></span></span>
           </div>
 
           <div class="rate-summary-row rate-summary-subtotal">
@@ -988,4 +1001,4 @@
 <script src="/plugins/fullcalendar/packages/interaction/main.min.js"></script>
 <script src="/plugins/fullcalendar/packages/daygrid/main.min.js"></script>
 <script src="/plugins/fullcalendar/packages/timegrid/main.min.js"></script>
-<script src="/js/calendar/room_checker.js?v=61"></script>
+<script src="/js/calendar/room_checker.js?v=63"></script>

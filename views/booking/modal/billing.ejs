@@ -1,3 +1,4 @@
+<script>window.__receiptHotelName = <%- JSON.stringify(typeof propertyDisplayName !== 'undefined' ? String(propertyDisplayName).toLowerCase().replace(/\b\w/g, function (c) { return c.toUpperCase(); }) : '') %>;</script>
 <div class="modal fade" id="modal-billing" tabindex="-1" role="dialog" aria-labelledby="exampleModalCenterTitle" aria-hidden="true" data-bs-backdrop="static" data-bs-keyboard="false" style="z-index: 1070 !important;">
     <div class="modal-dialog modal-dialog-centered modal-xl" role="document">
         <!-- Added id="printableArea" here so that printDiv() can find the element -->
@@ -88,7 +89,7 @@
                                                 <th class="col-index">#</th>
                                                 <th class="col-date">Date</th>
                                                 <th class="col-desc">Descriptions</th>
-                                                <th class="col-money">Base Price</th>
+                                                <th class="col-money">Rate / Night</th>
                                                 <th class="col-money">Days / QTY</th>
                                                 <th class="col-money">Sub Total</th>
                                             </tr>
@@ -239,7 +240,7 @@
 		} else {
 			window.__billingJsRequested = true;
 			var bookingBillingScript = document.createElement('script');
-			bookingBillingScript.src = '/js/booking/billing.js?v=receipt-credit-4';
+			bookingBillingScript.src = '/js/booking/billing.js?v=receipt-credit-10';
 			bookingBillingScript.onload = function() {
 				if (window.embedHotelLogo) {
 					window.embedHotelLogo('#modal-billing .hotel-logo');

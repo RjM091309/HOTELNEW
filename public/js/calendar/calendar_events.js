@@ -337,10 +337,20 @@ function handleEventClick(info) {
 
   // Route to appropriate modal based on status
   switch (status) {
-    case 'check-In':
+    case 'check-In': {
+      // A guest 12+ hours past the check-out time: the Check out / Extend / Pending question comes up at once (the X opens the booking as usual)
+      const endMs = event.end ? new Date(event.end).getTime() : 0;
+      const hoursOver = endMs ? (Date.now() - endMs) / 3600000 : 0;
+      if (hoursOver >= 12 && typeof window.openPastCheckoutDecision === 'function') {
+        const dueAt = new Date(endMs).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+        window.openPastCheckoutDecision({ bookingId, roomNumber: room?.title || '', guest: event.title || 'Guest', dueAt, hoursOver })
+          .then((answer) => { if (answer === 'closed') window.openRoomMenuModal(bookingId, event); });
+        break;
+      }
       // Open room menu modal for active check-ins
       window.openRoomMenuModal(bookingId, event);
       break;
+    }
       
     case 'check-Out':
       // A checked-out booking opens the same booking details (read-only: its bill, payments and any balance still owed).
@@ -1172,12 +1182,13 @@ function handleEventDidMount(info) {
       if (endDay) endDay.setHours(0, 0, 0, 0);
       const today = typeof window.hotelDayStart === 'function' ? window.hotelDayStart() : null;
       const need = info.event.extendedProps.bookingStatus === 'check-In' && endDay && today && endDay < today;
-      // a reservation that was never checked in (Clark Central): NEED TO CHECK IN while the stay runs, NO-SHOW? once it is over
+      // a reservation that was never checked in (Clark Central): NEED TO CHECK IN while the stay runs, TAKE ACTION once it is over (check in or cancel)
       const missed = !need && !!info.event.extendedProps.missedArrival;
       const noShow = missed && !!info.event.extendedProps.missedStayOver;
       const waiting = info.event.extendedProps.bookingStatus === 'out-pending';   // "Pending": not checked out, the guest is outside
-      const tagText = need ? 'NEED TO CHECK OUT' : (missed ? (noShow ? 'NO-SHOW?' : 'NEED TO CHECK IN') : (waiting ? 'PENDING' : ''));
+      const tagText = need ? 'NEED TO CHECK OUT' : (missed ? (noShow ? 'TAKE ACTION' : 'NEED TO CHECK IN') : (waiting ? 'PENDING' : ''));
       let tag = harnessTag.querySelector(':scope > .need-checkout-tag');
+      harnessTag.classList.toggle('has-status-tag', !!tagText);   // the bar that carries a label is drawn above its neighbours, so the label is never covered
       if (!tagText) { if (tag) tag.remove(); }
       else if (tag) {
         tag.textContent = tagText;
@@ -1190,7 +1201,7 @@ function handleEventDidMount(info) {
         tag.textContent = tagText;
         tag.title = need ? 'Still checked in although the check-out day has passed. Click to open the booking and check them out.'
           : (noShow ? 'The arrival day has passed and the stay is over: nobody checked in. Click to open the booking and cancel it as a no-show.' : 'The arrival day has passed and the guest is not checked in. Click to open the booking: check them in or cancel it.');
-        tag.addEventListener('click', (ev) => { ev.stopPropagation(); if (typeof window.openRoomMenuModal === 'function') window.openRoomMenuModal(info.event.id, info.event); });
+        tag.addEventListener('click', (ev) => { ev.stopPropagation(); handleEventClick({ event: info.event, view: info.view, jsEvent: ev }); });   // the same as clicking the bar
         harnessTag.appendChild(tag);
       }
     }
