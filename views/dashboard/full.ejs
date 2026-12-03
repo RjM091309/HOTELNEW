@@ -539,7 +539,7 @@
       side = hkTile('stay', 'Occupied today', 'fa-bed', r.occupied, 'acc', 'of ' + D.totalRooms + ' rooms') +
         hkTile('arriving', 'Arrive today', 'fa-sign-in-alt', r.checkIn.total, 'good', 'still to arrive', '/calendar?focus=arrivals') +
         hkTile('leaving', 'Check out today', 'fa-sign-out-alt', r.checkOut.total, 'info', r.checkOut.done ? r.checkOut.done + ' already out' : 'still to leave', '/calendar?focus=departures') +
-        hkTile('available', 'Available', 'fa-check-circle', h.available, 'good', 'ready to sell', '/calendar') +
+        hkTile('available', 'Available', 'fa-check-circle', h.available, 'good', 'ready to sell', '/calendar?focus=none') +   // (focus=none: the plain calendar - an open calendar tab is reloaded without the highlight it may still show, e.g. today's check-outs)
         hkTile('dirty', 'Dirty', 'fa-broom', h.dirty, 'warn', h.dirty ? 'to clean' : 'all clean') +
         hkTile('ooo', 'Out of order', 'fa-ban', h.outOfOrder, 'bad', h.outOfOrder ? 'maintenance' : 'none') +
         // everything that has to be updated: guests to check out (past their day) + reservations to check in or cancel
