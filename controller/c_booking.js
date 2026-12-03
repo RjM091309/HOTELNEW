@@ -3607,7 +3607,8 @@ class BookingController {
         checkInDate, checkOutDate, kingQty, queenQty, breakfastTier,
         kingWeekdayRate, kingWeekendRate, kingWeekdayNights, kingWeekendNights,
         queenWeekdayRate, queenWeekendRate, queenWeekdayNights, queenWeekendNights,
-        discount, extras
+        discount, extras,
+        nights, extraBedQty, extraBedRate, extraBfAdultQty, extraBfAdultPrice, extraBfKidQty, extraBfKidPrice, lateCheckoutFee
       } = req.body;
 
       if (!checkInDate || !checkOutDate) {
@@ -3647,7 +3648,26 @@ class BookingController {
         return res.status(400).send('At least one room is required.');
       }
 
-      const subTotal = rows.reduce((sum, r) => sum + r.total, 0);
+      // on top of the rooms, as the Room Checker's Summary adds them: extra bed and extra breakfast per night, the late check-out fee once
+      const n = Math.max(1, parseInt(nights, 10) || 1);
+      const amt = (v) => Math.max(0, parseFloat(v) || 0);
+      const cnt = (v) => Math.max(0, parseInt(v, 10) || 0);
+      // the extra bed qty is per ROOM: it goes into each room's description and total instead of a line of its own
+      const beds = cnt(extraBedQty);
+      if (beds > 0) {
+        const words = ['ZERO', 'ONE', 'TWO', 'THREE', 'FOUR', 'FIVE', 'SIX', 'SEVEN', 'EIGHT', 'NINE'];
+        rows.forEach((r) => {
+          r.extraBedText = `+ ${words[beds] || beds} (${beds}) EXTRA BED${beds > 1 ? 'S' : ''} EACH ROOM`;
+          r.extraBedRate = amt(extraBedRate);
+          r.total += beds * amt(extraBedRate) * n * r.qty;
+        });
+      }
+      const addOns = [];
+      if (cnt(extraBfAdultQty) > 0) addOns.push({ label: 'EXTRA BREAKFAST (ADULT)', qty: cnt(extraBfAdultQty), unit: 'PAX', rate: amt(extraBfAdultPrice), rateNote: 'PER PAX / NIGHT', total: cnt(extraBfAdultQty) * amt(extraBfAdultPrice) * n });
+      if (cnt(extraBfKidQty) > 0) addOns.push({ label: 'EXTRA BREAKFAST (KID)', qty: cnt(extraBfKidQty), unit: 'PAX', rate: amt(extraBfKidPrice), rateNote: 'PER PAX / NIGHT', total: cnt(extraBfKidQty) * amt(extraBfKidPrice) * n });
+      if (amt(lateCheckoutFee) > 0) addOns.push({ label: 'LATE CHECK-OUT', qty: 1, unit: '', rate: amt(lateCheckoutFee), rateNote: 'ONE TIME', total: amt(lateCheckoutFee) });
+
+      const subTotal = rows.reduce((sum, r) => sum + r.total, 0) + addOns.reduce((sum, a) => sum + a.total, 0);
       const discountAmount = Math.max(0, parseFloat(discount) || 0);
       const grandTotal = Math.max(0, subTotal - discountAmount);
 
@@ -3669,6 +3689,7 @@ class BookingController {
         checkOutDate,
         breakfastTier: breakfastTier || 'no',
         rows,
+        addOns,
         subTotal,
         discountAmount,
         grandTotal,

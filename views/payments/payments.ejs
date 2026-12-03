@@ -398,6 +398,12 @@
     }
 
     syncFilterExtras();
+
+    // Opened with a period asked for (?filter=thisMonth, e.g. the "This month" box of the Dashboard overview): start on that filter
+    const askedFilter = new URLSearchParams(window.location.search).get('filter');
+    if (askedFilter && askedFilter !== 'today') {
+      $('.dashboard-card .filter-btn-group .filter-btn[data-filter]').filter(function () { return $(this).data('filter') === askedFilter; }).first().trigger('click');
+    }
   });
 
   // A day picked on the calendar box: that day's shift cards and payments.

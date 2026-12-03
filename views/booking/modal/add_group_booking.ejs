@@ -2386,7 +2386,10 @@
     }
     // rooms that are no longer selected lose their beds
     Object.keys(groupExtraBedByRoom).forEach((id) => { if (ids.indexOf(id) === -1) delete groupExtraBedByRoom[id]; });
-    if (!groupExtraBedSeeded && ids.length) { groupExtraBedByRoom[ids[0]] = 1; groupExtraBedSeeded = true; }
+    // from the Room Checker: its extra bed qty is per room, so every room picked starts with it (staff can still change each one)
+    const perRoom = Math.min(GROUP_EXTRA_BED_MAX_PER_ROOM, parseInt(window.__roomCheckerExtraBedPerRoom, 10) || 0);
+    if (perRoom > 0) { ids.forEach((id) => { if (!(id in groupExtraBedByRoom)) groupExtraBedByRoom[id] = perRoom; }); groupExtraBedSeeded = true; }
+    else if (!groupExtraBedSeeded && ids.length) { groupExtraBedByRoom[ids[0]] = 1; groupExtraBedSeeded = true; }
     const rows = ids.map((id) => ({ id: id, q: groupExtraBedByRoom[id] || 0 }));
     const totalQty = rows.reduce((n, r) => n + r.q, 0);
     const nights = Math.max(1, parseInt($('#groupNights').val(), 10) || 0);
@@ -2854,6 +2857,7 @@
     groupExtraBfRenderSig = '';
     groupExtraBedByRoom = {};
     groupExtraBedSeeded = false;
+    window.__roomCheckerExtraBedPerRoom = 0;   // only for one Room Checker handoff
     $('#groupExtraBedPrice').val('');
     $('#groupJoinExistingGroup').val('false'); // Reset join flag
     groupBlocks = [];

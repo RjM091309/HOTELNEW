@@ -109,6 +109,11 @@
   .ov-money-mini { padding: 8px 11px; border-radius: 12px; background: var(--ov-tile); border: 1px solid var(--ov-line); }
   .ov-money-mini .ov-money-value { font-size: 15px; margin-top: 2px; }
   .ov-money-mini.is-credit .ov-money-value { color: var(--ov-warn); }
+  .ov-money .is-link { cursor: pointer; outline: none; transition: border-color .2s ease, background .2s ease, transform .2s ease; }
+  .ov-money-mini.is-link:hover, .ov-money-mini.is-link:focus-visible { background: var(--ov-tile-hover); border-color: var(--ov-line-strong); transform: translateY(-1px); }
+  .ov-money-mini.is-credit.is-link:hover, .ov-money-mini.is-credit.is-link:focus-visible { border-color: color-mix(in srgb, var(--ov-warn) 55%, transparent); }
+  .ov-money-main.is-link:hover, .ov-money-main.is-link:focus-visible { border-color: color-mix(in srgb, var(--accent) 70%, transparent); transform: translateY(-1px); }
+  .ov-tile.is-link:focus-visible { outline: none; border-color: var(--tone, var(--ov-line-strong)); }
 
   .ov-skeleton { background: linear-gradient(90deg, var(--ov-tile) 25%, var(--ov-tile-hover) 37%, var(--ov-tile) 63%); background-size: 400% 100%; animation: ovShimmer 1.4s ease infinite; border-radius: 12px; }
   @keyframes ovShimmer { 0% { background-position: 100% 0; } 100% { background-position: 0 0; } }
@@ -155,7 +160,7 @@
   <div class="ov-grid" id="ovGrid"></div>
 </div>
 
-<script src="/js/dashboard/building3d.js?v=83"></script>
+<script src="/js/dashboard/building3d.js?v=86"></script>
 <script>
 (function () {
   var INITIAL = <%- JSON.stringify(cards || []).replace(/</g, '\\u003c') %>;
@@ -167,8 +172,10 @@
   function peso(n) { return '₱' + Number(n || 0).toLocaleString('en-US', { maximumFractionDigits: 0 }); }
   function pct(a, b) { return b > 0 ? Math.min(100, Math.round((a / b) * 100)) : 0; }
 
-  function tile(label, icon, value, tone, note, barPct, focus) {
-    return '<div class="ov-tile ov-a tone-' + tone + (focus ? ' is-link' : '') + '"' + (focus ? ' data-focus="' + focus + '" title="Show them on the calendar" role="link" tabindex="0"' : '') + '>' +
+  // link: { cal: 'arrivals' } opens the calendar with those bookings highlighted, { dash: 'dirty' } the dashboard's Front desk view with only those rooms
+  function tile(label, icon, value, tone, note, barPct, link) {
+    var attr = !link ? '' : (link.cal ? ' data-focus="' + link.cal + '" title="Show them on the calendar"' : ' data-hk="' + link.dash + '" title="Show them on the dashboard"') + ' role="link" tabindex="0"';
+    return '<div class="ov-tile ov-a tone-' + tone + (link ? ' is-link' : '') + '"' + attr + '>' +
       '<div class="ov-tile-label"><span>' + label + '</span><i class="fas ' + icon + '"></i></div>' +
       '<div class="ov-tile-value" data-count="' + value + '">' + value + '</div>' +
       '<div class="ov-tile-note">' + (note || '&nbsp;') + '</div>' +
@@ -219,19 +226,20 @@
     return head +
       '<div class="ov-section"><div class="ov-section-title ov-a">Reservation</div><div class="ov-tiles">' +
         tile('Occupied', 'fa-bed', res.occupied, 'accent', 'of ' + r.total + ' rooms', pct(res.occupied, r.total)) +
-        tile('Check-in', 'fa-sign-in-alt', res.checkIn.total, 'good', 'still to arrive', pct(res.checkIn.done, res.checkIn.planned), 'arrivals') +
-        tile('Check-out', 'fa-sign-out-alt', res.checkOut.total, 'info', res.checkOut.done ? res.checkOut.done + ' already out' : 'still to leave', pct(res.checkOut.done, res.checkOut.planned), 'departures') +
+        tile('Check-in', 'fa-sign-in-alt', res.checkIn.total, 'good', 'still to arrive', pct(res.checkIn.done, res.checkIn.planned), { cal: 'arrivals' }) +
+        tile('Check-out', 'fa-sign-out-alt', res.checkOut.total, 'info', res.checkOut.done ? res.checkOut.done + ' already out' : 'still to leave', pct(res.checkOut.done, res.checkOut.planned), { cal: 'departures' }) +
       '</div></div>' +
       '<div class="ov-section"><div class="ov-section-title ov-a">Housekeeping</div><div class="ov-tiles">' +
         tile('Available', 'fa-check-circle', hk.available, 'good', 'ready to sell', null) +
-        tile('Dirty', 'fa-broom', hk.dirty, 'warn', hk.dirty ? 'to clean' : 'all clean', null, hk.dirty ? 'dirty' : null) +
-        tile('Out of order', 'fa-ban', hk.outOfOrder, 'bad', hk.outOfOrder ? 'maintenance' : 'none', null, hk.outOfOrder ? 'ooo' : null) +
+        tile('Dirty', 'fa-broom', hk.dirty, 'warn', hk.dirty ? 'to clean' : 'all clean', null, hk.dirty ? { dash: 'dirty' } : null) +
+        tile('Out of order', 'fa-ban', hk.outOfOrder, 'bad', hk.outOfOrder ? 'maintenance' : 'none', null, hk.outOfOrder ? { dash: 'ooo' } : null) +
       '</div></div>' +
       chartHtml +
       (d.building ? '' : '<div class="ov-occ ov-a"><div class="ov-occ-row"><span>Occupancy</span><span><b>' + r.occupancyPct + '%</b> &middot; ' + r.occupied + ' / ' + r.total + '</span></div><div class="ov-occ-track"><span data-w="' + r.occupancyPct + '"></span></div></div>') +
-      '<div class="ov-money"><div class="ov-money-main ov-a"><div class="ov-money-label">Revenue today</div><div class="ov-money-value">' + peso(d.revenue.today) + '</div></div>' +
-        '<div class="ov-money-side"><div class="ov-money-mini ov-a"><div class="ov-money-label">This month</div><div class="ov-money-value">' + peso(d.revenue.month) + '</div></div>' +
-        '<div class="ov-money-mini is-credit ov-a"><div class="ov-money-label">Credit to collect</div><div class="ov-money-value">' + peso(d.revenue.credit) + '</div></div></div></div>' +
+      // the money boxes open the Payment page (today / this month) and the Credit page of this property (see MONEY_PAGES)
+      '<div class="ov-money"><div class="ov-money-main ov-a is-link" data-go="today" role="link" tabindex="0" title="Open today\'s payments"><div class="ov-money-label">Revenue today</div><div class="ov-money-value">' + peso(d.revenue.today) + '</div></div>' +
+        '<div class="ov-money-side"><div class="ov-money-mini ov-a is-link" data-go="month" role="link" tabindex="0" title="Open this month\'s payments"><div class="ov-money-label">This month</div><div class="ov-money-value">' + peso(d.revenue.month) + '</div></div>' +
+        '<div class="ov-money-mini is-credit ov-a is-link" data-go="credit" role="link" tabindex="0" title="Open the credit list"><div class="ov-money-label">Credit to collect</div><div class="ov-money-value">' + peso(d.revenue.credit) + '</div></div></div></div>' +
       '';
   }
 
@@ -322,12 +330,33 @@
     try { ok = typeof openInOwnTab === 'function' && openInOwnTab('/calendar', q, code); } catch (e) { ok = false; }
     if (!ok) { var w = window.open('/calendar' + q + '&p=' + encodeURIComponent(code), '_blank'); if (!w) window.location.href = '/calendar' + q + '&p=' + encodeURIComponent(code); }
   }
+  // Dirty / Out of order tile: that property's dashboard, Front desk view, only those rooms shown (?hk=, read by full.ejs)
+  function openHousekeeping(tile) {
+    var card = tile.closest('.ov-card'); if (!card) return;
+    var code = card.getAttribute('data-code'), q = '?hk=' + encodeURIComponent(tile.getAttribute('data-hk'));
+    var ok = false;
+    try { ok = typeof openInOwnTab === 'function' && openInOwnTab('/dashboard/full', q, code); } catch (e) { ok = false; }
+    if (!ok) { var w = window.open('/dashboard/full' + q + '&p=' + encodeURIComponent(code), '_blank'); if (!w) window.location.href = '/dashboard/full' + q + '&p=' + encodeURIComponent(code); }
+  }
+  // Revenue today / This month / Credit to collect: the Payment or Credit page of THAT property (pinned with ?p=, one tab per page and property)
+  var MONEY_PAGES = { today: ['/payments', ''], month: ['/payments', '?filter=thisMonth'], credit: ['/credit', ''] };
+  function openMoney(box) {
+    var card = box.closest('.ov-card'), go = MONEY_PAGES[box.getAttribute('data-go')]; if (!card || !go) return;
+    var code = card.getAttribute('data-code'), url = go[0] + (go[1] ? go[1] + '&' : '?') + 'p=' + encodeURIComponent(code);
+    var w = window.open(url, 'hotel_tab:' + go[0] + '#' + code);
+    if (w) { try { w.focus(); } catch (e) { /* ignore */ } } else window.location.href = url;
+  }
+  function openLink(target) {
+    var t = target.closest('.ov-tile[data-focus]'); if (t) { openFocus(t); return true; }
+    t = target.closest('.ov-tile[data-hk]'); if (t) { openHousekeeping(t); return true; }
+    t = target.closest('.ov-money [data-go]'); if (t) { openMoney(t); return true; }
+    return false;
+  }
   grid.addEventListener('click', function (e) {
-    var t = e.target.closest('.ov-tile[data-focus]');
-    if (t) { openFocus(t); return; }
+    if (openLink(e.target)) return;
     openCard(e.target.closest('.ov-card'));
   });
-  grid.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') { var t = e.target.closest('.ov-tile[data-focus]'); if (t) { e.preventDefault(); openFocus(t); return; } var c = e.target.closest('.ov-card'); if (c) { e.preventDefault(); openCard(c); } } });
+  grid.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') { if (openLink(e.target)) { e.preventDefault(); return; } var c = e.target.closest('.ov-card'); if (c) { e.preventDefault(); openCard(c); } } });
 
   var busy = false, timer = null;
   function refresh() {

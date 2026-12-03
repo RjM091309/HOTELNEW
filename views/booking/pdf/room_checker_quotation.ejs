@@ -83,14 +83,25 @@
             </td>
             <td class="desc-cell">
               <%= row.bedLabel %> SIZE BEDROOM<br><%= breakfastLabel %>
+              <% if (row.extraBedText) { %><br><%= row.extraBedText %><% } %>
             </td>
             <td><%= row.qty %> ROOM<%= row.qty > 1 ? 'S' : '' %></td>
             <td>
               <% if (row.weNights > 0) { %><%= peso(row.weRate) %><br>(WEEKEND RATE)<% } %>
               <% if (row.wdNights > 0 && row.weNights > 0) { %><br><% } %>
               <% if (row.wdNights > 0) { %><%= peso(row.wdRate) %><br>(WEEKDAY RATE)<% } %>
+              <% if (row.extraBedText) { %><br>+ <%= peso(row.extraBedRate) %><br>(EXTRA BED / NIGHT)<% } %>
             </td>
             <td class="total-cell"><%= peso(row.total) %></td>
+          </tr>
+        <% }); %>
+        <% (typeof addOns !== 'undefined' ? addOns : []).forEach(function(a) { %>
+          <tr>
+            <td><%= fmtTableDate(checkInDate) %><br>TO<br><%= fmtTableDate(checkOutDate) %></td>
+            <td class="desc-cell"><%= a.label %></td>
+            <td><%= a.qty %><%= a.unit ? ' ' + a.unit : '' %></td>
+            <td><%= peso(a.rate) %><br>(<%= a.rateNote %>)</td>
+            <td class="total-cell"><%= peso(a.total) %></td>
           </tr>
         <% }); %>
       </tbody>

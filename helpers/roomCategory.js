@@ -2,9 +2,9 @@
 // (the VIP ones of Clark Central: "1 Queen VIP", "2 King VIP"...) is shown next to them with a short label.
 const db = require('../config/database');
 
-// "1 Queen VIP" -> "1QV", "2 King VIP" -> "2KV", "Suite" -> "S"
+// "1 Queen VIP" -> "QV", "2 King VIP" -> "KV", "Suite" -> "S" (the bed count in the name is left out)
 function shortLabel(name) {
-  return String(name || '').trim().split(/\s+/).map((w) => (/^\d+$/.test(w) ? w : w.charAt(0).toUpperCase())).join('');
+  return String(name || '').trim().split(/\s+/).filter((w) => !/^\d+$/.test(w)).map((w) => w.charAt(0).toUpperCase()).join('');
 }
 
 // Every bookable category of the property that is NOT the standard King / Queen one: [{ id, name, short }]

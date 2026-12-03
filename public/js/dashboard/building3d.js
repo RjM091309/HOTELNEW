@@ -21,6 +21,7 @@
   var LIT_RED = { top: '#ff8f8f', bottom: '#e8343a', glow: '#ff4d52', edge: '#ffb3b3' };   // occupied and the guest leaves today: the lit room turns red
   var LATE_BLUE = '#1aa3ea';   // the strip of a room whose guest checks out LATE today
   var BTB_BG = '#1d3f9e';   // the BTB badge (back-to-back), same navy as the calendar's
+  var DIRTY_BLINK = '#fde047';   // the light that blinks over a dirty room
   var URGENT = '#f97316';   // housekeeping: dirty room with a guest arriving today
   var LATE_IN = '#f59a23';   // the dot of a guest who checks in LATE today (orange); a regular check-in is green
   var ARRIVE = '#34d399', LEAVE = '#e8343a';
@@ -153,7 +154,8 @@
   // BACK-TO-BACK = a LATE check-out followed by a LATE check-in in the same room on the same day (a late check-out makes the next check-in late).
   // A regular check-out with a regular check-in is just a leaving room (red) with the green "arriving" dot.
   function btbOf(r) { return !!(r.arriving && r.leaving && r.late && r.arrivingLate); }
-  function kind(r) { var s = String(r.status); return s === '2' ? 'occupied' : s === '3' ? 'ooo' : s === '4' ? 'dirty' : s === '5' ? 'tenant' : 'vacant'; }
+  // a guest still checked in past the check-out day (overdue) does not hold the room: it is drawn and counted as available
+  function kind(r) { var s = String(r.status); return s === '2' && r.overdue ? 'vacant' : s === '2' ? 'occupied' : s === '3' ? 'ooo' : s === '4' ? 'dirty' : s === '5' ? 'tenant' : 'vacant'; }
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]; }); }
   function pts(l) { return l.map(function (q) { return q[0].toFixed(1) + ',' + q[1].toFixed(1); }).join(' '); }
 
@@ -168,6 +170,8 @@
       case 'arriving': return !!r.arriving;
       case 'urgent': return !!r.arriving && k === 'dirty';
       case 'ooo': return k === 'ooo';
+      case 'available': return k === 'vacant';   // (a guest past the check-out day too: the room counts as available)
+      case 'attention': return !!r.overdue || !!r.missed;   // to update: a guest to check out (past the day), a reservation to check in or cancel
       default: return true;
     }
   }
@@ -175,7 +179,7 @@
   // (urgent = a DIRTY room where a guest arrives today; a leaving room with an arrival is the BTB badge)
   function counts(rooms, code) {
     var c = { leavingNow: 0, overdue: 0, occupied: 0, vacant: 0, dirty: 0, ooo: 0, arriving: 0, leaving: 0, late: 0, arrLate: 0, arrReg: 0, btb: 0, stay: 0, urgent: 0, tenant: 0 };
-    (rooms || []).forEach(function (r) { c[kind(r)]++; if (r.overdue && kind(r) === 'occupied') { c.occupied--; c.overdue++; }   /* past the check-out day: to check out, not occupied */ if (r.arriving) c.arriving++; if (r.leaving) c.leaving++; if (r.leaving && !r.overdue) c.leavingNow++; if (r.leaving && r.late && !btbOf(r)) c.late++; if (btbOf(r)) c.btb++; if (kind(r) === 'occupied' && !r.leaving) c.stay++; if (r.arriving && kind(r) === 'dirty') c.urgent++; if (r.arriving && !btbOf(r)) { if (r.arrivingLate) c.arrLate++; else c.arrReg++; } });
+    (rooms || []).forEach(function (r) { c[kind(r)]++; if (r.overdue && String(r.status) === '2') c.overdue++;   /* past the check-out day: counted as available (kind), still to check out */ if (r.arriving) c.arriving++; if (r.leaving) c.leaving++; if (r.leaving && !r.overdue) c.leavingNow++; if (r.leaving && r.late && !btbOf(r)) c.late++; if (btbOf(r)) c.btb++; if (kind(r) === 'occupied' && !r.leaving) c.stay++; if (r.arriving && kind(r) === 'dirty') c.urgent++; if (r.arriving && !btbOf(r)) { if (r.arrivingLate) c.arrLate++; else c.arrReg++; } });
     // (the rooms with the Tenant status are counted above; a floor plan may also have tenant units that are not rooms - T tokens)
     if (LAYOUTS[code]) c.tenant += planTokens(LAYOUTS[code]).filter(function (x) { return x.kind === 'tenant'; }).length;
     return c;
@@ -216,7 +220,9 @@
       '.b3d-in .b3d-floor{animation:b3dRise .8s cubic-bezier(.16,.84,.3,1) both;animation-delay:calc(var(--f,0)*120ms + 150ms)}' +
       '@keyframes b3dRise{from{opacity:0;transform:translateY(34px)}to{opacity:1;transform:none}}' +
       '.b3d-lit{animation:b3dGlow 3.6s ease-in-out infinite;animation-delay:calc(var(--g,0)*160ms)}@keyframes b3dGlow{0%,100%{opacity:.55}50%{opacity:.9}}' +
-      '@media (prefers-reduced-motion:reduce){.b3d-in .b3d-floor,.b3d-lit{animation:none}}';
+      // a dirty room blinks (a light layer over its tile fades in and out) so the rooms to clean are seen at once
+      '.b3d-blink{opacity:0;animation:b3dBlink 1.3s ease-in-out infinite}@keyframes b3dBlink{0%,100%{opacity:0}50%{opacity:.6}}' +
+      '@media (prefers-reduced-motion:reduce){.b3d-in .b3d-floor,.b3d-lit,.b3d-blink{animation:none}}';
     document.head.appendChild(st);
   }
 
@@ -383,7 +389,7 @@
         (part.extras || []).forEach(function (ex) { if (ex.side === side) o.push(extraTile(ex, part, t, v0, v1)); });
         list.forEach(function (it) {
           var r = it.r, k = kind(r), kFocus = k, j = it.pos - 1, w = 0.96 / part.cols;
-          if (BLACKOUT && r.overdue && k === 'occupied') k = 'blocked';   // still checked in past the check-out day: blacked out
+          if (BLACKOUT && r.overdue && String(r.status) === '2') k = 'blocked';   // still checked in past the check-out day: blacked out
           var a = 0.02 + j * w, b = 0.02 + (j + (it.span || 1)) * w, u0 = a + gu, u1 = b - gu, top = t + ROOM_H;
           var face = quadTop(u0, u1, v0, v1, top);
           var leave = k === 'occupied' && !!r.leaving, L = leave ? LIT_RED : LIT;   // leaving today (late or not): the lit room is red; a LATE check-out also gets the blue strip below   // the guest leaves today: the lit room is red instead of yellow
@@ -411,6 +417,7 @@
           });
           o.push(poly(face, 'class="b3d-face" fill="' + fill + '" stroke="' + stroke + '" stroke-opacity=".6" stroke-width=".7" stroke-linejoin="round"'));
           if (k === 'ooo') o.push(poly(face, 'fill="url(#' + uid + 'hatch)" pointer-events="none"'));
+          if (k === 'dirty') o.push(poly(face, 'class="b3d-blink" fill="' + DIRTY_BLINK + '" pointer-events="none"'));
           if (k === 'blocked') o.push(poly(face, 'fill="url(#' + uid + 'blk)" stroke="#ff3b30" stroke-width="1.6" stroke-linejoin="round" pointer-events="none"'));
           // late check-out today: a blue strip along the right side of the (red) room
           if (k === 'occupied' && r.leaving && r.late && !btbOf(r)) {   // (a back-to-back room is plain red with the BTB badge: no strip)
@@ -513,7 +520,7 @@
       var scol = k === 'occupied' ? (leave ? VILLA_COLORS.leave : VILLA_COLORS.occupied) : VILLA_COLORS[k];
       var faded = opt.focus && !matchFocus(r, k, opt.focus, opt.requests);
       var word = k === 'occupied' ? (r.arriving && btb ? 'Back-to-back' : r.leaving ? (r.late ? 'Late check-out' : 'Check out today') : 'Staying') : k === 'dirty' ? 'Dirty' : k === 'ooo' ? 'Out of order' : r.arriving ? (r.arrivingLate ? 'Late check-in today' : 'Arriving today') : 'Available';
-      var title = 'Villa ' + r.no + ' · ' + LABEL[k].toLowerCase() + (r.guest && k === 'occupied' ? ' · ' + r.guest : '') + (r.arriving ? (btb ? ' · back-to-back (BTB)' : r.arrivingLate ? ' · late check-in today' : ' · arriving today') : '') + (r.leaving ? (r.late ? ' · late check-out today' : ' · leaving today') : '') +
+      var title = 'Villa ' + r.no + ' · ' + LABEL[k].toLowerCase() + (r.guest && k === 'occupied' ? ' · ' + r.guest : '') + (r.arriving ? (btb ? ' · back-to-back (BTB)' : r.arrivingLate ? ' · late check-in today' : ' · arriving today') : '') + (r.overdue ? ' · NEED TO CHECK OUT (past the check-out day)' : r.leaving ? (r.late ? ' · late check-out today' : ' · leaving today') : '') +
         (opt.view === 'housekeeping' && opt.requests && opt.requests[r.no] ? ' · request: ' + (opt.requests[r.no].mur ? 'MUR' : '') + (opt.requests[r.no].mur && opt.requests[r.no].custom ? ' + ' : '') + (opt.requests[r.no].custom ? 'custom' : '') : '');
       // the label is filled with the color of the legend (the same as the tiles of the buildings): gold = staying, red = leaving, olive = to clean, hatched = out of order, dark = clean and empty
       var lfill = k === 'occupied' ? 'url(#' + uid + (leave ? 'litr' : 'lit') + ')' : k === 'dirty' ? FILL.dirty : k === 'ooo' ? FILL.ooo : '#2c2430';
@@ -528,6 +535,7 @@
         '<rect x="' + lx.toFixed(1) + '" y="' + ly.toFixed(1) + '" width="' + lw.toFixed(1) + '" height="' + lh + '" rx="22" fill="' + scol + '" opacity=".3" filter="url(#' + uid + 'glow)"/>' +
         '<rect x="' + lx.toFixed(1) + '" y="' + ly.toFixed(1) + '" width="' + lw.toFixed(1) + '" height="' + lh + '" rx="22" fill="' + lfill + '" stroke="' + (k === 'vacant' ? scol : '#fff') + '" stroke-opacity="' + (k === 'vacant' ? 1 : 0.55) + '" stroke-width="3"/>' +
         (k === 'ooo' ? '<rect x="' + lx.toFixed(1) + '" y="' + ly.toFixed(1) + '" width="' + lw.toFixed(1) + '" height="' + lh + '" rx="22" fill="url(#' + uid + 'hatch)"/>' : '') +
+        (k === 'dirty' ? '<rect class="b3d-blink" x="' + lx.toFixed(1) + '" y="' + ly.toFixed(1) + '" width="' + lw.toFixed(1) + '" height="' + lh + '" rx="22" fill="' + DIRTY_BLINK + '"/>' : '') +
         (leave && r.late && !btb ? '<path d="M' + (lx + lw - 30) + ' ' + (ly + 1.5) + ' H' + (lx + lw - 22) + ' A20.5 20.5 0 0 1 ' + (lx + lw - 1.5) + ' ' + (ly + 22) + ' V' + (ly + lh - 22) + ' A20.5 20.5 0 0 1 ' + (lx + lw - 22) + ' ' + (ly + lh - 1.5) + ' H' + (lx + lw - 30) + ' Z" fill="' + LATE_BLUE + '"/>' : '') +
         '<line x1="' + cx + '" y1="' + bottom.toFixed(1) + '" x2="' + cx + '" y2="' + (sp.tip - 6) + '" stroke="' + scol + '" stroke-width="3"/>' +
         '<path d="M' + (cx - 11) + ' ' + (sp.tip - 12) + ' L' + cx + ' ' + sp.tip + ' L' + (cx + 11) + ' ' + (sp.tip - 12) + ' Z" fill="' + scol + '"/>' +

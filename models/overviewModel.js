@@ -28,7 +28,7 @@ class OverviewModel {
 
     const [rooms] = await queryDatabasePromise(
       `SELECT COUNT(*) AS total,
-              COALESCE(SUM(x.now = 1), 0) AS available,
+              COALESCE(SUM(x.now = 1 OR (x.now = 2 AND x.od = 1)), 0) AS available,   -- a guest past the check-out day does not hold the room: available
               COALESCE(SUM(x.now = 2 AND x.od = 0), 0) AS occupied,   -- a guest past the check-out day is not "occupied today"
               COALESCE(SUM(x.od = 1), 0) AS overdue,
               COALESCE(SUM(x.now = 3), 0) AS outOfOrder,
@@ -119,14 +119,14 @@ class OverviewModel {
   }
 
   // The rooms of a property as the 3D building draws them: status (1 clean, 2 occupied, 3 out of order, 4 dirty), who is in the room,
-  // and whether a guest arrives / leaves today. bookingId = the stay in the room now, or the arrival of today.
+  // and whether a guest arrives / leaves today (leaving = the check-out day is TODAY; a guest past it is `overdue`, not leaving). bookingId = the stay in the room now, or the arrival of today.
   static async buildingRooms(propertyId) {
     const live = `b.ROOM_ID = r.IDNo AND b.ACTIVE = 1 AND COALESCE(b.IS_CANCELLED, 0) = 0`;
     const rows = await queryDatabasePromise(
       `SELECT r.IDNo AS id, r.ROOM_NUMBER AS no, ${roomNow('r')} AS status, (NOT ${notOverdueGuestSql('r')}) AS overdue,
               (SELECT b.IDNo FROM booking b WHERE ${live} AND b.BOOKING_STATUS = 'check-In' ORDER BY b.IDNo DESC LIMIT 1) AS stayId,
               (SELECT c.NAME FROM booking b JOIN customer c ON c.IDNo = b.CUSTOMER_ID WHERE ${live} AND b.BOOKING_STATUS = 'check-In' ORDER BY b.IDNo DESC LIMIT 1) AS guest,
-              (SELECT DATE(b.CHECK_OUT_DATE) <= ${HOTEL_DAY} FROM booking b WHERE ${live} AND b.BOOKING_STATUS = 'check-In' ORDER BY b.IDNo DESC LIMIT 1) AS leaving,
+              (SELECT DATE(b.CHECK_OUT_DATE) = ${HOTEL_DAY} FROM booking b WHERE ${live} AND b.BOOKING_STATUS = 'check-In' ORDER BY b.IDNo DESC LIMIT 1) AS leaving,
               (SELECT b.IDNo FROM booking b WHERE ${live} AND b.BOOKING_STATUS = 'pending' AND DATE(b.CHECK_IN_DATE) = ${HOTEL_DAY} ORDER BY b.CHECK_IN_DATE DESC, b.IDNo DESC LIMIT 1) AS arrivalId,
               /* the arrival's Check-In Status: 1 = regular, 0 = late, 2 = early (a manual choice on the booking, not a clock time) */
               (SELECT COALESCE(b.CHECK_IN_STATUS, 1) FROM booking b WHERE ${live} AND b.BOOKING_STATUS = 'pending' AND DATE(b.CHECK_IN_DATE) = ${HOTEL_DAY} ORDER BY b.CHECK_IN_DATE DESC, b.IDNo DESC LIMIT 1) AS arrivalCiStatus
@@ -148,8 +148,11 @@ class OverviewModel {
       const m = /^\s*(\d)/.exec(String(name || '')) || /(\d)\s*(?:king|queen|single|double)?\s*beds?/i.exec(String(desc || ''));
       return m && parseInt(m[1], 10) >= 2 ? 2 : 1;
     };
+    // the rooms with a reservation never checked in (to check in or cancel): the Dashboard's "Need to update" lights them up
+    let missedRooms = new Set();
+    try { missedRooms = new Set((await listMissed(propertyId)).map((m) => String(m.roomId))); } catch (e) { /* the building still shows the rest */ }
     return rows.map((r) => ({
-      no: String(r.no), status: String(r.status), overdue: !!Number(r.overdue), guest: r.guest || '',
+      no: String(r.no), status: String(r.status), overdue: !!Number(r.overdue), missed: missedRooms.has(String(r.id)), guest: r.guest || '',
       bookingId: r.stayId || r.arrivalId || null, leaving: !!r.leaving, late: !!r.leaving && Number(r.lateOut) === 1, arriving: !!r.arrivalId, arrivingLate: !!r.arrivalId && Number(r.arrivalCiStatus) === 0, arrivingEarly: !!r.arrivalId && Number(r.arrivalCiStatus) === 2, arrivalGuest: r.arrivalId ? (r.arrivalGuest || '') : '', type: r.typeName || '',
       beds: bedsOf(r.typeName, r.typeDesc),
       vip: /vip/i.test(String(r.typeName || '') + ' ' + String(r.typeDesc || '')),

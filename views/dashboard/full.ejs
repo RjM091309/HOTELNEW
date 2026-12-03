@@ -219,6 +219,11 @@
   .fd-tile-v { margin-top: 8px; font-size: 28px; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; color: var(--fd-text); }
   .fd-tile-s { margin-top: 5px; font-size: 11px; color: var(--fd-muted); min-height: 14px; }
   a.fd-tile.is-link { text-decoration: none; color: inherit; cursor: pointer; transition: border-color .2s, transform .2s, background .2s; } a.fd-tile.is-link:hover { border-color: var(--t); background: color-mix(in srgb, var(--t) 8%, transparent); transform: translateY(-2px); }
+  /* the small calendar button in the corner of a tile: only it opens the calendar (a click on the tile itself lights up its rooms) */
+  .fd-tile[data-hk] { position: relative; }
+  .fd-tile-cal { position: absolute; right: 10px; bottom: 9px; width: 24px; height: 24px; border-radius: 7px; display: flex; align-items: center; justify-content: center; font-size: 11px; color: rgba(255,255,255,.6); border: 1px solid var(--fd-line); background: color-mix(in srgb, var(--t, var(--fd-text)) 10%, transparent); text-decoration: none; transition: background .2s, border-color .2s; }
+  [data-theme="white"] .fd-tile-cal, [data-theme="white"] .fd-tile-cal:hover { color: var(--t, var(--fd-muted)); }   /* (white would vanish on the light tile) */
+  .fd-tile-cal:hover, .fd-tile-cal:focus-visible { color: #fff; border-color: var(--t, var(--accent)); background: color-mix(in srgb, var(--t, var(--fd-text)) 22%, transparent); outline: none; }
   .t-good { --t: var(--fd-good); } .t-warn { --t: var(--fd-warn); } .t-bad { --t: var(--fd-bad); } .t-info { --t: var(--fd-info); } .t-acc { --t: var(--accent); } .t-req { --t: #7c3aed; }
 
   .fd-occ { display: flex; align-items: baseline; gap: 6px; margin: 2px 0 10px; }
@@ -294,7 +299,7 @@
   @media (prefers-reduced-motion: reduce) { .fd.is-enter .fd-card, .fd.is-enter .fd-a, .fd.is-enter .fd-head > *, .fd.is-enter .fd-bar, .fd-card.re .fd-bar, .fd.is-enter .fd-seg > span, .fd.is-enter .fd-draw, .fd.is-enter .fd-area, .fd.is-enter .fd-dotp { animation: none !important; } .fd.is-enter .fd-draw { stroke-dasharray: none; stroke-dashoffset: 0; } .fd-skel { animation: none; } .fd-splash { transition: none; } }
 </style>
 
-<script src="/js/dashboard/building3d.js?v=83"></script>
+<script src="/js/dashboard/building3d.js?v=86"></script>
 <script src="/js/petty_voucher.js?v=11"></script>
 <script>document.addEventListener('click', function (e) { var b = e.target.closest && e.target.closest('#fdReceiptBtn'); if (b && window.PettyVoucher) window.PettyVoucher.open({ hotel: b.getAttribute('data-hotel') || '' }); });</script>
 <% var BV = !!(typeof currentProperty !== 'undefined' && currentProperty && currentProperty.BUILDING_VIEW); %>
@@ -336,6 +341,13 @@
     { id: 'housekeeping', label: 'Housekeeping', icon: 'fa-broom' }
   ];
   try { var savedView = localStorage.getItem('fdBuildingView'); if (BLD_VIEWS.some(function (v) { return v.id === savedView; })) ui.view = savedView; } catch (e) { /* the default view */ }
+  // opened from the Dirty / Out of order tile of the overview (?hk=dirty|ooo): the Front desk view with only those rooms shown
+  // (its Dirty / Out of order tiles light them up the same way). The parameter is then taken off the address, so a reload keeps whatever was picked after.
+  try {
+    var hkUrl = new URL(window.location.href), hkAsk = hkUrl.searchParams.get('hk');
+    if (hkAsk === 'dirty' || hkAsk === 'ooo') { ui.view = 'frontdesk'; ui.hkFocus = hkAsk; try { localStorage.setItem('fdBuildingView', 'frontdesk'); } catch (e2) { /* not saved */ } }
+    if (hkAsk !== null) { hkUrl.searchParams.delete('hk'); window.history.replaceState(window.history.state, '', hkUrl.pathname + hkUrl.search + hkUrl.hash); }
+  } catch (e) { /* the saved view */ }
   var grid = document.getElementById('fdGrid');
   // the whole Revenue card opens Payments, the whole Recent activities card opens the Activity Log (links inside a card keep their own target)
   var CARD_LINKS = { 'c-rev': '/payments', 'c-act': '/activity-log' };
@@ -460,9 +472,11 @@
   // the 3D building: the property's rooms with their status; a click opens the booking (or the cleaning list) in the calendar
   function bldSig() { var s = JSON.stringify(D.building || []), h = 0; for (var i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0; return h; }
   // one tile of the Housekeeping view: a click shows only its rooms in the building (a second click shows all again)
-  function hkTile(key, label, icon, value, tone, sub) {
+  // cal = a calendar link: a small calendar button in the corner opens it (the tile itself still only lights up its rooms)
+  function hkTile(key, label, icon, value, tone, sub, cal) {
     return '<div class="fd-tile t-' + tone + ' is-link' + (ui.hkFocus === key ? ' is-on' : '') + '" data-hk="' + key + '" role="button" tabindex="0" title="Show only these rooms">' +
-      '<div class="fd-tile-l"><span>' + label + '</span><i class="fas ' + icon + '"></i></div><div class="fd-tile-v">' + pad(value) + '</div><div class="fd-tile-s">' + (sub || '') + '</div></div>';
+      '<div class="fd-tile-l"><span>' + label + '</span><i class="fas ' + icon + '"></i></div><div class="fd-tile-v">' + pad(value) + '</div><div class="fd-tile-s">' + (sub || '') + '</div>' +
+      (cal ? '<a class="fd-tile-cal" href="' + cal + '" target="_blank" data-own-tab="1" title="Open on the calendar" aria-label="Open ' + label + ' on the calendar"><i class="fas fa-calendar-alt"></i></a>' : '') + '</div>';
   }
   function cardBld() {
     var B = window.Building3D, c = B.counts(D.building, PCODE), S = B.swatches(PCODE), lost = B.unplaced(D.building, PCODE);
@@ -504,7 +518,7 @@
     } else if (ui.date) {
       // a later day: planned from the bookings (every guest leaves on his check-out date; dirty rooms cannot be predicted, so none)
       var lateIn = (D.building || []).filter(function (x) { return x.arriving && x.arrivingLate; }).length;
-      var freeN = (D.building || []).filter(function (x) { return String(x.status) === '1' && !x.arriving; }).length;   // clean, nobody in it and nobody arriving
+      var freeN = (D.building || []).filter(function (x) { return (String(x.status) === '1' || (String(x.status) === '2' && x.overdue)) && !x.arriving; }).length;   // clean, nobody in it and nobody arriving
       side = tile('Occupied', 'fa-bed', pad(c.occupied), 'acc', 'of ' + (D.building || []).length + ' rooms') +
         tile('Arrival', 'fa-sign-in-alt', pad(c.arriving), 'good', c.arriving ? ((c.arriving - lateIn) + ' regular &middot; ' + lateIn + ' late' + (c.btb ? ' &middot; ' + c.btb + ' back-to-back' : '')) : 'none arriving') +
         tile('Check out', 'fa-sign-out-alt', pad(c.leaving), 'info', c.leaving ? ((c.leaving - c.late) + ' regular &middot; ' + c.late + ' late') : 'none leaving') +
@@ -512,7 +526,7 @@
         tile('Available', 'fa-check-circle', pad(freeN), 'good', 'free all day, no arrival') +
         tile('Out of order', 'fa-ban', pad(c.ooo), 'bad', c.ooo ? 'maintenance' : 'none');
       legend = '<span>' + sw('linear-gradient(#fff4d6,#ffc65e)') + 'Occupied <b>' + c.occupied + '</b></span>' +
-        '<span>' + sw(S.vacant) + 'Free <b>' + (D.building || []).filter(function (x) { return String(x.status) === '1' && !x.arriving; }).length + '</b></span>' +
+        '<span>' + sw(S.vacant) + 'Free <b>' + (D.building || []).filter(function (x) { return (String(x.status) === '1' || (String(x.status) === '2' && x.overdue)) && !x.arriving; }).length + '</b></span>' +
         '<span>' + sw('repeating-linear-gradient(45deg,#b3aaa6 0 3px,#5a4a42 3px 4px)') + 'Out of order <b>' + c.ooo + '</b></span>' +
         '<span><i class="fd-sd" style="background:' + B.ARRIVE + '"></i>Arriving <b>' + c.arrReg + '</b></span>' +
         '<span><i class="fd-sd" style="background:' + B.LATE_IN + '"></i>Late check-in <b>' + c.arrLate + '</b></span>' +
@@ -521,16 +535,16 @@
         '<span>' + sw('linear-gradient(90deg,#f0494e 0 72%,' + B.LATE + ' 72% 100%)') + 'Late check-out <b>' + c.late + '</b></span>' + bedsKey + tenantKey + vipKey;
       note = warn;
     } else {
-      side = tile('Occupied today', 'fa-bed', pad(r.occupied), 'acc', 'of ' + D.totalRooms + ' rooms', '/calendar?focus=occupied') +
-        tile('Arrive today', 'fa-sign-in-alt', pad(r.checkIn.total), 'good', 'still to arrive', '/calendar?focus=arrivals') +
-        tile('Check out today', 'fa-sign-out-alt', pad(r.checkOut.total), 'info', r.checkOut.done ? r.checkOut.done + ' already out' : 'still to leave', '/calendar?focus=departures') +
-        tile('Available', 'fa-check-circle', pad(h.available), 'good', 'ready to sell') +
-        tile('Dirty', 'fa-broom', pad(h.dirty), 'warn', h.dirty ? 'to clean' : 'all clean', h.dirty ? '/calendar?focus=dirty' : '') +
-        tile('Out of order', 'fa-ban', pad(h.outOfOrder), 'bad', h.outOfOrder ? 'maintenance' : 'none', h.outOfOrder ? '/calendar?focus=ooo' : '') +
+      // every tile: a click lights up only its rooms in the building, a second click shows all again (like the Housekeeping tiles)
+      side = hkTile('stay', 'Occupied today', 'fa-bed', r.occupied, 'acc', 'of ' + D.totalRooms + ' rooms') +
+        hkTile('arriving', 'Arrive today', 'fa-sign-in-alt', r.checkIn.total, 'good', 'still to arrive', '/calendar?focus=arrivals') +
+        hkTile('leaving', 'Check out today', 'fa-sign-out-alt', r.checkOut.total, 'info', r.checkOut.done ? r.checkOut.done + ' already out' : 'still to leave', '/calendar?focus=departures') +
+        hkTile('available', 'Available', 'fa-check-circle', h.available, 'good', 'ready to sell', '/calendar') +
+        hkTile('dirty', 'Dirty', 'fa-broom', h.dirty, 'warn', h.dirty ? 'to clean' : 'all clean') +
+        hkTile('ooo', 'Out of order', 'fa-ban', h.outOfOrder, 'bad', h.outOfOrder ? 'maintenance' : 'none') +
         // everything that has to be updated: guests to check out (past their day) + reservations to check in or cancel
-        tile('Need to update', 'fa-exclamation-triangle', pad((r.overdue || 0) + (r.missed || 0)), 'bad',
-          (r.overdue || r.missed) ? (r.overdue || 0) + ' check out &middot; ' + (r.missed || 0) + ' check in / cancel' : 'all up to date',
-          (r.overdue || r.missed) ? '/calendar?focus=attention' : '');
+        hkTile('attention', 'Need to update', 'fa-exclamation-triangle', (r.overdue || 0) + (r.missed || 0), 'bad',
+          (r.overdue || r.missed) ? (r.overdue || 0) + ' check out &middot; ' + (r.missed || 0) + ' check in / cancel' : 'all up to date');
       legend = '<span>' + sw('linear-gradient(#fff4d6,#ffc65e)') + 'Occupied <b>' + c.occupied + '</b></span>' +
         '<span>' + sw(S.vacant) + 'Available <b>' + c.vacant + '</b></span>' +
         '<span>' + sw('#8a7433') + 'Dirty <b>' + c.dirty + '</b></span>' +
@@ -971,11 +985,12 @@
     if (e.target.closest('#fdToday')) { pickDate(null); return; }
     if (e.target.closest('#fdReqBtn')) { openRequestList(); return; }
     if (e.target.closest('#fdHkWorkBtn')) { openWork(); return; }
+    if (e.target.closest('.fd-tile-cal')) return;   // the tile's calendar button: it opens the calendar, the focus stays as it is
     var hkt = e.target.closest('.fd-tile[data-hk]');
     if (hkt) { var key = hkt.getAttribute('data-hk'); ui.hkFocus = ui.hkFocus === key ? null : key; repaintBuildingCard(); }
   });
   grid.addEventListener('keydown', function (e) {
-    if ((e.key !== 'Enter' && e.key !== ' ') || !e.target.closest) return;
+    if ((e.key !== 'Enter' && e.key !== ' ') || !e.target.closest || e.target.closest('.fd-tile-cal')) return;
     var hkt = e.target.closest('.fd-tile[data-hk]');
     if (hkt) { e.preventDefault(); var key = hkt.getAttribute('data-hk'); ui.hkFocus = ui.hkFocus === key ? null : key; repaintBuildingCard(); }
   });
@@ -1070,7 +1085,7 @@
   }
   function paintBld(animate) {
     var el = document.getElementById('fdBld'); if (!el || !D.building) return;
-    window.Building3D.render(el, D.building, { name: PNAME, code: PCODE, mode: 'full', view: ui.view, focus: ui.view === 'housekeeping' ? ui.hkFocus : null, animate: !!animate, fitRatio: BV ? bldFitRatio(el) : 0, requests: ui.view === 'housekeeping' ? ui.reqMap : null, onRoom: function (r) {
+    window.Building3D.render(el, D.building, { name: PNAME, code: PCODE, mode: 'full', view: ui.view, focus: ui.hkFocus, animate: !!animate, fitRatio: BV ? bldFitRatio(el) : 0, requests: ui.view === 'housekeeping' ? ui.reqMap : null, onRoom: function (r) {
       // Housekeeping view: a room does not open the booking details (they are for the front desk). Put what a click on a room should do for
       // housekeeping here (r = { no, status, guest, bookingId, leaving, late, arriving, ... }).
       // (a room that is still to be cleaned opens the cleaning list, as in the front desk view; the other rooms open the Request window)

@@ -96,13 +96,8 @@ class PropertyDashboardModel {
           AND al.ACTION IN ('BOOKING_CREATE', 'BOOKING_UPDATE', 'CHECKOUT', 'CHECK_IN_WITH_DEPOSIT', 'PAYMENT_ADD', 'BOOKING_EXTEND', 'BOOKING_CANCEL', 'BOOKING_STATUS_UPDATE')
         ORDER BY al.IDNo DESC LIMIT 7`, [propertyId]);
 
-    const byStatus = { available: 0, occupied: 0, dirty: 0, outOfOrder: 0 };
-    rooms.forEach((r) => {
-      if (String(r.status) === '1') byStatus.available++;
-      else if (String(r.status) === '2') byStatus.occupied++;
-      else if (String(r.status) === '3') byStatus.outOfOrder++;
-      else if (String(r.status) === '4') byStatus.dirty++;
-    });
+    // the same counts as the overview (a guest past the check-out day is available, not occupied)
+    const byStatus = { available: overview.rooms.available, occupied: overview.rooms.occupied, dirty: overview.rooms.dirty, outOfOrder: overview.rooms.outOfOrder };
 
     return {
       overview,

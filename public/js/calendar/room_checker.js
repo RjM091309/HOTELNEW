@@ -783,6 +783,9 @@ function getRoomCheckerExtraBreakfast() {
 }
 
 // ---- the other categories of the property (the VIP ones of Clark Central): a row each under King / Queen ----
+// the name as shown: without the bed count in front ("1 Queen VIP" -> "Queen VIP"); x.name itself is kept for the booking
+function roomCheckerCatName(name) { return String(name == null ? '' : name).replace(/^\s*\d+\s+/, ''); }
+
 function getRoomCheckerExtraQtys() {
   return (window.__rateSummaryExtras || []).map((x) => {
     const el = document.getElementById('rateSummaryExtraQty_' + x.id);
@@ -801,11 +804,11 @@ function renderRoomCheckerExtraRows() {
     const esc = (t) => String(t == null ? '' : t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
     host.innerHTML = list.map((x) =>
       '<div class="rate-summary-bed-group">'
-      + '<div class="rate-summary-row rate-summary-bed-row"><span>' + esc(x.name) + ' Rate</span><span id="rateSummaryExtraRate_' + x.id + '">&#8369;0.00</span>'
-      + '<input type="number" id="rateSummaryExtraQty_' + x.id + '" class="rate-summary-qty-input rate-summary-extra-qty" value="' + esc(keep[x.id] || 0) + '" min="0" step="1" title="Number of ' + esc(x.name) + ' rooms"></div>'
+      + '<div class="rate-summary-row rate-summary-bed-row"><span>' + esc(roomCheckerCatName(x.name)) + ' Rate</span><span id="rateSummaryExtraRate_' + x.id + '">&#8369;0.00</span>'
+      + '<input type="number" id="rateSummaryExtraQty_' + x.id + '" class="rate-summary-qty-input rate-summary-extra-qty" value="' + esc(keep[x.id] || 0) + '" min="0" step="1" title="Number of ' + esc(roomCheckerCatName(x.name)) + ' rooms"></div>'
       + '<div id="rateSummaryExtraWarning_' + x.id + '" class="rate-summary-availability-warning"></div></div>'
     ).join('') + list.map((x) =>
-      '<div class="rate-summary-row rate-summary-rate-breakdown" id="rateSummaryExtraBreakdownRow_' + x.id + '" style="display: none;"><span>' + esc(x.name) + ' Breakdown</span><span id="rateSummaryExtraBreakdownValue_' + x.id + '"></span></div>'
+      '<div class="rate-summary-row rate-summary-rate-breakdown" id="rateSummaryExtraBreakdownRow_' + x.id + '" style="display: none;"><span>' + esc(roomCheckerCatName(x.name)) + ' Breakdown</span><span id="rateSummaryExtraBreakdownValue_' + x.id + '"></span></div>'
     ).join('');
     host.setAttribute('data-sig', sig);
     host.querySelectorAll('.rate-summary-extra-qty').forEach((i) => i.addEventListener('input', recomputeRateSummaryTotals));
@@ -822,7 +825,7 @@ function renderRoomCheckerAvailabilityBox() {
   const avail = window.__rateSummaryRangeAvailability;
   if (!avail) { box.style.display = 'none'; return; }
   const esc = (t) => String(t == null ? '' : t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const rows = [['King', avail.single], ['Queen', avail.double]].concat((avail.extra || []).map((x) => [x.name, x.available != null ? x.available : x.count]));
+  const rows = [['King', avail.single], ['Queen', avail.double]].concat((avail.extra || []).map((x) => [roomCheckerCatName(x.name), x.available != null ? x.available : x.count]));
   host.innerHTML = rows.map(([name, n]) => {
     const v = Math.max(0, Number(n) || 0);
     return '<span class="rate-summary-avail-chip' + (v === 0 ? ' is-zero' : '') + '">' + esc(name) + ' <b>' + v + '</b></span>';
@@ -868,7 +871,7 @@ function recomputeRateSummaryTotals() {
   extras.forEach((x) => {
     const w = document.getElementById('rateSummaryExtraWarning_' + x.id);
     if (!w) return;
-    if (x.qty > Number(x.count || 0)) { w.textContent = 'Only ' + Number(x.count || 0) + ' ' + x.name + ' room' + (Number(x.count || 0) === 1 ? '' : 's') + ' available for the full range'; w.style.display = 'block'; }
+    if (x.qty > Number(x.count || 0)) { w.textContent = 'Only ' + Number(x.count || 0) + ' ' + roomCheckerCatName(x.name) + ' room' + (Number(x.count || 0) === 1 ? '' : 's') + ' available for the full range'; w.style.display = 'block'; }
     else w.style.display = 'none';
   });
 
@@ -912,7 +915,7 @@ function recomputeRateSummaryTotals() {
   const bakedInBreakfastTotal = 0;   // (the tier's breakfast is part of the room rate itself: nothing separate to show or add)
   const extraBreakfastTotal = extraBf.perNight * nights;   // adults and kids, each priced per person per night
   const breakfastTotal = bakedInBreakfastTotal + extraBreakfastTotal;
-  const extraBedTotal = extraBedQty * extraBedRate * nights;   // per bed, per night
+  const extraBedTotal = extraBedQty * extraBedRate * nights * (kingQty + queenQty + extraQtyTotal);   // the qty is per ROOM: per bed, per night, in every room
 
   // Opt-in (see the checkbox listener in initRateSummary) - never applied
   // automatically. Rule from the "LATE CHECK OUT" /services entry: a short
@@ -1196,9 +1199,9 @@ function fetchRoomCheckerBedAvailability(startStr, endStr) {
         document.querySelectorAll(`.bed-availability-badge[data-date="${dateKey}"]`).forEach((badge) => {
           const { single, double, extra } = data.availability[dateKey];
           const esc = (t) => String(t == null ? '' : t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-          // the other categories (the VIP ones of Clark Central) on a second line: "1QV 8 · 2KV 5"
+          // the other categories (the VIP ones of Clark Central) on a second line: "QV 8 · KV 5"
           const second = (extra || []).length
-            ? '<div class="bed-availability-row2">' + extra.map((x) => '<span class="bed-chip bed-chip-extra" title="' + esc(x.name) + '">' + esc(x.short) + ' ' + x.count + '</span>').join('<span class="bed-availability-sep">&middot;</span>') + '</div>'
+            ? '<div class="bed-availability-row2">' + extra.map((x) => '<span class="bed-chip bed-chip-extra" title="' + esc(roomCheckerCatName(x.name)) + '">' + esc(x.short) + ' ' + x.count + '</span>').join('<span class="bed-availability-sep">&middot;</span>') + '</div>'
             : '';
           badge.classList.toggle('has-row2', !!second);
           badge.innerHTML = `<div class="bed-availability-row1"><span class="bed-chip bed-chip-single">K ${single}</span><span class="bed-availability-sep">&middot;</span><span class="bed-chip bed-chip-double">Q ${double}</span></div>` + second;
@@ -1262,8 +1265,24 @@ function generateRoomCheckerQuotation() {
   const discountMode = discountInputEl.getAttribute('data-mode') || 'pernight';
   const totalDiscount = discountMode === 'manual' ? discountRaw : (discountRaw * range.nights * totalRooms);
 
+  // the extras on top of the rooms, the same amounts recomputeRateSummaryTotals adds to the Grand Total
+  const extraBedQty = Math.max(0, parseInt(document.getElementById('rateSummaryExtraBedQty').value, 10) || 0);
+  const extraBedRate = Math.max(0, parseFloat(document.getElementById('rateSummaryExtraBedRate').value) || 0);
+  const extraBf = getRoomCheckerExtraBreakfast();
+  const lateFeeEl = document.getElementById('rateSummaryLateCheckoutRate');
+  const lateCheckoutRate = lateFeeEl ? Math.max(0, parseFloat(lateFeeEl.value) || 0) : (window.__rateSummaryLateCheckoutRate != null ? window.__rateSummaryLateCheckoutRate : LATE_CHECKOUT_PRICE);
+  const lateCheckoutFee = (document.getElementById('rateSummaryIncludeLateCheckout').checked && range.nights < 3) ? lateCheckoutRate : 0;
+
   const payload = {
-    extras: JSON.stringify(extraList.map((x) => ({ name: x.name, qty: x.qty, weekdayRate: x.weekdayRate, weekendRate: x.weekendRate, weekdayNights: x.weekdayNights, weekendNights: x.weekendNights }))),
+    nights: range.nights,
+    extraBedQty,
+    extraBedRate,
+    extraBfAdultQty: extraBf.adultQty,
+    extraBfAdultPrice: extraBf.adultPrice,
+    extraBfKidQty: extraBf.kidQty,
+    extraBfKidPrice: extraBf.kidPrice,
+    lateCheckoutFee,
+    extras: JSON.stringify(extraList.map((x) => ({ name: roomCheckerCatName(x.name), qty: x.qty, weekdayRate: x.weekdayRate, weekendRate: x.weekendRate, weekdayNights: x.weekdayNights, weekendNights: x.weekendNights }))),
     checkInDate: start.toISOString(),
     checkOutDate: checkoutDate.toISOString(),
     kingQty,
@@ -1338,7 +1357,7 @@ function proceedRoomCheckerBooking() {
     const lines = [];
     if (kingQty > Number(avail.single || 0)) lines.push('King: ' + kingQty + ' asked, ' + Number(avail.single || 0) + ' available');
     if (queenQty > Number(avail.double || 0)) lines.push('Queen: ' + queenQty + ' asked, ' + Number(avail.double || 0) + ' available');
-    shortExtras.forEach((x) => lines.push(x.name + ': ' + x.qty + ' asked, ' + Number(x.count || 0) + ' available'));
+    shortExtras.forEach((x) => lines.push(roomCheckerCatName(x.name) + ': ' + x.qty + ' asked, ' + Number(x.count || 0) + ' available'));
     Swal.fire({
       icon: 'error',
       title: 'Not enough rooms available',
@@ -1537,6 +1556,7 @@ function openRoomCheckerGroupBooking(dateRangeStr, nights, start, checkoutDate, 
           groupIncludeExtraBed.checked = true;
           groupIncludeExtraBed.dispatchEvent(new Event('change', { bubbles: true }));
         }
+        window.__roomCheckerExtraBedPerRoom = extraBedQty;   // the Room Checker's qty is per room: every room picked there gets it (see refreshGroupExtraBed)
         if (groupExtraBedQty) groupExtraBedQty.value = extraBedQty;
         if (groupExtraBedPrice) groupExtraBedPrice.value = extraBedPrice > 0 ? extraBedPrice : '';
       }
