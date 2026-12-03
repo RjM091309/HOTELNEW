@@ -2478,6 +2478,11 @@ body.move-rooms-dragging #calendar .fc-timeline-event.move-picked:not(.fc-event-
 .cal-focus-chip:hover { background: rgba(255,193,7,.25); }
 .cal-focus-all { flex: none; padding: 5px 14px; border-radius: 8px; border: 1px solid rgba(255,255,255,.2); background: rgba(255,255,255,.08); color: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer; }
 .cal-focus-all:hover { background: rgba(255,193,7,.25); }
+.cal-focus-btns { flex: none; display: flex; align-items: center; gap: 6px; }
+/* × : closes only the bar (it covered the chart's dates); the highlight stays */
+.cal-focus-x { flex: none; width: 30px; height: 30px; display: inline-flex; align-items: center; justify-content: center; padding: 0; border-radius: 8px; border: 1px solid rgba(255,255,255,.2); background: rgba(255,255,255,.08); font-size: 20px; line-height: 1; cursor: pointer; transition: background .2s, border-color .2s; }
+.cal-focus-x:hover { background: rgba(255,77,79,.3); border-color: rgba(255,107,107,.8); }
+.cal-focus-x:focus-visible, .cal-focus-all:focus-visible { outline: 2px solid #FFC107; outline-offset: 2px; }
 .fc-event.cal-focus-dim { opacity: .22; transition: opacity .5s ease; }
 /* occupied view: the guests who check out today are red instead of gold */
 .fc-event.cal-focus-on.cal-focus-leaving { outline-color: #ff4d4f !important; box-shadow: 0 0 14px 3px rgba(255,77,79,.85) !important; }
@@ -2490,12 +2495,13 @@ body.move-rooms-dragging #calendar .fc-timeline-event.move-picked:not(.fc-event-
 
 /* readable text on the floating bar, in the dark and in the light theme */
 .cal-focus-bar, .cal-focus-bar .cal-focus-text, .cal-focus-bar .cal-focus-text > span { color: #f6f3e6 !important; }
-.cal-focus-bar .cal-focus-chip, .cal-focus-bar .cal-focus-all { color: #ffffff !important; }
+.cal-focus-bar .cal-focus-chip, .cal-focus-bar .cal-focus-all, .cal-focus-bar .cal-focus-x { color: #ffffff !important; }
 .cal-focus-bar .cal-focus-chip span { color: #e8e2c8 !important; opacity: 1; }
 .cal-focus-bar .cal-focus-chip em { color: #fff !important; }
 [data-theme="white"] .cal-focus-bar { background: rgba(255,244,205,.96); border-color: rgba(214,160,0,.6); }
 [data-theme="white"] .cal-focus-bar, [data-theme="white"] .cal-focus-bar .cal-focus-text, [data-theme="white"] .cal-focus-bar .cal-focus-text > span { color: #3a2f00 !important; }
-[data-theme="white"] .cal-focus-bar .cal-focus-chip, [data-theme="white"] .cal-focus-bar .cal-focus-all { color: #2b2300 !important; background: rgba(255,255,255,.85); border-color: rgba(120,90,0,.35); }
+[data-theme="white"] .cal-focus-bar .cal-focus-chip, [data-theme="white"] .cal-focus-bar .cal-focus-all, [data-theme="white"] .cal-focus-bar .cal-focus-x { color: #2b2300 !important; background: rgba(255,255,255,.85); border-color: rgba(120,90,0,.35); }
+[data-theme="white"] .cal-focus-bar .cal-focus-x:hover { background: rgba(255,77,79,.18); border-color: rgba(200,40,40,.6); }
 [data-theme="white"] .cal-focus-bar .cal-focus-chip span { color: #5b4a00 !important; }
 [data-theme="white"] .cal-focus-bar .cal-focus-chip em { color: #2b2300 !important; background: rgba(0,0,0,.08); }
 

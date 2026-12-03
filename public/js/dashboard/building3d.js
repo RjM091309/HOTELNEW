@@ -156,6 +156,19 @@
   function btbOf(r) { return !!(r.arriving && r.leaving && r.late && r.arrivingLate); }
   // a guest still checked in past the check-out day (overdue) does not hold the room: it is drawn and counted as available
   function kind(r) { var s = String(r.status); return s === '2' && r.overdue ? 'vacant' : s === '2' ? 'occupied' : s === '3' ? 'ooo' : s === '4' ? 'dirty' : s === '5' ? 'tenant' : 'vacant'; }
+  // the tooltip of a room, one fact per line: the guest who is in (and leaves) and the guest who arrives are told apart
+  //   Room 422 · 1 bed / Status: Occupied / Current guest: CLARK GOO — regular check-out today / Arriving guest: ... — late check-in today
+  function roomTip(r, k, head, opt) {
+    var L = [head + (r.beds ? ' · ' + (r.beds >= 2 ? '2 beds' : '1 bed') : '') + (r.vip ? ' · VIP' : '')];
+    L.push('Status: ' + (r.overdue && String(r.status) === '2' ? 'Available (the guest is still checked in past the check-out day)' : LABEL[k]));
+    if (r.guest && String(r.status) === '2') {
+      L.push('Current guest: ' + r.guest + ' — ' + (r.overdue ? 'check-out overdue, please check the guest out' : r.leaving ? (r.late ? 'late check-out today' : 'regular check-out today') : 'staying'));
+    }
+    if (r.arriving) L.push('Arriving guest: ' + (r.arrivalGuest || 'reservation') + ' — ' + (r.arrivingLate ? 'late' : r.arrivingEarly ? 'early' : 'regular') + ' check-in today');
+    var q = opt.view === 'housekeeping' && opt.requests && opt.requests[r.no];
+    if (q) L.push('Request: ' + [q.mur ? 'Make-up room (MUR)' : '', q.custom ? 'Custom' : ''].filter(Boolean).join(' + '));
+    return L.join('\n');
+  }
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]; }); }
   function pts(l) { return l.map(function (q) { return q[0].toFixed(1) + ',' + q[1].toFixed(1); }).join(' '); }
 
@@ -178,8 +191,8 @@
 
   // (urgent = a DIRTY room where a guest arrives today; a leaving room with an arrival is the BTB badge)
   function counts(rooms, code) {
-    var c = { leavingNow: 0, overdue: 0, occupied: 0, vacant: 0, dirty: 0, ooo: 0, arriving: 0, leaving: 0, late: 0, arrLate: 0, arrReg: 0, btb: 0, stay: 0, urgent: 0, tenant: 0 };
-    (rooms || []).forEach(function (r) { c[kind(r)]++; if (r.overdue && String(r.status) === '2') c.overdue++;   /* past the check-out day: counted as available (kind), still to check out */ if (r.arriving) c.arriving++; if (r.leaving) c.leaving++; if (r.leaving && !r.overdue) c.leavingNow++; if (r.leaving && r.late && !btbOf(r)) c.late++; if (btbOf(r)) c.btb++; if (kind(r) === 'occupied' && !r.leaving) c.stay++; if (r.arriving && kind(r) === 'dirty') c.urgent++; if (r.arriving && !btbOf(r)) { if (r.arrivingLate) c.arrLate++; else c.arrReg++; } });
+    var c = { leavingNow: 0, overdue: 0, occupied: 0, vacant: 0, dirty: 0, ooo: 0, arriving: 0, leaving: 0, late: 0, lateAll: 0, arrLate: 0, arrReg: 0, btb: 0, stay: 0, urgent: 0, tenant: 0 };
+    (rooms || []).forEach(function (r) { c[kind(r)]++; if (r.overdue && String(r.status) === '2') c.overdue++;   /* past the check-out day: counted as available (kind), still to check out */ if (r.arriving) c.arriving++; if (r.leaving) c.leaving++; if (r.leaving && !r.overdue) c.leavingNow++; if (r.leaving && r.late && !btbOf(r)) c.late++; /* late = the rooms drawn with the blue strip; lateAll = every late check-out today, back-to-back ones too */ if (r.leaving && r.late && !r.overdue && kind(r) === 'occupied') c.lateAll++; if (btbOf(r)) c.btb++; if (kind(r) === 'occupied' && !r.leaving) c.stay++; if (r.arriving && kind(r) === 'dirty') c.urgent++; if (r.arriving && !btbOf(r)) { if (r.arrivingLate) c.arrLate++; else c.arrReg++; } });
     // (the rooms with the Tenant status are counted above; a floor plan may also have tenant units that are not rooms - T tokens)
     if (LAYOUTS[code]) c.tenant += planTokens(LAYOUTS[code]).filter(function (x) { return x.kind === 'tenant'; }).length;
     return c;
@@ -397,7 +410,7 @@
           var col = k === 'occupied' ? L.bottom : k === 'vacant' ? p.empty : FILL[k];
           var stroke = k === 'occupied' ? L.edge : k === 'vacant' ? p.emptyEdge : p.tileStroke;
           var vip = !!r.vip;
-          var title = 'Room ' + r.no + ' (' + (side === 'front' ? 'Front' : 'Back') + ') · ' + LABEL[k].toLowerCase() + (r.guest && k === 'occupied' ? ' · ' + r.guest : '') + (r.arriving ? (btbOf(r) ? ' · back-to-back (BTB)' : r.arrivingLate ? ' · late check-in today' : ' · arriving today') : '') + (r.overdue ? ' · NEED TO CHECK OUT (past the check-out day)' : (r.leaving ? (r.late ? ' · late check-out today' : ' · leaving today') : '')) + (r.beds ? ' · ' + (r.beds >= 2 ? '2 beds' : '1 bed') : '') + (opt.view === 'housekeeping' && opt.requests && opt.requests[r.no] ? ' · request: ' + (opt.requests[r.no].mur ? 'MUR' : '') + (opt.requests[r.no].mur && opt.requests[r.no].custom ? ' + ' : '') + (opt.requests[r.no].custom ? 'custom' : '') : '');
+          var title = roomTip(r, k, 'Room ' + r.no, opt);
           var cx = face.reduce(function (s, q) { return s + q[0]; }, 0) / 4, cy = face.reduce(function (s, q) { return s + q[1]; }, 0) / 4;
           var hit = side === 'front'
             ? [P(a, 0, at), P(b, 0, at), P(b, 0, top), P(b, 0.5, top), P(a, 0.5, top), P(a, 0, top)]
@@ -520,8 +533,7 @@
       var scol = k === 'occupied' ? (leave ? VILLA_COLORS.leave : VILLA_COLORS.occupied) : VILLA_COLORS[k];
       var faded = opt.focus && !matchFocus(r, k, opt.focus, opt.requests);
       var word = k === 'occupied' ? (r.arriving && btb ? 'Back-to-back' : r.leaving ? (r.late ? 'Late check-out' : 'Check out today') : 'Staying') : k === 'dirty' ? 'Dirty' : k === 'ooo' ? 'Out of order' : r.arriving ? (r.arrivingLate ? 'Late check-in today' : 'Arriving today') : 'Available';
-      var title = 'Villa ' + r.no + ' · ' + LABEL[k].toLowerCase() + (r.guest && k === 'occupied' ? ' · ' + r.guest : '') + (r.arriving ? (btb ? ' · back-to-back (BTB)' : r.arrivingLate ? ' · late check-in today' : ' · arriving today') : '') + (r.overdue ? ' · NEED TO CHECK OUT (past the check-out day)' : r.leaving ? (r.late ? ' · late check-out today' : ' · leaving today') : '') +
-        (opt.view === 'housekeeping' && opt.requests && opt.requests[r.no] ? ' · request: ' + (opt.requests[r.no].mur ? 'MUR' : '') + (opt.requests[r.no].mur && opt.requests[r.no].custom ? ' + ' : '') + (opt.requests[r.no].custom ? 'custom' : '') : '');
+      var title = roomTip({ no: r.no, status: r.status, overdue: r.overdue, guest: r.guest, leaving: r.leaving, late: r.late, arriving: r.arriving, arrivingLate: r.arrivingLate, arrivingEarly: r.arrivingEarly, arrivalGuest: r.arrivalGuest, vip: false }, k, 'Villa ' + r.no, opt);   // (a villa: no bed dots)
       // the label is filled with the color of the legend (the same as the tiles of the buildings): gold = staying, red = leaving, olive = to clean, hatched = out of order, dark = clean and empty
       var lfill = k === 'occupied' ? 'url(#' + uid + (leave ? 'litr' : 'lit') + ')' : k === 'dirty' ? FILL.dirty : k === 'ooo' ? FILL.ooo : '#2c2430';
       var ink = leave ? '#ffffff' : INK[k], hasGuest = k === 'occupied' && r.guest, lw = Math.max(224, word.length * 12 + 90), lh = 100, lx = sp.lx - lw / 2, ly = sp.ly - lh / 2, bottom = ly + lh;

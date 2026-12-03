@@ -1,6 +1,6 @@
 /* /calendar?focus=arrivals | departures | occupied  (from the Arrival / Check out / Occupied tiles of the Dashboard; occupied = every guest who is checked in)
    Highlights today's check-ins (or check-outs) on the calendar and dims every other booking, with a bar on top that lists them
-   (one chip per room, one per group) and a "Show all" button. The list is taken once when it starts: a booking stays lit after it has
+   (one chip per room, one per group), a "Show all" button and an × that closes only the bar (the highlight stays). The list is taken once when it starts: a booking stays lit after it has
    been checked in / out from here. Same idea as the Tape Chart of KGrand. */
 /* /calendar?room=606  (from a room of the Dashboard's building that has no booking)
    Scrolls the calendar to that room's row and makes the row glow for a moment. */
@@ -96,6 +96,13 @@
     if (spacer && !bar.classList.contains('is-closing')) spacer.style.height = (bar.offsetHeight + 10) + 'px';
   }
 
+  // the bar slides away (and the space kept for it closes)
+  function hideBar() {
+    if (!bar) return;
+    bar.classList.add('is-closing'); if (spacer) spacer.style.height = '0px';
+    setTimeout(function () { if (bar) bar.remove(); if (spacer) spacer.remove(); bar = null; spacer = null; }, 480);
+  }
+
   function buildBar(list) {
     // one chip for every room - a group is NOT folded into one chip, so each guest can be pointed to and the chips add up to the count
     var chips = list.map(function (ev) { return { ev: ev, count: 1 }; });
@@ -107,15 +114,15 @@
         var r = c.ev.getResources()[0], title = String(c.ev.title || '').replace(/^AG - /, '');
         return '<button type="button" class="cal-focus-chip' + (leaving.has(String(c.ev.id)) ? ' is-leaving' : '') + '" data-i="' + i + '" title="' + (c.count > 1 ? 'Group: ' + c.count + ' rooms. ' : '') + 'Go to this booking on the chart">' + esc(r ? r.title : '?') +
           (title ? '<span> · ' + esc(title) + '</span>' : '') + (c.count > 1 ? '<em>' + c.count + ' rooms</em>' : '') + '</button>';
-      }).join('') + '</div><button type="button" class="cal-focus-all">Show all</button>';
+      }).join('') + '</div>' + '<div class="cal-focus-btns"><button type="button" class="cal-focus-all">Show all</button><button type="button" class="cal-focus-x" title="Close this bar (the highlight stays)" aria-label="Close">&times;</button></div>';
     bar.addEventListener('click', function (e) {
       var chip = e.target.closest('.cal-focus-chip');
       if (chip) { show(chips[parseInt(chip.getAttribute('data-i'), 10)].ev); return; }
+      if (e.target.closest('.cal-focus-x')) { hideBar(); return; }   // only the bar goes: the bookings stay highlighted
       if (e.target.closest('.cal-focus-all')) {
         clearAll();
         var u = new URL(window.location.href); u.searchParams.delete('focus'); window.history.replaceState({}, '', u.toString());
-        bar.classList.add('is-closing'); if (spacer) spacer.style.height = '0px';
-        setTimeout(function () { if (bar) bar.remove(); if (spacer) spacer.remove(); bar = null; spacer = null; }, 480);
+        hideBar();
       }
     });
     var host = document.querySelector('#calendar'); host = host && host.closest('.card-body');
@@ -150,7 +157,7 @@
 
 /* /calendar?focus=dirty | ooo  (from the Dashboard's Dirty / Out of order tiles)
    The rooms that are waiting to be cleaned (dirty) or out of order are lit on the chart (their row stays lit while the calendar scrolls) - no window opens.
-   A bar lists them (click one to go to its row, it blinks once) and "Show all" clears the highlight. */
+   A bar lists them (click one to go to its row, it blinks once), "Show all" clears the highlight and × closes only the bar. */
 (function () {
   var kind = new URLSearchParams(window.location.search).get('focus');
   if (kind !== 'dirty' && kind !== 'ooo') return;
@@ -177,12 +184,16 @@
     setTimeout(function () { all.forEach(function (el) { el.classList.remove('cal-dirty-flash'); }); }, 900);   // one blink
   }
 
-  function clearAll() {
-    if (lit) { lit.remove(); lit = null; }
-    var u = new URL(window.location.href); u.searchParams.delete('focus'); window.history.replaceState({}, '', u.toString());
+  function hideBar() {
     if (!bar) return;
     bar.classList.add('is-closing'); if (spacer) spacer.style.height = '0px';
     setTimeout(function () { if (bar) bar.remove(); if (spacer) spacer.remove(); bar = null; spacer = null; }, 480);
+  }
+
+  function clearAll() {
+    if (lit) { lit.remove(); lit = null; }
+    var u = new URL(window.location.href); u.searchParams.delete('focus'); window.history.replaceState({}, '', u.toString());
+    hideBar();
   }
 
   function start(rooms) {
@@ -204,10 +215,11 @@
     bar.className = 'cal-focus-bar';
     bar.innerHTML = '<div class="cal-focus-text"><span><b>' + (kind === 'ooo' ? 'Out of order' : 'Dirty') + '</b> rooms (' + found.length + ') are highlighted' + (found.length ? ':' : ' — there are none.') + '</span>' +
       found.map(function (f) { return '<button type="button" class="cal-focus-chip" data-id="' + esc(f.id) + '" title="Go to this room on the chart">' + esc(f.no) + (f.type ? '<span> · ' + esc(f.type) + '</span>' : '') + '</button>'; }).join('') +
-      '</div><button type="button" class="cal-focus-all">Show all</button>';
+      '</div>' + '<div class="cal-focus-btns"><button type="button" class="cal-focus-all">Show all</button><button type="button" class="cal-focus-x" title="Close this bar (the highlight stays)" aria-label="Close">&times;</button></div>';
     bar.addEventListener('click', function (e) {
       var chip = e.target.closest('.cal-focus-chip');
       if (chip) { goTo(chip.getAttribute('data-id')); return; }
+      if (e.target.closest('.cal-focus-x')) { hideBar(); return; }   // only the bar goes: the rooms stay lit
       if (e.target.closest('.cal-focus-all')) clearAll();
     });
     var host = document.querySelector('#calendar'); host = host && host.closest('.card-body');

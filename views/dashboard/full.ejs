@@ -299,7 +299,7 @@
   @media (prefers-reduced-motion: reduce) { .fd.is-enter .fd-card, .fd.is-enter .fd-a, .fd.is-enter .fd-head > *, .fd.is-enter .fd-bar, .fd-card.re .fd-bar, .fd.is-enter .fd-seg > span, .fd.is-enter .fd-draw, .fd.is-enter .fd-area, .fd.is-enter .fd-dotp { animation: none !important; } .fd.is-enter .fd-draw { stroke-dasharray: none; stroke-dashoffset: 0; } .fd-skel { animation: none; } .fd-splash { transition: none; } }
 </style>
 
-<script src="/js/dashboard/building3d.js?v=86"></script>
+<script src="/js/dashboard/building3d.js?v=90"></script>
 <script src="/js/petty_voucher.js?v=11"></script>
 <script>document.addEventListener('click', function (e) { var b = e.target.closest && e.target.closest('#fdReceiptBtn'); if (b && window.PettyVoucher) window.PettyVoucher.open({ hotel: b.getAttribute('data-hotel') || '' }); });</script>
 <% var BV = !!(typeof currentProperty !== 'undefined' && currentProperty && currentProperty.BUILDING_VIEW); %>
@@ -497,10 +497,10 @@
     if (hk) {
       // HOUSEKEEPING: the work first. Dirty rooms, rooms that are about to be left (late ones too), who stays, who arrives (a dirty room with an arrival is URGENT)
       var leavingToday = c.leavingNow;   // only the guests leaving TODAY (the ones past their day are blacked out: "Need to update")
-      var goingOut = leavingToday - c.late;
+      var goingOut = leavingToday - c.lateAll;   // (lateAll: the back-to-back rooms are late check-outs too - the same rooms the Late check-out tile lights up)
       side = hkTile('dirty', 'To clean', 'fa-broom', c.dirty, 'warn', c.urgent ? c.urgent + ' urgent: arrives today' : (c.dirty ? 'dirty rooms' : 'all clean')) +
-        hkTile('leaving', 'Going to check out', 'fa-sign-out-alt', leavingToday, 'bad', leavingToday ? (goingOut + ' regular &middot; ' + c.late + ' late') : 'none today') +
-        hkTile('late', 'Late check-out', 'fa-clock', c.late, 'info', c.late ? 'leave later today' : 'none') +
+        hkTile('leaving', 'Going to check out', 'fa-sign-out-alt', leavingToday, 'bad', leavingToday ? (goingOut + ' regular &middot; ' + c.lateAll + ' late') : 'none today') +
+        hkTile('late', 'Late check-out', 'fa-clock', c.lateAll, 'info', c.lateAll ? 'leave later today' + (c.btb ? ' &middot; ' + c.btb + ' back-to-back' : '') : 'none') +
         hkTile('stay', 'Occupied today', 'fa-bed', c.occupied, 'acc', leavingToday > 0 ? 'guests inside &middot; ' + leavingToday + ' check out today' : 'guests inside') +
         hkTile('arriving', 'Arriving today', 'fa-sign-in-alt', c.arriving, 'good', 'rooms to be ready by 3 PM') +
         hkTile('requests', 'Requests', 'fa-concierge-bell', ui.reqs.length, 'req', ui.reqs.length ? 'waiting: MUR / custom' : 'none waiting') +
