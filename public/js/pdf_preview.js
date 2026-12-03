@@ -43,7 +43,11 @@
       var a = document.createElement('a'); a.href = url; a.download = fileName; document.body.appendChild(a); a.click(); a.remove();
     });
     print.addEventListener('click', function () { try { frame.contentWindow.focus(); frame.contentWindow.print(); } catch (e) { nativeOpen.call(window, url, '_blank'); } });
-    Promise.resolve().then(load).then(function (res) {
+    // a PDF takes a few seconds: when the server has not answered after a minute, say so instead of waiting for ever
+    var tooLong = new Promise(function (_, reject) {
+      setTimeout(function () { reject(new Error('The server did not finish the PDF after 1 minute. Close this and try again; if it happens again, the server needs to be checked.')); }, 60000);
+    });
+    Promise.race([Promise.resolve().then(load), tooLong]).then(function (res) {
       if (!res.ok) throw new Error('The PDF could not be made (' + res.status + ').');
       fileName = nameFrom(res, 'document.pdf');
       return res.blob();

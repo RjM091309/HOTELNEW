@@ -4,10 +4,12 @@
 <!-- Weekly / Monthly / Yearly on the trend card is the page's period; the Room Revenue card has its own switch.       -->
 <!-- (The Daily Settlement report, views/telegram/settlement.ejs, is not shown on this page for now.)                 -->
 <!-- ======================================== -->
-<div id="analyticsPane" class="an" data-today="<%= typeof serverToday !== 'undefined' ? serverToday : '' %>">
+<% var anAll = typeof analyticsAll !== 'undefined' && analyticsAll; %>
+<% if (anAll) { %><%- include('../partials/all_properties_chrome') %><% } %>
+<div id="analyticsPane" class="an" data-today="<%= typeof serverToday !== 'undefined' ? serverToday : '' %>"<% if (anAll) { %> data-all="1"<% } %>>
     <div class="an-head">
         <div>
-            <h2 class="an-title">Analytics</h2>
+            <h2 class="an-title">Analytics<% if (anAll) { %> <span class="an-all">· All properties</span><% } %></h2>
             <p class="an-desc">Sales, expenses and profit for the owner and managers — click a bar to see what made it up.</p>
         </div>
         <div class="an-nav">
@@ -20,8 +22,9 @@
 
     <div class="an-error" id="anError" hidden></div>
 
-    <!-- Total sales / expenses / profit -->
-    <div class="an-summary">
+    <!-- Total sales / expenses / profit (All properties: one card per property instead, #anProps) -->
+    <% if (anAll) { %><div class="an-props" id="anProps"></div><% } %>
+    <div class="an-summary"<% if (anAll) { %> style="display:none"<% } %>>
         <div class="an-sum" style="--c: rgb(139, 92, 246)">
             <div class="an-sum__icon"><i class="fa fa-line-chart"></i></div>
             <div class="an-card an-sum__card">
@@ -234,6 +237,7 @@
   /* ---------- header: title, period and ‹ › ---------- */
   .an-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 18px; }
   .an-title { margin: 0; font-size: 22px; font-weight: 700; color: var(--an-ink); }
+  .an-title .an-all { font-weight: 600; color: var(--an-faint); }
   .an-desc { margin: 2px 0 0; font-size: 13px; color: var(--an-faint); }
   .an-nav { display: flex; align-items: center; gap: 6px; }
   .an-nav__btn, .an-nav__now {
@@ -260,6 +264,34 @@
   .an-sum__ratio { position: absolute; right: 16px; top: 12px; text-align: right; }
   .an-sum__ratio strong { display: block; font-size: 19px; font-weight: 700; color: var(--c); }
   .an-sum__ratio span { font-size: 10px; color: var(--an-faint); }
+  /* All properties: one card per property (drawProperties) */
+  /* (looks like the property cards of the All properties page, views/dashboard/overview.ejs .ov-card) */
+  .an-props { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px; }
+  .an-prop {
+    --p-bg-1: #0d1424; --p-bg-2: #131c33; --p-line: rgba(255, 255, 255, .08);
+    position: relative; overflow: hidden; padding: 22px 20px 18px; border-radius: 26px;
+    background: radial-gradient(120% 70% at 50% -10%, color-mix(in srgb, var(--c) 22%, transparent), transparent 60%), linear-gradient(165deg, var(--p-bg-2), var(--p-bg-1));
+    border: 1px solid var(--p-line); box-shadow: 0 18px 40px -18px rgba(0, 0, 0, .55);
+  }
+  [data-theme="white"] .an-prop { --p-bg-1: #ffffff; --p-bg-2: #f3f6fd; --p-line: rgba(15, 23, 42, .08); box-shadow: 0 18px 40px -22px rgba(15, 23, 42, .25); }
+  .an-prop::before { content: ""; position: absolute; inset: 0 0 auto 0; height: 3px; background: linear-gradient(90deg, transparent, var(--c), transparent); opacity: .9; }
+  .an-prop__head { display: flex; flex-direction: column; align-items: center; gap: 8px; text-align: center; margin-bottom: 16px; }
+  .an-prop__emblem { position: relative; display: grid; place-items: center; width: 100%; height: 72px; }
+  .an-prop__emblem::before { content: ""; position: absolute; width: 130px; height: 130px; top: 50%; left: 50%; transform: translate(-50%, -50%);
+    background: radial-gradient(closest-side, color-mix(in srgb, var(--c) 38%, transparent), transparent 72%); filter: blur(6px); opacity: .9; pointer-events: none; }
+  .an-prop__logo { position: relative; max-height: 64px; max-width: 150px; width: auto; height: auto; object-fit: contain; filter: drop-shadow(0 6px 16px color-mix(in srgb, var(--c) 45%, transparent)); }
+  [data-theme="white"] .an-prop__logo { filter: drop-shadow(0 1px 2px rgba(70, 45, 0, .45)) drop-shadow(0 4px 10px rgba(15, 23, 42, .18)); }
+  [data-theme="white"] .an-prop[data-code="main"] .an-prop__logo { filter: invert(1) hue-rotate(180deg) drop-shadow(0 4px 10px rgba(15, 23, 42, .18)); }
+  .an-prop__name { font-size: 20px; font-weight: 700; letter-spacing: .3px; color: var(--an-ink); }
+  .an-prop__tag { font-size: 10.5px; letter-spacing: .8px; text-transform: uppercase; padding: 3px 9px; border-radius: 999px; color: var(--c);
+    background: color-mix(in srgb, var(--c) 12%, transparent); border: 1px solid color-mix(in srgb, var(--c) 40%, transparent); }
+  .an-prop__grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+  .an-prop__cell { padding: 12px 12px 10px; border-radius: 14px; background: color-mix(in srgb, var(--an-ink) 4%, transparent); border: 1px solid var(--p-line); min-width: 0; }
+  .an-prop__label { font-size: 11px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--an-faint); }
+  .an-prop__value { margin-top: 4px; font-size: 20px; font-weight: 700; color: var(--an-ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .an-prop__sub { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-height: 18px; margin-top: 4px; }
+  .an-prop__sub .an-change { font-size: 10px; }
+  .an-prop__margin { font-size: 11px; font-weight: 700; color: var(--c); }
   .an-change { display: inline-flex; align-items: center; gap: 6px; font-size: 11px; color: var(--an-faint); }
   .an-change b { display: inline-block; padding: 1px 6px; border-radius: 6px; font-weight: 700; }
   .an-change--good b { background: var(--an-good-bg); color: var(--an-good); }
@@ -378,7 +410,7 @@
     .an-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   }
   @media (max-width: 991px) {
-    .an-summary, .an-grid { grid-template-columns: minmax(0, 1fr); }
+    .an-summary, .an-grid, .an-props { grid-template-columns: minmax(0, 1fr); }
     .an-source { flex-direction: column; gap: 20px; }
     .an-donut { margin: 0 auto; }
   }
@@ -409,6 +441,8 @@
   var typesPeriod = 'monthly';
   // The hotel's date (the server's, given with the page): the page opens on the hotel's week / month / year, not the
   // viewer's clock (a browser in another time zone, or set wrong, would open on another month).
+  // ?all=1: every property together (rooms come as "CC 418"; a booking opens in its own property)
+  var ALL = document.getElementById('analyticsPane').getAttribute('data-all') === '1';
   var SERVER_TODAY = (function () { var k = document.getElementById('analyticsPane').getAttribute('data-today') || ''; return /^\d{4}-\d{2}-\d{2}$/.test(k) ? k : ''; })();
   var anchor = SERVER_TODAY ? new Date(SERVER_TODAY + 'T00:00:00') : new Date();
   // Charts and bars grow in (not when only the light / dark theme changed, nor with the device's "reduce motion").
@@ -489,6 +523,7 @@
     nowBtn.hidden = c.from <= c.today && c.today <= c.to;
     syncSwitches();
     var q = new URLSearchParams({ from: c.from, to: c.to, prevFrom: c.prevFrom, prevTo: c.prevTo, roomsFrom: c.roomsFrom, roomsTo: c.roomsTo });
+    if (ALL) q.set('all', '1');
     fetch('/telegram/analytics/data?' + q.toString())
       .then(function (r) { return r.json(); })
       .then(function (json) {
@@ -528,6 +563,18 @@
     };
     totals.now.profit = totals.now.sales - totals.now.expenses;
     totals.before.profit = totals.before.sales - totals.before.expenses;
+    // All properties: the same totals for each property (every line carries its property's code)
+    var byProperty = (data.properties || []).map(function (p) {
+      var mine = function (x) { return x.property === p.code; };
+      var o = {
+        code: p.code, name: p.name, logo: p.logo, color: p.color,
+        now: { sales: sum(salesNow.filter(mine), function (x) { return x.amount; }), expenses: sum(expNow.filter(mine), function (x) { return x.amount; }) },
+        before: { sales: sum(salesBefore.filter(mine), function (x) { return x.amount; }), expenses: sum(expBefore.filter(mine), function (x) { return x.amount; }) }
+      };
+      o.now.profit = o.now.sales - o.now.expenses;
+      o.before.profit = o.before.sales - o.before.expenses;
+      return o;
+    });
 
     // One bar per day (a month per bar on Yearly).
     var points = [];
@@ -628,7 +675,7 @@
     });
     types = Object.keys(types).map(function (k) { return types[k]; }).sort(function (a, b) { return b.total - a.total; });
 
-    return { c: c, totals: totals, points: points, dailyAverage: dailyAverage, tonight: tonight, ahead: ahead, unpaid: unpaid, cancel: cancel,
+    return { c: c, totals: totals, byProperty: byProperty, points: points, dailyAverage: dailyAverage, tonight: tonight, ahead: ahead, unpaid: unpaid, cancel: cancel,
              byMethod: byMethod, byCat: byCat, bySource: bySource, arrivals: arrivals, types: types, lastNight: lastNight, salesNow: salesNow, expNow: expNow };
   }
 
@@ -666,6 +713,8 @@
     var margin = T.now.sales ? (T.now.profit / T.now.sales) * 100 : null;
     ratio('anProfitRatio', margin == null ? null : margin.toFixed(1) + '%', 'margin', margin != null && margin < 0 ? LOSS : null);
 
+    if (ALL) safe('properties', function () { drawProperties(f); });
+
     document.getElementById('anNow').hidden = c.from <= c.today && c.today <= c.to;
     window.__anLast = f;
     safe('trend', function () { drawTrend(f, animate); });
@@ -676,6 +725,29 @@
     safe('expense categories', function () { drawCategories(f, animate); });
     safe('unpaid balances', function () { drawUnpaid(f); });
   }
+  // All properties: one card per property, its name and its sales, expenses and profit for the period.
+  function drawProperties(f) {
+    var box = document.getElementById('anProps');
+    if (!box) return;
+    var cell = function (label, value, sub, color) {
+      return '<div class="an-prop__cell"><div class="an-prop__label">' + esc(label) + '</div><div class="an-prop__value"' +
+        (color ? ' style="color:' + color + '"' : '') + '>' + esc(money(value)) + '</div><div class="an-prop__sub">' + sub + '</div></div>';
+    };
+    box.innerHTML = f.byProperty.map(function (p) {
+      var color = /^#[0-9a-f]{3,8}$/i.test(String(p.color || '')) ? p.color : '#8b5cf6';
+      var margin = p.now.sales ? (p.now.profit / p.now.sales) * 100 : null;
+      var marginText = margin == null ? '' : '<span class="an-prop__margin"' + (margin < 0 ? ' style="color:' + LOSS + '"' : '') + '>' + esc(margin.toFixed(1)) + '% margin</span>';
+      return '<div class="an-prop" style="--c:' + color + '" data-code="' + esc(p.code) + '">' +
+        '<div class="an-prop__head">' + (p.logo ? '<div class="an-prop__emblem"><img class="an-prop__logo" src="' + esc(p.logo) + '" alt=""></div>' : '') +
+        '<span class="an-prop__name">' + esc(p.name) + '</span><span class="an-prop__tag">' + esc(String(p.code || '').replace(/_/g, ' ')) + '</span></div>' +
+        '<div class="an-prop__grid">' +
+        cell('Sales', p.now.sales, change(p.now.sales, p.before.sales, true, f.c.prevLabel)) +
+        cell('Expenses', p.now.expenses, change(p.now.expenses, p.before.expenses, false, f.c.prevLabel)) +
+        cell('Profit', p.now.profit, marginText + change(p.now.profit, p.before.profit, true, f.c.prevLabel), p.now.profit < 0 ? LOSS : '') +
+        '</div></div>';
+    }).join('');
+  }
+
   // A card that cannot be drawn is left as it is; the other cards are still drawn.
   function safe(name, draw) {
     try { draw(); } catch (err) { if (window.console) console.error('Analytics: the ' + name + ' card could not be drawn', err); }
@@ -1015,6 +1087,10 @@
   // A booking opens on the All bookings list, highlighted, in its own tab (with this tab's property).
   function openBooking(id) {
     var p = property();
+    if (ALL && data) {
+      var hit = [].concat(data.bookings || [], data.unpaid || [], data.cancellations || []).filter(function (x) { return String(x.id) === String(id); })[0];
+      if (hit && hit.property) p = hit.property;
+    }
     window.open('/booking/all?highlight=' + encodeURIComponent(id) + (p ? '&p=' + encodeURIComponent(p) : ''), '_blank');
   }
 

@@ -4,6 +4,26 @@
    been checked in / out from here. Same idea as the Tape Chart of KGrand. */
 /* /calendar?room=606  (from a room of the Dashboard's building that has no booking)
    Scrolls the calendar to that room's row and makes the row glow for a moment. */
+
+// While a focus bar is open, the calendar's dates row (sticky when the page scrolls) stops just under the bar instead of
+// going behind it: --cal-focus-offset = from the top of the box the calendar scrolls in to the bottom of the bar.
+function keepDatesBelow(bar) {
+  if (!bar || bar.classList.contains('is-closing')) return;
+  var box = null;
+  for (var p = document.querySelector('#calendar'); p && p !== document.body; p = p.parentElement) {
+    var o = getComputedStyle(p).overflowY;
+    if ((o === 'auto' || o === 'scroll') && p.scrollHeight > p.clientHeight) { box = p; break; }
+  }
+  var top = box ? box.getBoundingClientRect().top : 0;
+  document.documentElement.style.setProperty('--cal-focus-offset', Math.max(0, Math.round(bar.getBoundingClientRect().bottom + 6 - top)) + 'px');
+}
+
+// Points at a bar / row by scrolling the calendar box only (calendar_data.js scrollWithinCalendar), not the page
+function scrollToInCalendar(el, opts) {
+  if (typeof window.scrollWithinCalendar === 'function') window.scrollWithinCalendar(el, opts);
+  else el.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'nearest' });
+}
+
 (function () {
   var room = new URLSearchParams(window.location.search).get('room');
   if (!room) return;
@@ -15,7 +35,7 @@
       clearInterval(timer);
       setTimeout(function () {
         var first = document.querySelector('#calendar .fc-datagrid-body [data-resource-id="' + res.id + '"]') || cells[0];
-        first.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        scrollToInCalendar(first, { inline: false });
         document.querySelectorAll('#calendar [data-resource-id="' + res.id + '"]').forEach(function (el) {
           el.classList.add('cal-room-flash'); setTimeout(function () { el.classList.remove('cal-room-flash'); }, 3200);
         });
@@ -81,7 +101,7 @@
   function show(ev) {
     var el = window.eventElements && window.eventElements[ev.id];
     if (!el) return;
-    el.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'center' });
+    scrollToInCalendar(el);
     el.classList.remove('cal-focus-flash'); void el.offsetWidth; el.classList.add('cal-focus-flash');
     setTimeout(function () { el.classList.remove('cal-focus-flash'); }, 800);   // one blink
   }
@@ -94,11 +114,13 @@
     bar.style.left = (r.left + 12) + 'px'; bar.style.width = (r.width - 24) + 'px';
     bar.style.top = ((hd ? hd.getBoundingClientRect().bottom : 0) + 8) + 'px';
     if (spacer && !bar.classList.contains('is-closing')) spacer.style.height = (bar.offsetHeight + 10) + 'px';
+    keepDatesBelow(bar);
   }
 
   // the bar slides away (and the space kept for it closes)
   function hideBar() {
     if (!bar) return;
+    document.documentElement.style.removeProperty('--cal-focus-offset');
     bar.classList.add('is-closing'); if (spacer) spacer.style.height = '0px';
     setTimeout(function () { if (bar) bar.remove(); if (spacer) spacer.remove(); bar = null; spacer = null; }, 480);
   }
@@ -172,11 +194,12 @@
     bar.style.left = (r.left + 12) + 'px'; bar.style.width = (r.width - 24) + 'px';
     bar.style.top = ((hd ? hd.getBoundingClientRect().bottom : 0) + 8) + 'px';
     if (spacer && !bar.classList.contains('is-closing')) spacer.style.height = (bar.offsetHeight + 10) + 'px';
+    keepDatesBelow(bar);
   }
 
   function goTo(id) {
     var first = document.querySelector('#calendar .fc-datagrid-body [data-resource-id="' + id + '"]') || cells(id)[0];
-    if (first) first.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    if (first) scrollToInCalendar(first, { inline: false });
     var all = cells(id);
     all.forEach(function (el) { el.classList.remove('cal-dirty-flash'); });
     void document.body.offsetWidth;
@@ -186,6 +209,7 @@
 
   function hideBar() {
     if (!bar) return;
+    document.documentElement.style.removeProperty('--cal-focus-offset');
     bar.classList.add('is-closing'); if (spacer) spacer.style.height = '0px';
     setTimeout(function () { if (bar) bar.remove(); if (spacer) spacer.remove(); bar = null; spacer = null; }, 480);
   }

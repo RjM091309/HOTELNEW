@@ -73,8 +73,9 @@
 					<div class="global-search-results" id="globalSearchResults" style="display:none;"></div>
 				</div>
 				<% if (typeof allProperties !== 'undefined' && allProperties.length > 1) { %>
-				<!-- Switch property from ANY page: the overview of all the properties (pick one there) -->
-				<a class="hdr-allprops" href="/dashboard" title="All properties: switch to another property"><i class="fas fa-th-large"></i><span>All properties</span></a>
+				<!-- Switch property from ANY page: the overview of all the properties (pick one there). It has its own tab, as the
+				     Calendar: a click goes back to that tab (the overview names its tab, see dashboard/overview.ejs) instead of opening a copy. -->
+				<a class="hdr-allprops" href="/dashboard" title="All properties: switch to another property" onclick="return !(typeof openInOwnTab === 'function' && openInOwnTab('/dashboard'));"><i class="fas fa-th-large"></i><span>All properties</span></a>
 				<% } %>
 				<style>
 					.global-search-wrap { position: relative; margin-left: 14px; flex: 0 0 auto; }

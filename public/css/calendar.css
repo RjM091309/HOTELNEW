@@ -2379,6 +2379,26 @@ body.white-sidebar-color .legend-color-mountain-view {
   font-size: 13px;
 }
 
+/* Night counter that follows the cursor while dragging a new booking (calendar_data.js updateDragNightTip) */
+.drag-night-tip {
+  position: fixed;
+  z-index: 2001;
+  display: none;
+  pointer-events: none;
+  background: #2a3135;
+  color: #fff;
+  border: 1px solid #2196F3;
+  border-radius: 6px;
+  padding: 5px 10px;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
+  font-size: 12px;
+  line-height: 1.35;
+  white-space: nowrap;
+}
+.drag-night-tip strong { display: block; font-size: 14px; }
+.drag-night-tip span { opacity: .75; }
+[data-theme="white"] .drag-night-tip { background: #fff; color: #1f2937; }
+
 /* Prevent native text-selection artifacts while sweeping the drag across rooms/dates */
 body.calendar-drag-active {
   user-select: none !important;
@@ -2412,7 +2432,19 @@ body.calendar-drag-active {
   border-bottom: 1px solid #26c6da;
   pointer-events: none;
   box-sizing: border-box;
+  /* the room's nights at the start of the bar, so they line up down the group (calendar_data.js renderGroupCreateOverlaysNow) */
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  padding-left: 8px;
+  overflow: hidden;
+  white-space: nowrap;
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.6);
 }
+[data-theme="white"] .group-create-overlay { color: #0e5f6b; text-shadow: none; }
 
 /* Overlay layer scrolls with the timeline grid — clipped by scroller, not the header */
 #calendar .fc-timeline-body .fc-scroller > div {
@@ -2468,7 +2500,9 @@ body.move-rooms-dragging #calendar .fc-timeline-event.move-picked:not(.fc-event-
 
 
 /* /calendar?focus=arrivals|departures: today's check-ins / check-outs highlighted, everything else dimmed (calendar_focus.js) */
-/* the bar floats under the header and stays there while the calendar scrolls (a spacer keeps its place in the page) */
+/* the bar floats under the header and stays there while the calendar scrolls (a spacer keeps its place in the page);
+   the calendar's sticky dates row stops just under it (--cal-focus-offset, set by calendar_focus.js) */
+#calendar .fc-scrollgrid-section-header.fc-scrollgrid-section-sticky > * { top: var(--cal-focus-offset, 0px); }
 .cal-focus-bar { position: fixed; z-index: 1030; display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 9px 14px; border-radius: 12px; background: rgba(58,52,30,.92); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); border: 1px solid rgba(255,193,7,.5); box-shadow: 0 10px 28px -10px rgba(0,0,0,.7); font-size: 13px; overflow: hidden; max-height: 120px; transition: max-height .45s ease, opacity .45s ease, padding .45s ease; }
 .cal-focus-bar.is-closing { max-height: 0; opacity: 0; padding-top: 0; padding-bottom: 0; border-width: 0; }
 .cal-focus-spacer { transition: height .45s ease; }

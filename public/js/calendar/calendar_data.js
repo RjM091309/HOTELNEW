@@ -1179,6 +1179,34 @@ function getTimelineOverlayLayer() {
   return layer;
 }
 
+// Brings a booking bar / room row into the middle of the calendar box by scrolling only the boxes inside the calendar
+// (its own scrollers), never the page - so the dates row on top and the rooms column stay where they are.
+// (scrollIntoView also scrolled the page, which pushed the dates out of sight.)
+function scrollWithinCalendar(el, opts) {
+  const cal = document.getElementById('calendar');
+  if (!el || !cal) return;
+  const stop = cal.closest('.page-content') || document.body;
+  const centerX = !(opts && opts.inline === false);
+  for (let box = el.parentElement; box && box !== stop && box !== document.body; box = box.parentElement) {
+    const cs = getComputedStyle(box);
+    const canY = /(auto|scroll)/.test(cs.overflowY) && box.scrollHeight > box.clientHeight;
+    const canX = centerX && /(auto|scroll)/.test(cs.overflowX) && box.scrollWidth > box.clientWidth;
+    if (!canY && !canX) continue;
+    const b = box.getBoundingClientRect();
+    const r = el.getBoundingClientRect();
+    const to = { behavior: 'smooth' };
+    // up and down: a third of the way down the part of the box that is on screen (the middle read as too low)
+    if (canY) {
+      const shownTop = Math.max(b.top, 0);
+      const shownHeight = Math.max(0, Math.min(b.top + box.clientHeight, window.innerHeight) - shownTop) || box.clientHeight;
+      to.top = box.scrollTop + (r.top - b.top) - (shownTop - b.top) - shownHeight / 3 + r.height / 2;
+    }
+    if (canX) to.left = box.scrollLeft + (r.left - b.left) - (box.clientWidth - Math.min(r.width, box.clientWidth)) / 2;
+    box.scrollTo(to);
+  }
+}
+window.scrollWithinCalendar = scrollWithinCalendar;
+
 // Shade bars live inside the timeline scroller so they scroll with the grid
 // (never bleed into the header) while spanning the full date range width.
 function appendScrollerContentOverlay(className, timeRow, contentLeft, contentWidth) {
@@ -1344,7 +1372,67 @@ function findResourceIdAtY(clientY) {
 
 let groupDragAnchorRoomId = null;
 
+// Night counter beside the cursor while dragging a new booking (a plain drag or the Create Group Booking mode):
+// updated by selectAllow (which FullCalendar calls each time the dragged range changes), moved with the cursor,
+// hidden on mouseup. Its own drag flag, since groupDragActive stays off in the Create Group Booking mode.
+let nightTipDrag = false;
+let nightTipX = 0, nightTipY = 0;
+
+function updateDragNightTip(start, end) {
+  if (!nightTipDrag) return;
+  let tip = document.getElementById('drag-night-tip');
+  if (!tip) {
+    tip = document.createElement('div');
+    tip.id = 'drag-night-tip';
+    tip.className = 'drag-night-tip';
+    document.body.appendChild(tip);
+  }
+  // Create Group Booking with a room already picked: every room checks in on the group's day, so count from there
+  const groupStart = groupCreateModeActive && groupCreateDateRange ? groupCreateDateRange.start : null;
+  const s = groupStart ? new Date(groupStart) : normalizeSelectionStart(start); s.setHours(0, 0, 0, 0);
+  const e = normalizeSelectionEnd(end); e.setHours(0, 0, 0, 0);
+  const nights = Math.round((e - s) / 86400000);
+  const fmt = function(d) { return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }); };
+  tip.innerHTML = nights > 0
+    ? '<strong>' + nights + ' night' + (nights === 1 ? '' : 's') + '</strong><span>' + fmt(s) + ' → ' + fmt(e) + '</span>'
+    : '<strong>Drag to a later day</strong>';
+  tip.style.display = 'block';
+  moveDragNightTip(nightTipX, nightTipY);
+}
+
+function moveDragNightTip(x, y) {
+  nightTipX = x; nightTipY = y;
+  const tip = document.getElementById('drag-night-tip');
+  if (!tip || tip.style.display === 'none') return;
+  const w = tip.offsetWidth, h = tip.offsetHeight;
+  tip.style.left = Math.min(x + 16, window.innerWidth - w - 8) + 'px';
+  tip.style.top = (y + 20 + h > window.innerHeight ? y - h - 12 : y + 20) + 'px';
+}
+
+function hideDragNightTip() {
+  const tip = document.getElementById('drag-night-tip');
+  if (tip) tip.style.display = 'none';
+}
+
+function attachDragNightTip() {
+  document.addEventListener('mousedown', function(e) {
+    if (window.calendarMoveRooms && window.calendarMoveRooms.active()) return;
+    if (!calendarEl || !calendarEl.contains(e.target)) return;
+    if (e.target.closest('.fc-event, .fc-timeline-event-harness')) return;
+    nightTipDrag = true;
+    nightTipX = e.clientX; nightTipY = e.clientY;
+  });
+  document.addEventListener('mousemove', function(e) {
+    if (nightTipDrag) moveDragNightTip(e.clientX, e.clientY);
+  });
+  document.addEventListener('mouseup', function() {
+    nightTipDrag = false;
+    hideDragNightTip();
+  });
+}
+
 function attachGroupSelectDragTracking() {
+  attachDragNightTip();
   document.addEventListener('mousedown', function(e) {
     if (groupCreateModeActive) return;
     if (window.calendarMoveRooms && window.calendarMoveRooms.active()) return;
@@ -1461,8 +1549,62 @@ function resetGroupSelectState() {
 
 let groupCreateModeActive = false;
 const groupCreateSelectedRooms = new Set();
-let groupCreateDateRange = null; // { start: Date, end: Date }
+let groupCreateDateRange = null; // { start: Date, end: Date } - the first room's; start is every room's check-in
+// Every room checks in on the group's day but has its own check-out: roomId -> check-out (the drag that picked the
+// room, or the first room's when the room was picked by clicking its number). Dragging a picked room again moves it.
+const groupCreateRoomEnds = new Map();
 let groupCreateOverlays = [];
+
+function groupCreateEndOf(roomId) {
+  return groupCreateRoomEnds.get(String(roomId)) || (groupCreateDateRange && groupCreateDateRange.end);
+}
+
+// Whole nights from the group's check-in to `end`
+function groupCreateNightsTo(end) {
+  if (!groupCreateDateRange || !end) return 0;
+  const from = new Date(groupCreateDateRange.start); from.setHours(0, 0, 0, 0);
+  const to = new Date(end); to.setHours(0, 0, 0, 0);
+  return Math.round((to - from) / 86400000);
+}
+
+// The rooms' stay for the Add Group Booking window: the latest check-out, and each room's nights when they differ
+function groupCreateStayOf(roomIds) {
+  const ends = (roomIds || []).map(function(id) { return groupCreateEndOf(id); }).filter(Boolean);
+  if (!ends.length) return null;
+  const latest = new Date(Math.max.apply(null, ends.map(function(d) { return new Date(d).getTime(); })));
+  const nights = {};
+  (roomIds || []).forEach(function(id) { nights[String(id)] = groupCreateNightsTo(groupCreateEndOf(id)); });
+  const values = Object.keys(nights).map(function(id) { return nights[id]; });
+  const mixed = values.some(function(n) { return n !== values[0]; });
+  return { end: latest, nights: mixed ? nights : null };
+}
+
+// Availability of picked rooms, each for its own stay (one request per check-out day), as one result
+function checkGroupCreateRoomsAvailability(roomIds) {
+  const byEnd = new Map();
+  (roomIds || []).forEach(function(id) {
+    const end = groupCreateEndOf(id);
+    const key = end ? new Date(end).getTime() : 0;
+    if (!byEnd.has(key)) byEnd.set(key, []);
+    byEnd.get(key).push(id);
+  });
+  const checks = Array.from(byEnd.keys()).map(function(key) {
+    return checkCalendarRoomsAvailability(byEnd.get(key), groupCreateDateRange.start, new Date(key));
+  });
+  return Promise.all(checks).then(function(results) {
+    const merged = { ok: true, unavailable: [], available: [], availableIds: [], missingIds: [], missingCount: 0 };
+    results.forEach(function(r) {
+      if (r.error) merged.error = true;
+      if (!r.ok) merged.ok = false;
+      merged.unavailable = merged.unavailable.concat(r.unavailable || []);
+      merged.available = merged.available.concat(r.available || []);
+      merged.availableIds = merged.availableIds.concat(r.availableIds || []);
+      merged.missingIds = merged.missingIds.concat(r.missingIds || []);
+      merged.missingCount += r.missingCount || 0;
+    });
+    return merged;
+  });
+}
 
 function clearGroupCreateOverlays() {
   document.querySelectorAll('.group-create-overlay').forEach(function(el) { el.remove(); });
@@ -1482,13 +1624,21 @@ function renderGroupCreateOverlaysNow() {
   });
   if (!groupCreateSelectedRooms.size) return;
 
-  const metrics = computeDateRangeMetrics(groupCreateDateRange.start, groupCreateDateRange.end);
-  if (!metrics) return;
+  const metricsByEnd = new Map();   // rooms with the same check-out share one measurement
 
   groupCreateSelectedRooms.forEach(function(roomId) {
     if (isFloorResourceId(roomId)) return;
     const timeRow = findTimeRowByResourceId(roomId);
     if (!timeRow) return;
+
+    const end = groupCreateEndOf(roomId);
+    const endKey = new Date(end).getTime();
+    if (!metricsByEnd.has(endKey)) metricsByEnd.set(endKey, computeDateRangeMetrics(groupCreateDateRange.start, end));
+    const metrics = metricsByEnd.get(endKey);
+    if (!metrics) return;
+    // the room's nights, written at the start of its bar (lined up down the group)
+    const nights = groupCreateNightsTo(end);
+    const nightLabel = nights >= 1 ? nights + (nights === 1 ? ' night' : ' nights') : '';
 
     const overlay = appendScrollerContentOverlay(
       'group-create-overlay',
@@ -1496,7 +1646,10 @@ function renderGroupCreateOverlaysNow() {
       metrics.left,
       metrics.width
     );
-    if (overlay) groupCreateOverlays.push(overlay);
+    if (overlay) {
+      overlay.textContent = nightLabel;
+      groupCreateOverlays.push(overlay);
+    }
   });
 }
 
@@ -1534,6 +1687,7 @@ function updateGroupCreateButtonStates() {
 
 function resetGroupCreateState() {
   groupCreateSelectedRooms.clear();
+  groupCreateRoomEnds.clear();
   groupCreateDateRange = null;
   clearGroupCreateOverlays();
   document.querySelectorAll('.group-create-armed').forEach(function(el) {
@@ -1578,8 +1732,13 @@ function toggleGroupCreateRoom(roomId, start, end) {
 
   const labelCell = document.querySelector(`.fc-datagrid-cell.fc-resource[data-resource-id="${CSS.escape(id)}"]`);
 
-  if (groupCreateSelectedRooms.has(id)) {
+  // A picked room dragged to another check-out day keeps its place with the new nights; a click on its number (or a
+  // drag to the same day) takes it out.
+  const moving = groupCreateSelectedRooms.has(id) && end && groupCreateDateRange
+    && groupCreateNightsTo(end) !== groupCreateNightsTo(groupCreateEndOf(id));
+  if (groupCreateSelectedRooms.has(id) && !moving) {
     groupCreateSelectedRooms.delete(id);
+    groupCreateRoomEnds.delete(id);
     if (labelCell) labelCell.classList.remove('group-create-armed');
     renderGroupCreateOverlays();
     updateGroupCreateButtonStates();
@@ -1591,7 +1750,15 @@ function toggleGroupCreateRoom(roomId, start, end) {
   }
   if (!groupCreateDateRange) return;
 
-  checkCalendarRoomsAvailability([id], groupCreateDateRange.start, groupCreateDateRange.end)
+  // every room checks in on the group's day: a drag only gives the room its check-out
+  const roomEnd = end ? new Date(end) : new Date(groupCreateDateRange.end);
+  if (groupCreateNightsTo(roomEnd) < 1) {
+    const day = new Date(groupCreateDateRange.start).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+    if (typeof toastr !== 'undefined') toastr.warning('The group checks in on ' + day + ': drag this room to a later day for its check-out.');
+    return;
+  }
+
+  checkCalendarRoomsAvailability([id], groupCreateDateRange.start, roomEnd)
     .then(function(result) {
       if (result.error) return;
       if (!result.ok) {
@@ -1603,6 +1770,9 @@ function toggleGroupCreateRoom(roomId, start, end) {
       }
 
       groupCreateSelectedRooms.add(id);
+      groupCreateRoomEnds.set(id, roomEnd);
+      // the first room's check-out is the one a click on a room number gives
+      if (groupCreateSelectedRooms.values().next().value === id) groupCreateDateRange.end = new Date(roomEnd);
       if (labelCell) labelCell.classList.add('group-create-armed');
       renderGroupCreateOverlays();
       updateGroupCreateButtonStates();
@@ -1704,6 +1874,7 @@ function removeRoomsFromGroupCreate(roomIdsToRemove) {
     const rid = String(id);
     if (!groupCreateSelectedRooms.has(rid)) return;
     groupCreateSelectedRooms.delete(rid);
+    groupCreateRoomEnds.delete(rid);
     const labelCell = document.querySelector(`.fc-datagrid-cell.fc-resource[data-resource-id="${CSS.escape(rid)}"]`);
     if (labelCell) labelCell.classList.remove('group-create-armed');
   });
@@ -1741,6 +1912,7 @@ function applyCalendarGroupBookingRoomIds(roomIds, startDate, endDate) {
       const labelCell = document.querySelector(`.fc-datagrid-cell.fc-resource[data-resource-id="${CSS.escape(id)}"]`);
       if (labelCell) labelCell.classList.add('group-create-armed');
     });
+    Array.from(groupCreateRoomEnds.keys()).forEach(function(id) { if (allowed.indexOf(id) === -1) groupCreateRoomEnds.delete(id); });
     groupCreateDateRange = { start: start, end: end };
     renderGroupCreateOverlays();
     updateGroupCreateButtonStates();
@@ -1766,7 +1938,8 @@ function saveCalendarGroupBookingSnapshot(roomIds, startDate, endDate) {
     roomIds: (roomIds || []).map(String),
     start: startDate instanceof Date ? new Date(startDate) : new Date(startDate),
     end: endDate instanceof Date ? new Date(endDate) : new Date(endDate),
-    fromGroupCreate: groupCreateModeActive
+    fromGroupCreate: groupCreateModeActive,
+    roomEnds: groupCreateModeActive ? Array.from(groupCreateRoomEnds.entries()) : null   // each room's own check-out
   };
 }
 
@@ -1778,7 +1951,15 @@ function restoreCalendarSelectionFromSnapshot() {
   }
 
   const snap = calendarGroupBookingSnapshot;
-  return checkCalendarRoomsAvailability(snap.roomIds, snap.start, snap.end).then(function(result) {
+  if (snap.fromGroupCreate && snap.roomEnds) {
+    groupCreateRoomEnds.clear();
+    snap.roomEnds.forEach(function(pair) { groupCreateRoomEnds.set(pair[0], new Date(pair[1])); });
+    groupCreateDateRange = { start: new Date(snap.start), end: new Date(snap.end) };
+  }
+  const check = (snap.fromGroupCreate && snap.roomEnds)
+    ? checkGroupCreateRoomsAvailability(snap.roomIds)
+    : checkCalendarRoomsAvailability(snap.roomIds, snap.start, snap.end);
+  return check.then(function(result) {
     if (result.error) {
       restoreCalendarGroupSelectionVisuals();
       return;
@@ -1795,7 +1976,8 @@ function restoreCalendarSelectionFromSnapshot() {
       roomIds: availableIds,
       start: snap.start,
       end: snap.end,
-      fromGroupCreate: snap.fromGroupCreate
+      fromGroupCreate: snap.fromGroupCreate,
+      roomEnds: snap.roomEnds
     };
 
     if (snap.fromGroupCreate) {
@@ -1822,7 +2004,9 @@ function openGroupBookingModalForCalendarSelection(roomIds, startDate, endDate) 
   saveCalendarGroupBookingSnapshot(roomIds, startDate, endDate);
   applyCalendarGroupBookingRoomIds(roomIds, startDate, endDate);
   if (typeof window.openGroupBookingFromCalendar === 'function') {
-    window.openGroupBookingFromCalendar(roomIds, startDate, endDate);
+    // Create Group Booking: the stay runs to the latest check-out, and the rooms' own nights go with it when they differ
+    const stay = groupCreateModeActive ? groupCreateStayOf(roomIds) : null;
+    window.openGroupBookingFromCalendar(roomIds, startDate, stay ? stay.end : endDate, stay ? stay.nights : null);
   }
 }
 
@@ -1830,7 +2014,7 @@ function syncCalendarSelectionToAvailableOnly() {
   return new Promise(function(resolve) {
     if (groupCreateModeActive && groupCreateSelectedRooms.size && groupCreateDateRange) {
       const roomIds = Array.from(groupCreateSelectedRooms);
-      checkCalendarRoomsAvailability(roomIds, groupCreateDateRange.start, groupCreateDateRange.end)
+      checkGroupCreateRoomsAvailability(roomIds)
         .then(function(result) {
           if (!result.error) {
             removeRoomsFromGroupCreate(getUnavailableSelectionIds(result, roomIds));
@@ -1968,7 +2152,7 @@ function proceedWithGroupCreate() {
   const start = groupCreateDateRange.start;
   const end = groupCreateDateRange.end;
 
-  checkCalendarRoomsAvailability(roomIds, start, end).then(function(result) {
+  checkGroupCreateRoomsAvailability(roomIds).then(function(result) {
     handleGroupCreateAvailabilityResult(result, roomIds, start, end);
   });
 }
@@ -2005,6 +2189,7 @@ function resetCalendarGroupSelection() {
 
   groupCreateModeActive = false;
   groupCreateSelectedRooms.clear();
+  groupCreateRoomEnds.clear();
   groupCreateDateRange = null;
   clearGroupCreateOverlays();
   document.querySelectorAll('.group-create-armed').forEach(function(el) {
@@ -2039,7 +2224,14 @@ function attachGroupBookingModalHandlers() {
   modal.dataset.calendarSelectionHandlerBound = '1';
 
   modal.addEventListener('hidden.bs.modal', function() {
+    const saved = window.__groupBookingSavedFromCalendar;
     window.__groupBookingSavedFromCalendar = false;
+    // closed without saving: the rooms and days picked on the calendar stay picked (each room's own nights too), to
+    // press Proceed again or change them - only the ones no longer free are taken off
+    if (!saved && calendarGroupBookingSnapshot) {
+      restoreCalendarSelectionFromSnapshot();
+      return;
+    }
     resetCalendarGroupSelection();
   });
 }
@@ -2656,7 +2848,7 @@ function applyIncomingHighlight() {
           const el = window.eventElements && window.eventElements[target.id];
           if (el && document.body.contains(el)) {
             clearInterval(timer);
-            el.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'center' });
+            scrollWithinCalendar(el);
             let blinks = 0;
             const blink = () => {
               el.classList.remove('cal-focus-flash'); void el.offsetWidth; el.classList.add('cal-focus-flash');
@@ -3409,10 +3601,11 @@ const findHeader = setInterval(() => {
         }
         return false;
       }
-      if (typeof window.isCalendarSlotBooked === 'function') {
-        return !window.isCalendarSlotBooked(selectInfo.resource.id, selectInfo.start, selectInfo.end);
-      }
-      return true;
+      const allowed = typeof window.isCalendarSlotBooked === 'function'
+        ? !window.isCalendarSlotBooked(selectInfo.resource.id, selectInfo.start, selectInfo.end)
+        : true;
+      if (allowed) updateDragNightTip(selectInfo.start, selectInfo.end);
+      return allowed;
     },
     // Resize options - compatible with older FullCalendar versions
     eventResize: true, // Enable event resizing
@@ -3443,8 +3636,24 @@ const findHeader = setInterval(() => {
           calendar.unselect();
           return;
         }
+        // a click on a room's box of the group's check-in day: a picked room is taken out of the group, any other room
+        // is picked with the first room's nights (its free days are checked first)
+        if (groupCreateDateRange && !selectionHasCheckoutOnLaterDay(info.start, info.end)) {
+          const clickedDay = normalizeSelectionStart(info.start); clickedDay.setHours(0, 0, 0, 0);
+          const groupDay = new Date(groupCreateDateRange.start); groupDay.setHours(0, 0, 0, 0);
+          if (clickedDay.getTime() === groupDay.getTime()) {
+            toggleGroupCreateRoom(info.resource.id);
+            calendar.unselect();
+            return;
+          }
+        }
+        // a click on another day: only a short hint (no pop-up to close)
         if (!selectionHasCheckoutOnLaterDay(info.start, info.end)) {
-          showInvalidCheckInSelectionError();
+          if (typeof toastr !== 'undefined') {
+            toastr.info(groupCreateDateRange
+              ? 'Click either box of ' + new Date(groupCreateDateRange.start).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) + ' (the check-in day) to add or remove a room, or drag a room to give it its own nights.'
+              : 'Drag from the check-in day to a later day to pick the first room.');
+          }
           calendar.unselect();
           return;
         }
@@ -4482,27 +4691,14 @@ function highlightBooking(eventId) {
     setTimeout(() => {
       const eventElement = window.eventElements[eventId];
       if (eventElement) {
-        // Scroll the calendar to center the event
-        eventElement.scrollIntoView({ 
-          behavior: 'smooth', 
-          block: 'center',
-          inline: 'center'
-        });
+        // Scroll the calendar box (not the page) to center the event
+        scrollWithinCalendar(eventElement);
         
         // Add highlight effect (keep long enough to match CSS ~20s)
         eventElement.classList.add('search-highlight');
         setTimeout(() => {
           eventElement.classList.remove('search-highlight');
         }, 10000);
-      }
-      
-      // Also scroll the calendar container to focus on the event
-      const calendarContainer = document.getElementById('calendar');
-      if (calendarContainer) {
-        calendarContainer.scrollIntoView({ 
-          behavior: 'smooth', 
-          block: 'center' 
-        });
       }
     }, 100);
     

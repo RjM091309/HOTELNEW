@@ -666,6 +666,8 @@ class TelegramController {
                 activePage: 'daily_settlement',
                 // the hotel's date (the server's), so the page opens on the hotel's week / month / year whatever the viewer's clock
                 serverToday: require('../models/analyticsModel').ymd(new Date()),
+                // ?all=1 (the "Analytics" button of All properties): the figures of every property of this account together
+                analyticsAll: String(req.query.all || '') === '1',
                 user: req.user
             });
         } catch (error) {

@@ -1885,6 +1885,7 @@ function downloadGroupVoucher(groupId) {
                     discount: data.discount || 0,
                     reservationFee: data.reservationFee || 0,
                     roomCharges: data.roomCharges !== undefined ? data.roomCharges.toFixed(2) : '0.00',
+                    roomLines: data.roomLines ? JSON.stringify(data.roomLines) : '',
                     servicesTotal: data.servicesTotal !== undefined ? data.servicesTotal.toFixed(2) : '0.00'
                 };
 

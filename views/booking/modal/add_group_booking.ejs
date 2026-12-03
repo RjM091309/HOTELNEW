@@ -1147,10 +1147,10 @@
   row-gap: 8px;
   align-items: center;
 }
-#modal-add-group-booking .room-filter-line { display: flex; align-items: flex-start; gap: 12px; }
-#modal-add-group-booking .room-filter-line + .room-filter-line { margin-top: 10px; }
-#modal-add-group-booking .room-filter-title { flex: 0 0 82px; font-size: 13px; font-weight: 600; opacity: .75; line-height: 1.5; }
-#modal-add-group-booking .room-filter-foot { align-items: center; justify-content: space-between; }
+#modal-add-group-booking .room-filter-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 28px; }
+#modal-add-group-booking .room-filter-line { display: flex; align-items: center; gap: 12px; }
+#modal-add-group-booking .room-filter-title { font-size: 13px; font-weight: 600; opacity: .75; white-space: nowrap; }
+#modal-add-group-booking .room-filter-row #groupRoomCount { margin-left: auto; white-space: nowrap; }
 /* sits at the top of its tile, out of the line with the room number, so a narrow tile never pushes it outside */
 #modal-add-group-booking .vip-badge {
   position: absolute; top: 5px; left: 50%; transform: translateX(-50%);
@@ -2013,7 +2013,8 @@
     return Number.isFinite(Number(v)) ? Number(v) : null;
   }
 
-  function getGroupNightBreakdown() {
+  // `limit`: only the first nights of the range (a room that checks out before the others)
+  function getGroupNightBreakdown(limit) {
     const { checkIn, checkOut } = parseGroupStayDates();
     let weekday = 0;
     let weekend = 0;
@@ -2022,7 +2023,7 @@
     if (checkIn && checkOut && checkOut > checkIn) {
       const cursor = new Date(checkIn);
       const dayNames = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-      while (cursor < checkOut) {
+      while (cursor < checkOut && !(limit > 0 && nights.length >= limit)) {
         const isWeekend = isGroupWeekendNight(cursor);
         nights.push({
           date: new Date(cursor),
@@ -2109,7 +2110,51 @@
   let pendingCalendarRoomIds = []; // Room IDs handed off from the calendar's group-select flow
   let pendingCalendarStart = null;
   let pendingCalendarEnd = null;
+  let pendingCalendarRoomNights = null;  // { roomId: nights } when the calendar's rooms check out on different days
+  // Rooms with their own nights (Create Group Booking on the calendar): all check in on the group's day, each checks
+  // out after its own nights; the date range runs to the latest check-out. null = every room stays the whole range.
+  let groupRoomNightsById = null;
+  let groupPricingNights = null;         // the nights of the room being priced (its Long Term band), while pricing it
   let isCalendarDirectSelection = false; // true once rooms came from the calendar hand-off
+
+  function groupNightsOfRoom(roomId) {
+    const own = groupRoomNightsById ? parseInt(groupRoomNightsById[normalizeRoomId(roomId)], 10) : 0;
+    return own > 0 ? own : (parseInt($('#groupNights').val(), 10) || 0);
+  }
+
+  // The chosen rooms' nights, in the order of #groupSelectedRooms - '' when every room stays the whole range
+  function getGroupRoomNightsList() {
+    if (!groupRoomNightsById) return '';
+    const ids = ($('#groupSelectedRooms').val() || '').split(',').filter(Boolean);
+    const list = ids.map(groupNightsOfRoom);
+    return list.some((n) => n !== list[0]) ? list.join(',') : '';
+  }
+  window.getGroupRoomNightsList = getGroupRoomNightsList;
+
+  // Room money of the chosen rooms: each room's price x its own nights (#groupSelectedRoomPrices is in the order of
+  // #groupSelectedRooms; `prices` and `nights` are used as before when every room stays the whole range)
+  function groupRoomSubtotal(prices, nights) {
+    const ids = ($('#groupSelectedRooms').val() || '').split(',').filter(Boolean);
+    const own = ($('#groupSelectedRoomPrices').val() || '').split('|').map((p) => parseFloat(p) || 0);
+    if (!getGroupRoomNightsList() || ids.length !== own.length) return prices.reduce((sum, price) => sum + price, 0) * nights;
+    return ids.reduce((sum, id, i) => sum + own[i] * groupNightsOfRoom(id), 0);
+  }
+
+  // Room nights of the chosen rooms all together (the Summary's "Room Rate" line)
+  function groupRoomNightsTotal() {
+    const ids = ($('#groupSelectedRooms').val() || '').split(',').filter(Boolean);
+    return ids.reduce((sum, id) => sum + groupNightsOfRoom(id), 0);
+  }
+
+  // The voucher's room charges, one line per chosen room: [{ n: nights, r: price per night }] as JSON (no room numbers:
+  // those change too often to print). The voucher groups the rooms with the same nights and price.
+  function getGroupVoucherRoomLines() {
+    const ids = ($('#groupSelectedRooms').val() || '').split(',').filter(Boolean);
+    const own = ($('#groupSelectedRoomPrices').val() || '').split('|').map((p) => parseFloat(p) || 0);
+    if (!ids.length || ids.length !== own.length) return '';
+    return JSON.stringify(ids.map((id, i) => ({ n: groupNightsOfRoom(id), r: own[i] })));
+  }
+  window.getGroupVoucherRoomLines = getGroupVoucherRoomLines;
   let requestedRoomCount = 0;            // "No. of Rooms" of Add Booking
   let pendingFromAddBooking = null;      // what Add Booking hands over, filled in once this window is open
 
@@ -2197,7 +2242,7 @@
 
   function groupRateCategory() {
     if (/^custom_\d+$/.test(String(getGroupPriceBookingType() || ''))) return getGroupPriceBookingType();   // the property's own rate: no long-term override
-    const longTermCat = groupLongTermCategoryForNights($('#groupNights').val());
+    const longTermCat = groupLongTermCategoryForNights(groupPricingNights != null ? groupPricingNights : $('#groupNights').val());
     if (longTermCat) return longTermCat;
     return GROUP_RATE_OPT_CAT[getGroupPriceBookingType()] || 'walk_in';
   }
@@ -2307,9 +2352,12 @@
       return { id, a: eff.a, k: eff.k };
     });
     const nights = Math.max(1, parseInt($('#groupNights').val(), 10) || 0);   // charged every night
-    const nightsText = nights + (nights === 1 ? ' night' : ' nights');
-    const adultTotal = rows.reduce((s, r) => s + r.a, 0) * adultPrice * nights;
-    const kidTotal = rows.reduce((s, r) => s + r.k, 0) * kidPrice * nights;
+    // a room with its own nights is charged for those nights
+    const mixedNights = !!getGroupRoomNightsList();
+    const nightsOf = (id) => (id !== null ? Math.max(1, groupNightsOfRoom(id)) : nights);
+    const nightsText = mixedNights ? 'its nights' : nights + (nights === 1 ? ' night' : ' nights');
+    const adultTotal = rows.reduce((s, r) => s + r.a * nightsOf(r.id), 0) * adultPrice;
+    const kidTotal = rows.reduce((s, r) => s + r.k * nightsOf(r.id), 0) * kidPrice;
     const total = adultTotal + kidTotal;
 
     if (base.a + base.k === 0) {
@@ -2338,10 +2386,10 @@
         const body = real.map(r => {
           const room = groupAvailableRooms.find(x => normalizeRoomId(x.IDNo) === normalizeRoomId(r.id));
           const label = room && room.ROOM_NUMBER ? room.ROOM_NUMBER : r.id;
-          return '<tr><td>' + label + '</td>' +
+          return '<tr><td>' + label + (mixedNights ? ' <small>(' + nightsOf(r.id) + 'n)</small>' : '') + '</td>' +
             '<td>' + step(r.id, 'a', r.a, r.a <= 0, r.a + r.k >= cap) + '</td>' +
             '<td>' + step(r.id, 'k', r.k, r.k <= 0, r.a + r.k >= cap) + '</td>' +
-            '<td>' + money((r.a * adultPrice + r.k * kidPrice) * nights) + '</td></tr>';
+            '<td>' + money((r.a * adultPrice + r.k * kidPrice) * nightsOf(r.id)) + '</td></tr>';
         }).join('');
         html = '<table class="gbx-table"><thead><tr><th>Room</th>' +
           '<th>Adults <small>(₱' + adultPrice.toLocaleString('en-US') + ' per night)</small></th>' +
@@ -2393,8 +2441,13 @@
     const rows = ids.map((id) => ({ id: id, q: groupExtraBedByRoom[id] || 0 }));
     const totalQty = rows.reduce((n, r) => n + r.q, 0);
     const nights = Math.max(1, parseInt($('#groupNights').val(), 10) || 0);
-    const total = totalQty * price * nights;   // per bed, per night
-    const nightsText = nights + (nights === 1 ? ' night' : ' nights');
+    // a room with its own nights is charged for those nights
+    const mixedNights = !!getGroupRoomNightsList();
+    const nightsOf = (id) => Math.max(1, groupNightsOfRoom(id));
+    const total = mixedNights
+      ? rows.reduce((sum, r) => sum + r.q * price * nightsOf(r.id), 0)
+      : totalQty * price * nights;   // per bed, per night
+    const nightsText = mixedNights ? 'its nights' : nights + (nights === 1 ? ' night' : ' nights');
 
     const money = (n) => '₱' + n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
     const step = (id, val, atMin, atMax) =>
@@ -2412,7 +2465,7 @@
       const body = rows.map((r) => {
         const room = groupAvailableRooms.find((x) => normalizeRoomId(x.IDNo) === normalizeRoomId(r.id));
         const label = room && room.ROOM_NUMBER ? room.ROOM_NUMBER : r.id;
-        return '<tr><td>' + label + '</td><td>' + step(r.id, r.q, r.q <= 0, r.q >= GROUP_EXTRA_BED_MAX_PER_ROOM) + '</td><td>' + (price > 0 ? money(r.q * price * nights) : '') + '</td></tr>';
+        return '<tr><td>' + label + (mixedNights ? ' <small>(' + nightsOf(r.id) + 'n)</small>' : '') + '</td><td>' + step(r.id, r.q, r.q <= 0, r.q >= GROUP_EXTRA_BED_MAX_PER_ROOM) + '</td><td>' + (price > 0 ? money(r.q * price * (mixedNights ? nightsOf(r.id) : nights)) : '') + '</td></tr>';
       }).join('');
       // no price typed: only the beds are picked, nothing priced is shown
       const head = price > 0
@@ -2591,13 +2644,21 @@
 
   function resolveGroupRoomStayPricing(room, dates) {
     dropStaleGroupRateOverrides();
-    const breakdown = getGroupNightBreakdown();
-    const nights = breakdown.total || parseInt($('#groupNights').val(), 10) || 0;
-    const weekdayRate = resolveGroupManualWeekdayRate(room, dates);
+    // a room with its own nights is priced for those nights only (its weekend nights, its Long Term band)
+    const ownNights = groupRoomNightsById ? groupNightsOfRoom(room.IDNo) : 0;
+    const breakdown = getGroupNightBreakdown(ownNights);
+    const nights = breakdown.total || ownNights || parseInt($('#groupNights').val(), 10) || 0;
+    let weekdayRate, weekendRate;
     const weekendEnabled = isGroupWeekendPricingEnabled();
-    const weekendRate = weekendEnabled
-      ? resolveGroupManualWeekendRate(room, dates, weekdayRate)
-      : weekdayRate;
+    groupPricingNights = ownNights || null;
+    try {
+      weekdayRate = resolveGroupManualWeekdayRate(room, dates);
+      weekendRate = weekendEnabled
+        ? resolveGroupManualWeekendRate(room, dates, weekdayRate)
+        : weekdayRate;
+    } finally {
+      groupPricingNights = null;
+    }
     const charges = weekendEnabled
       ? (weekdayRate * breakdown.weekday) + (weekendRate * breakdown.weekend)
       : weekdayRate * nights;
@@ -2857,6 +2918,7 @@
     groupExtraBfRenderSig = '';
     groupExtraBedByRoom = {};
     groupExtraBedSeeded = false;
+    groupRoomNightsById = null;
     window.__roomCheckerExtraBedPerRoom = 0;   // only for one Room Checker handoff
     $('#groupExtraBedPrice').val('');
     $('#groupJoinExistingGroup').val('false'); // Reset join flag
@@ -2949,6 +3011,8 @@
           const nights = Math.max(1, Math.round(diffMs / (1000 * 3600 * 24)));
           $('#groupNights').val(nights);
           instance.input.value = `${dateStr} (${nights} night/s)`;
+          // new dates for the group: every room stays the whole range again
+          if (instance.input.value !== groupDatesListed) groupRoomNightsById = null;
           updateGroupWeekendToggleVisibility();
           syncGroupLongTermRateDropdown();
           if (getGroupSelectedRoomsForPricing().length) {
@@ -3173,13 +3237,15 @@
     return String(text || '').replace(/[&<>"']/g, function(c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; });
   }
 
-  // The filter above the room list: the room types and views that the listed rooms have
+  // The filter above the room list, on one row: the room types the listed rooms have, and both views (when the
+  // property's rooms have one) so the choice reads the same whatever rooms are free.
   function groupRoomFilterHtml(rooms, chosen) {
     const types = [];
     rooms.slice().sort(function(a, b) { return (a.ROOM_TYPE_ID || 0) - (b.ROOM_TYPE_ID || 0); }).forEach(function(room) {
       if (room.ROOM_TYPE_NAME && types.indexOf(room.ROOM_TYPE_NAME) < 0) types.push(room.ROOM_TYPE_NAME);
     });
-    const views = Object.keys(GROUP_ROOM_VIEWS).filter(function(v) { return rooms.some(function(room) { return String(room.ROOM_VIEW) === v; }); });
+    const hasViews = rooms.some(function(room) { return GROUP_ROOM_VIEWS[room.ROOM_VIEW]; });
+    const views = hasViews ? Object.keys(GROUP_ROOM_VIEWS) : [];
     const line = function(title, name, options, selected) {
       if (!options.length) return '';
       const keep = options.some(function(o) { return o.value === selected; }) ? selected : 'all';
@@ -3197,9 +3263,9 @@
     const viewOptions = views.map(function(v) { return { value: v, label: GROUP_ROOM_VIEWS[v] }; });
     return `
       <div class="room-filter-section mb-3">
-        ${line('Room Type:', 'groupRoomFilter', typeOptions, chosen.type)}
-        ${line('View:', 'groupViewFilter', viewOptions, chosen.view)}
-        <div class="room-filter-line room-filter-foot">
+        <div class="room-filter-row">
+          ${line('Room Type:', 'groupRoomFilter', typeOptions, chosen.type)}
+          ${line('View:', 'groupViewFilter', viewOptions, chosen.view)}
           <button type="button" id="groupSortAvailableBtn" class="btn btn-sm btn-outline-success" title="Group the still-available rooms together at the top">Sort</button>
           <span id="groupRoomCount">Available: 0</span>
         </div>
@@ -3264,8 +3330,7 @@
       prices = pricesRaw ? pricesRaw.split('|').map(p => parseFloat(p) || 0) : [];
     }
 
-    const baseSubtotal = prices.reduce((sum, price) => sum + price, 0);
-    let roomSubtotal = baseSubtotal * nights;
+    let roomSubtotal = groupRoomSubtotal(prices, nights);
 
     // No room priced yet (staff hasn't picked any) - if this modal was opened
     // via Room Checker's Proceed Booking, fall back to the room-rate total it
@@ -3338,7 +3403,11 @@
     // it per-room, which gets unreadable past a handful of rooms - this is the
     // one-line aggregate instead, same pattern as every other line here.
     $('#groupSummaryRoomLine').toggle(roomSubtotal > 0);
-    $('#groupSummaryRoomLabel').text(`Room Rate (${numRooms} room${numRooms === 1 ? '' : 's'} × ${nights} night${nights === 1 ? '' : 's'})`);
+    // rooms with their own nights: the room nights all together (e.g. 2 + 4 + 4 = 10 room nights)
+    const roomNightsTotal = getGroupRoomNightsList() ? groupRoomNightsTotal() : 0;
+    $('#groupSummaryRoomLabel').text(roomNightsTotal
+      ? `Room Rate (${numRooms} room${numRooms === 1 ? '' : 's'} · ${roomNightsTotal} room nights)`
+      : `Room Rate (${numRooms} room${numRooms === 1 ? '' : 's'} × ${nights} night${nights === 1 ? '' : 's'})`);
     $('#groupSummaryRoomTotal').text(summaryLineFmt(roomSubtotal));
     $('#groupSummaryBreakfastLine').toggle(breakfastTotalWithIndividual > 0);
     $('#groupSummaryBreakfastTotal').text(summaryLineFmt(breakfastTotalWithIndividual));
@@ -3442,6 +3511,7 @@
     const nights = parseInt($('#groupNights').val(), 10) || 0;
     const weekendEnabled = isGroupWeekendPricingEnabled();
     const breakdown = getGroupNightBreakdown();
+    const mixedNights = !!getGroupRoomNightsList();
     // Reuses .group-summary-line (same label-left/value-right row the rest of
     // the Summary card uses) instead of a bullet <ul> - one visual language
     // for the whole card instead of two clashing ones.
@@ -3452,17 +3522,21 @@
         ? pricingDetails[idx]
         : null;
       const avg = detail ? detail.avgRate : (computedPrices[idx] || 0);
-      const total = detail ? detail.charges : (nights > 0 ? avg * nights : avg);
+      // rooms with their own nights: each line says how many
+      const ownNights = mixedNights ? (detail ? detail.nights : groupNightsOfRoom(room.IDNo)) : 0;
+      const total = detail ? detail.charges : ((ownNights || nights) > 0 ? avg * (ownNights || nights) : avg);
+      const nightsText = ownNights ? ` &middot; ${ownNights} night${ownNights === 1 ? '' : 's'}` : '';
+      const split = detail && detail.breakdown ? detail.breakdown : breakdown;
 
       if (weekendEnabled && detail) {
         html += `<div class="group-summary-line group-room-breakdown-line">
           <span>Room ${room.ROOM_NUMBER}</span>
-          <span>${formatCurrency(detail.weekdayRate)} wd / ${formatCurrency(detail.weekendRate)} we &rarr; ${formatCurrency(total)} (${breakdown.weekday} wd + ${breakdown.weekend} we)</span>
+          <span>${formatCurrency(detail.weekdayRate)} wd / ${formatCurrency(detail.weekendRate)} we &rarr; ${formatCurrency(total)} (${split.weekday} wd + ${split.weekend} we)</span>
         </div>`;
       } else {
         html += `<div class="group-summary-line group-room-breakdown-line">
           <span>Room ${room.ROOM_NUMBER}</span>
-          <span>${formatCurrency(avg)}/night${nights > 0 ? ` &middot; ${formatCurrency(total)}` : ''}</span>
+          <span>${formatCurrency(avg)}/night${nightsText}${nights > 0 ? ` &middot; ${formatCurrency(total)}` : ''}</span>
         </div>`;
       }
     });
@@ -3837,15 +3911,28 @@
 
     const roomIdsToCheck = pendingCalendarRoomIds.slice();
 
-    $.ajax({
-      url: '/booking/check_rooms_availability',
-      type: 'POST',
-      data: {
-        roomIds: roomIdsToCheck,
-        startDate: pendingCalendarStart.toISOString(),
-        endDate: pendingCalendarEnd.toISOString()
-      },
-      success: function(response) {
+    // rooms with their own nights are checked for their own stay: one request per number of nights, answered as one
+    const byNights = {};
+    roomIdsToCheck.forEach(function(id) {
+      const n = pendingCalendarRoomNights ? (parseInt(pendingCalendarRoomNights[String(id)], 10) || 0) : 0;
+      (byNights[n] = byNights[n] || []).push(id);
+    });
+    const asks = Object.keys(byNights).map(function(n) {
+      const end = Number(n) > 0 ? new Date(pendingCalendarStart.getTime() + Number(n) * 86400000) : pendingCalendarEnd;
+      return Promise.resolve($.ajax({
+        url: '/booking/check_rooms_availability',
+        type: 'POST',
+        data: { roomIds: byNights[n], startDate: pendingCalendarStart.toISOString(), endDate: end.toISOString() }
+      }));
+    });
+    Promise.all(asks).then(function(answers) {
+      const failed = answers.find(function(a) { return !a || !a.success; });
+      return failed || { success: true, data: { rooms: [].concat.apply([], answers.map(function(a) { return (a.data && a.data.rooms) || []; })) } };
+    }).then(onAvailability, function() {
+      Swal.fire('Error', 'Failed to check room availability. Please try again.', 'error');
+    });
+
+    function onAvailability(response) {
         if (!response.success) {
           Swal.fire('Error', response.message || 'Could not check room availability.', 'error');
           return;
@@ -3903,11 +3990,7 @@
         }
 
         pendingCalendarRoomIds = [];
-      },
-      error: function() {
-        Swal.fire('Error', 'Failed to check room availability. Please try again.', 'error');
-      }
-    });
+    }
   }
 
   // The free rooms of the chosen dates and statuses, listed again with the rooms already chosen still ticked. A room
@@ -4866,16 +4949,19 @@
     pendingCalendarRoomIds = [];
     pendingCalendarStart = null;
     pendingCalendarEnd = null;
+    pendingCalendarRoomNights = null;
     isCalendarDirectSelection = false;
   }
   window.clearGroupBookingCalendarHandoff = clearGroupBookingCalendarHandoff;
 
-  function openGroupBookingFromCalendar(roomIds, startDate, endDate) {
+  // roomNights: { roomId: nights } when the rooms check out on different days (endDate is then the latest check-out)
+  function openGroupBookingFromCalendar(roomIds, startDate, endDate, roomNights) {
     pendingCalendarRoomIds = (roomIds || [])
       .map(id => parseInt(id, 10))
       .filter(id => !Number.isNaN(id));
     pendingCalendarStart = startDate instanceof Date ? startDate : new Date(startDate);
     pendingCalendarEnd = endDate instanceof Date ? endDate : new Date(endDate);
+    pendingCalendarRoomNights = roomNights || null;
 
     const groupModalEl = document.getElementById('modal-add-group-booking');
     if (!groupModalEl) return;
@@ -5009,6 +5095,9 @@
         const rangeText = groupFlatpickrInstance.formatDate(pendingCalendarStart, 'M d, Y')
           + ' to ' + groupFlatpickrInstance.formatDate(pendingCalendarEnd, 'M d, Y');
         $('#groupDaterange').val(`${rangeText} (${nights} night/s)`);
+        // each room's own nights (kept until the dates are changed here)
+        groupRoomNightsById = pendingCalendarRoomNights;
+        groupDatesListed = $('#groupDaterange').val();
 
         fetchAndSelectCalendarRooms();
       }
@@ -5295,7 +5384,7 @@
       const pricesRaw = $('#groupSelectedRoomPrices').val();
       const prices = pricesRaw ? pricesRaw.split('|').map(p => parseFloat(p) || 0) : [];
       const baseSubtotal = prices.reduce((sum, price) => sum + price, 0);
-      const roomCharges = baseSubtotal * nights;
+      const roomCharges = groupRoomSubtotal(prices, nights);
       
       // Calculate services total (exclude late checkout fee)
       const adultQty = $('#groupIncludeBreakfast').is(':checked') ? (parseInt($('#groupBreakfastAdultQty').val(), 10) || 0) : 0;
@@ -5351,6 +5440,7 @@
         discount: $('#groupIncludeDiscount').is(':checked') ? (parseFloat($('#groupDiscount').val()) || 0) : 0,
         reservationFee: 0, // Default to 0 for group bookings
         roomCharges: roomCharges.toFixed(2),
+        roomLines: getGroupVoucherRoomLines(),
         servicesTotal: servicesTotal.toFixed(2)
       };
 
@@ -5415,5 +5505,5 @@
   setup('groupDropoffFlightNumber', 'groupDropoffFlightNumberDropdown', 'DEPARTURE');
 })();
 </script>
-<script src="/js/booking/group_booking_submit.js?v=flight-optional-1"></script>
+<script src="/js/booking/group_booking_submit.js?v=room-nights-2"></script>
 

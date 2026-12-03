@@ -1,0 +1,17 @@
+<%# The page frame for the "All properties" pages (the Dashboard overview and Analytics of all the properties): no property
+    is active there, so the sidebar (its menus belong to one property), the property's logo and name and the search (it
+    searches one property) are hidden, and the content takes the full width. Included in the page body. %>
+<style>
+  .sidebar-container, #sidebarToggleBtn, .page-header .menu-toggler.responsive-toggler { display: none !important; }
+  .page-content-wrapper .page-content { margin-left: 0 !important; }
+  .page-header .page-logo, .page-header #globalSearchWrap { display: none !important; }
+  /* a taller header with larger buttons (desktop; on a phone the header is not fixed and stays as it is) */
+  @media (min-width: 992px) {
+    .page-header.navbar { min-height: 80px; }
+    .page-header .page-header-inner { display: flex; align-items: center; min-height: 80px; }
+    .page-header .page-header-inner > .top-menu { margin-left: auto; }
+    .page-header-fixed .page-container { margin-top: 80px; }
+    .page-header .hdr-allprops { height: 50px; padding: 0 22px; gap: 10px; border-radius: 10px; font-size: 16px; font-weight: 600; }
+    .page-header .hdr-allprops i { font-size: 18px; }
+  }
+</style>

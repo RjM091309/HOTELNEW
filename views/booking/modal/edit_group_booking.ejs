@@ -2921,6 +2921,7 @@ window.editGroupAddedServicesMap = {};
         discount: $('#editGroupIncludeDiscount').is(':checked') ? (parseFloat($('#editGroupDiscount').val()) || 0) : 0,
         reservationFee: 0, // Default to 0 for group bookings
         roomCharges: roomCharges.toFixed(2),
+        roomLines: JSON.stringify(prices.map((r) => ({ n: nights, r }))),
         servicesTotal: servicesTotal.toFixed(2)
       };
 

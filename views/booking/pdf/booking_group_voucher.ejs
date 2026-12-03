@@ -237,6 +237,44 @@
     }
     %>
     
+    <%
+    // Room charges per stay: the rooms with the same nights and price on one line ("2 rooms x 4 nights x PHP 4,600")
+    const stayLines = [];
+    (typeof roomLines !== 'undefined' && Array.isArray(roomLines) ? roomLines : []).forEach((l) => {
+      const same = stayLines.find((s) => s.n === l.n && s.r === l.r);
+      if (same) same.rooms += 1; else stayLines.push({ n: l.n, r: l.r, rooms: 1 });
+    });
+    stayLines.sort((a, b) => a.n - b.n || b.r - a.r);
+    const arrival = new Date(dateFrom);
+    const departOf = (n) => {
+      if (isNaN(arrival)) return '';
+      const d = new Date(arrival); d.setDate(d.getDate() + n);
+      return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+    };
+    const arrivalShort = isNaN(arrival) ? '' : arrival.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+    const cellStyle = 'padding: 6px 8px; border: 1px solid #000;';
+    %>
+    <% if (stayLines.length) { %>
+    <table style="width: 100%; border-collapse: collapse; margin-top: 15px; font-size: 12px;">
+      <tr style="background: #eee; font-weight: bold;">
+        <td style="<%= cellStyle %>">Stay</td>
+        <td style="<%= cellStyle %> text-align: center;">Rooms</td>
+        <td style="<%= cellStyle %> text-align: center;">Nights</td>
+        <td style="<%= cellStyle %> text-align: right;">Rate / Night</td>
+        <td style="<%= cellStyle %> text-align: right;">Amount</td>
+      </tr>
+      <% stayLines.forEach((s) => { %>
+      <tr>
+        <td style="<%= cellStyle %>"><%= arrivalShort ? arrivalShort + ' – ' + departOf(s.n) : '' %></td>
+        <td style="<%= cellStyle %> text-align: center;"><%= s.rooms %></td>
+        <td style="<%= cellStyle %> text-align: center;"><%= s.n %></td>
+        <td style="<%= cellStyle %> text-align: right;">PHP <%= s.r.toLocaleString() %></td>
+        <td style="<%= cellStyle %> text-align: right;">PHP <%= (s.r * s.n * s.rooms).toLocaleString() %></td>
+      </tr>
+      <% }) %>
+    </table>
+    <% } %>
+
     <!-- Charges Breakdown -->
     <table style="width: 100%; border-collapse: collapse; margin-top: 15px; margin-bottom: 10px;">
       <tr>

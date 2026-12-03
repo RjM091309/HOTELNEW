@@ -204,6 +204,8 @@ $(document).ready(function () {
     const ajaxData = {
       selectedRooms: $('#groupSelectedRooms').val(),
       selectedRoomPrice: $('#groupSelectedRoomPrices').val(),
+      // each room's nights (same order as selectedRooms) when the rooms check out on different days; '' = the whole range
+      roomNights: typeof window.getGroupRoomNightsList === 'function' ? window.getGroupRoomNightsList() : '',
       qty,
       daterange,
       groupName,
@@ -312,7 +314,9 @@ $(document).ready(function () {
         const pricesRaw = $('#groupSelectedRoomPrices').val();
         const prices = pricesRaw ? pricesRaw.split('|').map(p => parseFloat(p) || 0) : [];
         const baseSubtotal = prices.reduce((sum, price) => sum + price, 0);
-        const roomCharges = baseSubtotal * nights;
+        // each room's price x its own nights (rooms of a calendar group can check out on different days)
+        const roomLines = window.getGroupVoucherRoomLines ? window.getGroupVoucherRoomLines() : '';
+        const roomCharges = roomLines ? JSON.parse(roomLines).reduce((sum, l) => sum + l.r * l.n, 0) : baseSubtotal * nights;
         
         // Calculate services total (exclude late checkout fee)
         const adultQty = $('#groupIncludeBreakfast').is(':checked') ? (parseInt($('#groupBreakfastAdultQty').val(), 10) || 0) : 0;
@@ -371,6 +375,7 @@ $(document).ready(function () {
           discount: $('#groupIncludeDiscount').is(':checked') ? (parseFloat($('#groupDiscount').val()) || 0) : 0,
           reservationFee: 0,
           roomCharges: roomCharges.toFixed(2),
+          roomLines: roomLines,
           servicesTotal: servicesTotal.toFixed(2)
         };
 

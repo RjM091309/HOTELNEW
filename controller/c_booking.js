@@ -2173,6 +2173,7 @@ class BookingController {
         selectedRooms,
         selectedRoomPrice,
         qty,
+        roomNights = '',   // each room's nights (same order as selectedRooms) when the rooms check out on different days
         daterange,
         groupName,
         groupContact,
@@ -2247,7 +2248,10 @@ class BookingController {
       
       // For group booking, we need to calculate total from room prices
       const roomPrices = (selectedRoomPrice || '').split('|').filter(p => p.trim() !== '').map(p => parseFloat(p.replace(/,/g, '')) || 0);
-      const totalRoomPrice = roomPrices.reduce((sum, price) => sum + price, 0) * parseInt(qty);
+      const ownNights = String(roomNights || '').trim() ? String(roomNights).split(',').map((n) => parseInt(n, 10) || 0) : [];
+      const totalRoomPrice = ownNights.length === roomPrices.length
+        ? roomPrices.reduce((sum, price, i) => sum + price * ownNights[i], 0)
+        : roomPrices.reduce((sum, price) => sum + price, 0) * parseInt(qty);
       
       // Calculate services total
       // Breakfast is inside the room-rate tier; only the extras (beyond 2 per room) are charged.
@@ -2293,9 +2297,13 @@ class BookingController {
       {
         const gEnd = String(daterange || '').split(' to ')[1];
         const gEndMoment = moment(gEnd ? gEnd.split('(')[0].trim() : '', 'MMM DD, YYYY');
+        const gStartMoment = moment(String(daterange || '').split(' to ')[0].trim(), 'MMM DD, YYYY');
         if (gEndMoment.isValid()) {
-          for (const rid of roomIdList) {
-            const eci = await BookingModel.findEarlyCheckInConflict(rid, gEndMoment.format('YYYY-MM-DD'));
+          for (const [i, rid] of roomIdList.entries()) {
+            // a room with its own nights checks out on its own day
+            const outDay = ownNights.length === roomIdList.length && ownNights[i] > 0 && gStartMoment.isValid()
+              ? gStartMoment.clone().add(ownNights[i], 'days') : gEndMoment;
+            const eci = await BookingModel.findEarlyCheckInConflict(rid, outDay.format('YYYY-MM-DD'));
             if (eci) {
               return res.status(409).json({
                 success: false,
@@ -2311,6 +2319,7 @@ class BookingController {
         selectedRooms: roomIdList.join(','),
         selectedRoomPrice,
         qty,
+        roomNights,
         daterange,
         groupName,
         groupContact,

@@ -151,12 +151,28 @@
   @keyframes ovLoad { 0% { transform: translateX(-100%); } 100% { transform: translateX(350%); } }
   @media (max-width: 560px) { .ov-grid { grid-template-columns: 1fr; } .ov-tile-value { font-size: 23px; } }
   @media (prefers-reduced-motion: reduce) { .ov-grid.is-enter .ov-card, .ov-grid.is-enter .ov-a, .ov-grid.is-enter .ov-logo.ov-a img { animation: none !important; } .ov-bar, .ov-dot, .ov-skeleton { animation: none; } .ov-bar { transform: none; } .ov-card { transition: none; } }
+
 </style>
+<%- include('../partials/all_properties_chrome') %>
+<script>
+  // This tab is THE All properties tab: the header's "All properties" button of a property's tab comes back to it
+  // (openInOwnTab('/dashboard') finds the tab by this name, as the Calendar's link finds the Calendar tab).
+  try { window.name = 'hotel_tab:/dashboard'; } catch (e) { /* the button then opens a new tab */ }
+  // Analytics of all the properties: a header button beside "All properties", styled the same.
+  (function () {
+    var allBtn = document.querySelector('.page-header .hdr-allprops');
+    if (!allBtn) return;
+    var a = document.createElement('a');
+    a.className = 'hdr-allprops';
+    a.href = '/telegram/settlement?all=1';
+    a.title = 'Analytics of all the properties';
+    a.innerHTML = '<i class="fas fa-chart-bar"></i><span>Analytics</span>';
+    allBtn.parentNode.insertBefore(a, allBtn.nextSibling);
+  })();
+</script>
 
 <div class="ov-page" id="ovPage">
-  <div class="ov-head">
-    <div class="ov-live"><span class="ov-dot"></span><span>Live &middot; updated <b id="ovUpdated">just now</b></span></div>
-  </div>
+  <%# (the "Live · updated" line was removed; the page still refreshes itself) %>
   <div class="ov-grid" id="ovGrid"></div>
 </div>
 
@@ -164,7 +180,8 @@
 <script>
 (function () {
   var INITIAL = <%- JSON.stringify(cards || []).replace(/</g, '\\u003c') %>;
-  var CURRENT = <%- JSON.stringify((typeof currentProperty !== 'undefined' && currentProperty) ? currentProperty.CODE : '') %>;
+  // All properties: no card is marked as the active one (no "Active" tag, no highlight); picking a card opens that property.
+  var CURRENT = '';
   var grid = document.getElementById('ovGrid');
   var state = {};   // code -> last numbers drawn (to animate only what changed)
 

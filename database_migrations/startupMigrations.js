@@ -1261,6 +1261,17 @@ async function runRoomStatusTenantMigration() {
   console.log("✅ room.ROOM_STATUS: '5' (Tenant) added");
 }
 
+// booking.NOTIFICATION_READ is NOT NULL with no default on some databases, so (strict mode) an INSERT that leaves it
+// out fails with "Field 'NOTIFICATION_READ' doesn't have a default value". New bookings are unread: default 0.
+async function runBookingNotificationReadDefault() {
+  const [col] = await queryDatabasePromise(
+    `SELECT COLUMN_DEFAULT AS d FROM information_schema.COLUMNS
+      WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'booking' AND COLUMN_NAME = 'NOTIFICATION_READ'`);
+  if (!col || col.d != null) return;   // no such column, or it already has a default
+  await queryDatabasePromise('ALTER TABLE booking ALTER COLUMN NOTIFICATION_READ SET DEFAULT 0');
+  console.log('✅ booking.NOTIFICATION_READ: default 0');
+}
+
 async function runPropertyMigrations() {
   const created = await ensureTable('property', `
     CREATE TABLE property (
@@ -1533,6 +1544,7 @@ async function runStartupMigrations() {
     console.error('⚠️ Clark Central room views failed (app keeps starting):', error.message);
   }
   await runRoomStatusTenantMigration();
+  await runBookingNotificationReadDefault();
   // Main Stay: its room list brought in line with the floor plan (tenant units / numbers that don't exist) and its 3D building turned on.
   // One time only (startup_once); never stops the app from starting.
   try {

@@ -6330,6 +6330,17 @@ class BookingModel {
       const roomChargesResult = await queryDatabasePromise(roomChargesQuery, [groupId]);
       const roomCharges = parseFloat(roomChargesResult?.[0]?.roomCharges || 0);
 
+      // The same charges one room at a time (nights x price per night), for the voucher's breakdown
+      const roomLinesResult = await queryDatabasePromise(`
+        SELECT COALESCE(SUM(bill.QTY), 0) AS n, COALESCE(MAX(bill.ROOM_PRICE), 0) AS r
+        FROM booking b
+        LEFT JOIN billing bill ON b.IDNo = bill.BOOKING_ID
+        WHERE b.GROUP_BOOKING_ID = ? AND b.ACTIVE = 1 AND ${countedRoom('b')}
+        GROUP BY b.IDNo
+        ORDER BY b.IDNo
+      `, [groupId]);
+      const roomLines = (roomLinesResult || []).map((row) => ({ n: parseInt(row.n, 10) || 0, r: parseFloat(row.r) || 0 }));
+
       // Calculate services total (sum of all services, excluding late checkout)
       // Late checkout service ID is typically 72
       const servicesTotalQuery = `
@@ -6425,6 +6436,7 @@ class BookingModel {
         reservationFee: parseFloat(groupBooking.GROUP_RESERVATION_FEE || 0),
         confirmationNumber: groupBooking.confirmationNumber || null,
         roomCharges: roomCharges,
+        roomLines: roomLines,
         servicesTotal: servicesTotal
       };
 
@@ -6961,8 +6973,8 @@ class BookingModel {
 
           // Insert booking
           const [bookResult] = await connection.promise().query(`
-            INSERT INTO booking (CUSTOMER_ID, ROOM_ID, CHECK_IN_DATE, CHECK_OUT_DATE, BOOKING_STATUS, BOOKING_CHANNEL, GUESTS_COUNT, LATE_CHECKOUT, HOLD_PENDING, REMARKS, CONFIRMATION_NUMBER, ENCODED_BY, ENCODED_DT, ACTIVE, CHECK_IN_STATUS, GROUP_BOOKING_ID, AGENCY_ID, AGENCY_PAYER, IS_DIRECT_RESERVATION, IS_CONTRACTED_RATE, PROPERTY_ID)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            INSERT INTO booking (CUSTOMER_ID, ROOM_ID, CHECK_IN_DATE, CHECK_OUT_DATE, BOOKING_STATUS, BOOKING_CHANNEL, GUESTS_COUNT, LATE_CHECKOUT, HOLD_PENDING, REMARKS, CONFIRMATION_NUMBER, ENCODED_BY, ENCODED_DT, ACTIVE, CHECK_IN_STATUS, GROUP_BOOKING_ID, AGENCY_ID, AGENCY_PAYER, IS_DIRECT_RESERVATION, IS_CONTRACTED_RATE, PROPERTY_ID, NOTIFICATION_READ)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
           `, [
             guestID, roomId, checkInDate, checkOutDate, 'pending', bookingRoute, 1,
             checkOutStatus, holdPendingFlag, index === 0 ? remarks : '', confirmationNumber, encodedBy, date, 1,
@@ -10085,6 +10097,13 @@ class BookingModel {
         discount: data.discount || 0,
         reservationFee: data.reservationFee !== undefined ? data.reservationFee : 0,
         roomCharges: roomCharges,
+        // [{ n: nights, r: price per night }] one per room; anything else is ignored and the voucher shows the total only
+        roomLines: (() => {
+          try {
+            const list = typeof data.roomLines === 'string' && data.roomLines ? JSON.parse(data.roomLines) : [];
+            return Array.isArray(list) ? list.map((l) => ({ n: parseInt(l && l.n, 10) || 0, r: parseFloat(l && l.r) || 0 })).filter((l) => l.n > 0) : [];
+          } catch (e) { return []; }
+        })(),
         servicesTotal: servicesTotal,
         imageUrl: imageUrl,
         encodedBy: user.FULLNAME || 'System User'
@@ -12241,7 +12260,8 @@ class BookingModel {
 
   // Group breakfast: the room-rate tier already includes 2 breakfasts per room, so only the
   // extras (per room, adult/kid) are charged - for every night, at the typed prices.
-  static groupBreakfastExtras(perRoomRaw, adultPriceRaw, kidPriceRaw, nightsRaw = 1) {
+  // roomNights: each room's own nights (same order), when the rooms check out on different days
+  static groupBreakfastExtras(perRoomRaw, adultPriceRaw, kidPriceRaw, nightsRaw = 1, roomNights = null) {
     let list = perRoomRaw;
     if (typeof list === 'string') {
       try { list = JSON.parse(list); } catch (_) { list = []; }
@@ -12255,13 +12275,14 @@ class BookingModel {
     const kidPrice = Math.max(0, parseFloat(kidPriceRaw) || 0);
     // the prices are of one person for one night
     const nights = Math.max(1, parseInt(nightsRaw, 10) || 1);
-    const adultTotal = Math.round(perRoom.reduce((s, r) => s + r.a, 0) * adultPrice * nights * 100) / 100;
-    const kidTotal = Math.round(perRoom.reduce((s, r) => s + r.k, 0) * kidPrice * nights * 100) / 100;
-    return { perRoom, adultPrice, kidPrice, nights, adultTotal, kidTotal };
+    const nightsOf = (i) => (Array.isArray(roomNights) && roomNights[i] > 0 ? roomNights[i] : nights);
+    const adultTotal = Math.round(perRoom.reduce((s, r, i) => s + r.a * nightsOf(i), 0) * adultPrice * 100) / 100;
+    const kidTotal = Math.round(perRoom.reduce((s, r, i) => s + r.k * nightsOf(i), 0) * kidPrice * 100) / 100;
+    return { perRoom, adultPrice, kidPrice, nights, nightsOf, adultTotal, kidTotal };
   }
 
   // Extra beds of a group: the beds of each room (same order as the rooms), the price of one bed for one night, and the nights.
-  static groupExtraBeds(perRoomRaw, priceRaw, nightsRaw = 1) {
+  static groupExtraBeds(perRoomRaw, priceRaw, nightsRaw = 1, roomNights = null) {
     let list = perRoomRaw;
     if (typeof list === 'string') {
       try { list = JSON.parse(list); } catch (_) { list = []; }
@@ -12270,7 +12291,8 @@ class BookingModel {
     const perRoom = list.map((q) => Math.max(0, Math.min(9, parseInt(q, 10) || 0)));
     const price = Math.max(0, parseFloat(priceRaw) || 0);
     const nights = Math.max(1, parseInt(nightsRaw, 10) || 1);
-    return { perRoom: perRoom, price: price, nights: nights, total: Math.round(perRoom.reduce((n, q) => n + q, 0) * price * nights * 100) / 100 };
+    const nightsOf = (i) => (Array.isArray(roomNights) && roomNights[i] > 0 ? roomNights[i] : nights);
+    return { perRoom: perRoom, price: price, nights: nights, nightsOf: nightsOf, total: Math.round(perRoom.reduce((n, q, i) => n + q * nightsOf(i), 0) * price * 100) / 100 };
   }
 
   // addGroupBooking temporarily removed per request
@@ -12279,6 +12301,7 @@ class BookingModel {
       selectedRooms,
       selectedRoomPrice,
       qty,
+      roomNights = '',
       daterange,
       groupName,
       groupContact,
@@ -12359,6 +12382,17 @@ class BookingModel {
     if (!roomIds.length) {
       throw new Error('No rooms selected');
     }
+
+    // Rooms with their own nights (Create Group Booking on the calendar): every room checks in on the group's day and
+    // checks out after its own nights; roomNights is in the order of selectedRooms, '' = every room stays the whole range.
+    const rangeNights = moment(checkOutDate.slice(0, 10)).diff(moment(checkInDate.slice(0, 10)), 'days');
+    const ownNightsList = String(roomNights || '').trim() ? String(roomNights).split(',').map((n) => parseInt(n, 10)) : [];
+    if (ownNightsList.length && (ownNightsList.length !== roomIds.length || !ownNightsList.every((n) => n >= 1 && n <= rangeNights))) {
+      throw new Error('Invalid nights per room for the group booking');
+    }
+    const roomCheckOutDates = roomIds.map((id, i) => (ownNightsList.length
+      ? `${moment(checkInDate.slice(0, 10)).add(ownNightsList[i], 'days').format('YYYY-MM-DD')} ${checkOutDate.slice(11)}`
+      : checkOutDate));
 
     // Get connection for transaction
     const connection = await new Promise((resolve, reject) => {
@@ -12506,6 +12540,7 @@ class BookingModel {
         ? roomPriceParts.map(p => parseFloat(p.replace(/,/g, '').trim()) || 0)
         : [(parseFloat((selectedRoomPrice || '').replace(/,/g, '').trim()) || 0)];
       const nightsCount = parseInt(qty, 10) || 1;
+      const nightsOfRoom = (i) => ownNightsList[i] || nightsCount;   // a room's own nights, or the group's
       // Reservation fees removed
       const perRoomDiscountsArray = Array.isArray(perRoomDiscounts) ? perRoomDiscounts : (typeof perRoomDiscounts === 'string' ? perRoomDiscounts.split(',') : []);
 
@@ -12534,7 +12569,8 @@ class BookingModel {
         console.log('🔍 Validating room availability and checking for duplicates...');
         for (let i = 0; i < roomIds.length; i++) {
           const roomId = roomIds[i];
-          
+          const checkOutDate = roomCheckOutDates[i];   // this room's own check-out
+
           // Check for duplicate room in same group with overlapping dates (IMPROVEMENT #4)
           const [duplicateCheck] = await connection.promise().query(
             `SELECT b.IDNo, b.CHECK_IN_DATE, b.CHECK_OUT_DATE, r.ROOM_NUMBER
@@ -12622,7 +12658,9 @@ class BookingModel {
         }
         const bookingRemarksForThisRow = index === 0 ? (remarks || '') : '';
         const baseRoomPrice = roomBasePrices[index];
-        const totalRoomCharge = baseRoomPrice * nightsCount;
+        const roomNightsCount = nightsOfRoom(index);
+        const roomCheckOutDate = roomCheckOutDates[index];
+        const totalRoomCharge = baseRoomPrice * roomNightsCount;
 
         // Calculate per-room adjustments
         const perRoomFee = 0; // Reservation fees removed
@@ -12633,8 +12671,8 @@ class BookingModel {
         if (consolidatedBilling && index === 0) {
           // Main booking gets all room charges
           // Calculate total for ALL rooms including nights: (room1 + room2 + ...) × nights
-          const totalAllRoomsBase = roomBasePrices.reduce((sum, price) => sum + price, 0);
-          const totalAllRooms = totalAllRoomsBase * nightsCount; // Multiply by number of nights
+          // (each room's price x its own nights)
+          const totalAllRooms = roomBasePrices.reduce((sum, price, i) => sum + price * nightsOfRoom(i), 0);
           const totalAllFees = 0; // Reservation fees removed
           const totalAllDiscounts = perRoomDiscountsArray.reduce((sum, discount) => sum + (parseFloat(discount) || 0), 0);
           adjustedRoomCharge = Math.max(totalAllRooms + totalAllFees - totalAllDiscounts, 0);
@@ -12670,8 +12708,8 @@ class BookingModel {
 
         // booking
         const bookingQuery = `
-          INSERT INTO booking (CUSTOMER_ID, ROOM_ID, CHECK_IN_DATE, CHECK_OUT_DATE, BOOKING_STATUS, BOOKING_CHANNEL, GUESTS_COUNT, LATE_CHECKOUT, HOLD_PENDING, REMARKS, CONFIRMATION_NUMBER, ENCODED_BY, ENCODED_DT, ACTIVE, CHECK_IN_STATUS, GROUP_BOOKING_ID, AGENCY_ID, AGENCY_PAYER, IS_DIRECT_RESERVATION, FLIGHT_NUMBER, DROPOFF_FLIGHT_NUMBER, PASSENGER_COUNT, IS_CONTRACTED_RATE, PROPERTY_ID)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          INSERT INTO booking (CUSTOMER_ID, ROOM_ID, CHECK_IN_DATE, CHECK_OUT_DATE, BOOKING_STATUS, BOOKING_CHANNEL, GUESTS_COUNT, LATE_CHECKOUT, HOLD_PENDING, REMARKS, CONFIRMATION_NUMBER, ENCODED_BY, ENCODED_DT, ACTIVE, CHECK_IN_STATUS, GROUP_BOOKING_ID, AGENCY_ID, AGENCY_PAYER, IS_DIRECT_RESERVATION, FLIGHT_NUMBER, DROPOFF_FLIGHT_NUMBER, PASSENGER_COUNT, IS_CONTRACTED_RATE, PROPERTY_ID, NOTIFICATION_READ)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
         `;
         const processedAgencyPayer = (bookingRoute === 'agency' && agencyPayer)
           ? (agencyPayer === 'guest' ? 'guest' : 'agency')
@@ -12680,7 +12718,7 @@ class BookingModel {
           guestID,
           roomId,
           checkInDate,
-          checkOutDate,
+          roomCheckOutDate,
           'pending',
           bookingRoute,
           1,
@@ -12740,7 +12778,7 @@ class BookingModel {
           reservationFeeForBilling = 0;
           discountForBilling = parseFloat(perRoomDiscountsArray[index]) || 0;
           roomRatePerNight = baseRoomPrice; // Room rate per night
-          quantityForBilling = nightsCount; // Number of nights for this booking
+          quantityForBilling = roomNightsCount; // Number of nights for this booking
         } else if (consolidatedBilling && index === 0) {
           // Main booking in consolidated billing gets all charges (new group)
           console.log(`🔄 Backend - Room ${index + 1}: CONSOLIDATED BILLING (Main Booking)`);
@@ -12751,7 +12789,13 @@ class BookingModel {
           // For consolidated billing, calculate average room rate per night
           const totalRoomsBase = roomBasePrices.reduce((sum, price) => sum + price, 0);
           roomRatePerNight = totalRoomsBase; // Sum of all room rates per night
-          quantityForBilling = nightsCount; // Number of nights
+          // rooms with their own nights: ROOM_CHARGE x the main room's nights = every room's price x its nights
+          // (as utils/cancelledRooms.js syncMasterRoomCharge keeps it)
+          if (ownNightsList.length) {
+            const totalAllRooms = roomBasePrices.reduce((sum, price, i) => sum + price * nightsOfRoom(i), 0);
+            roomRatePerNight = Math.round((totalAllRooms / roomNightsCount) * 100) / 100;
+          }
+          quantityForBilling = roomNightsCount; // Number of nights
         } else if (consolidatedBilling) {
           // Other bookings in consolidated billing have no charges (new group)
           console.log(`🔄 Backend - Room ${index + 1}: CONSOLIDATED BILLING (Other Booking - ₱0.00)`);
@@ -12759,7 +12803,7 @@ class BookingModel {
           reservationFeeForBilling = 0;
           discountForBilling = 0;
           roomRatePerNight = 0;
-          quantityForBilling = nightsCount;
+          quantityForBilling = roomNightsCount;
         } else {
           // Regular billing: each room gets its own charges
           const roomNumber = roomNumbers[index] || `Room-${index + 1}`;
@@ -12768,7 +12812,7 @@ class BookingModel {
           reservationFeeForBilling = 0; // Reservation fee removed
           discountForBilling = parseFloat(perRoomDiscountsArray[index]) || 0;
           roomRatePerNight = baseRoomPrice; // Room rate per night
-          quantityForBilling = nightsCount; // Number of nights
+          quantityForBilling = roomNightsCount; // Number of nights
         }
 
         // Only the row that actually carries the discount (the main booking
@@ -12942,9 +12986,10 @@ class BookingModel {
         // Breakfast Adult
         // The rows keep QTY = guests (Breakfast List) and carry only the EXTRA charge as TOTAL_COST:
         // the 2 breakfasts per room are already inside the room-rate tier.
-        const bfExtras = BookingModel.groupBreakfastExtras(breakfastExtraPerRoom, breakfastExtraAdultPrice, breakfastExtraKidPrice, qty);
+        // (rooms with their own nights are charged for those nights)
+        const bfExtras = BookingModel.groupBreakfastExtras(breakfastExtraPerRoom, breakfastExtraAdultPrice, breakfastExtraKidPrice, qty, ownNightsList);
         const bfPerRoomUsable = bfExtras.perRoom.length === targetBookingIds.length;
-        const bedBeds = BookingModel.groupExtraBeds(extraBedPerRoom, extraBedPrice, qty);
+        const bedBeds = BookingModel.groupExtraBeds(extraBedPerRoom, extraBedPrice, qty, ownNightsList);
         const bedPerRoomUsable = bedBeds.perRoom.length === targetBookingIds.length;
         if (parseInt(breakfastAdultQty) > 0 && breakfastAdultId) {
           const totalAdult = 0; // the extras are separate per-room lines (below)
@@ -13010,11 +13055,11 @@ class BookingModel {
             ];
             for (const line of lines) {
               if (line.qty > 0) {
-                const cost = Math.round(line.qty * line.price * bfExtras.nights * 100) / 100;
+                const cost = Math.round(line.qty * line.price * bfExtras.nightsOf(i) * 100) / 100;
                 await connection.promise().query(
                   `INSERT INTO booking_service (BOOKING_ID, SERVICE_ID, QTY, TOTAL_COST, STATUS, ENCODED_BY, ENCODED_DT, ACTIVE, CUSTOM_NAME, PER_NIGHT_PRICE, NIGHTS)
                    VALUES (?, -1, ?, ?, 'unpaid', ?, ?, 1, ?, ?, ?)`,
-                  [owner, line.qty, cost, encodedBy, date, `${line.name} · Room ${label}`, line.price, bfExtras.nights]
+                  [owner, line.qty, cost, encodedBy, date, `${line.name} · Room ${label}`, line.price, bfExtras.nightsOf(i)]
                 );
                 addBilling(owner, cost);
               }
@@ -13030,11 +13075,11 @@ class BookingModel {
             const beds = bedBeds.perRoom[i];
             if (beds > 0) {
               const owner = targetBookingIds[i];
-              const cost = Math.round(beds * bedBeds.price * bedBeds.nights * 100) / 100;
+              const cost = Math.round(beds * bedBeds.price * bedBeds.nightsOf(i) * 100) / 100;
               await connection.promise().query(
                 `INSERT INTO booking_service (BOOKING_ID, SERVICE_ID, QTY, TOTAL_COST, STATUS, ENCODED_BY, ENCODED_DT, ACTIVE, CUSTOM_NAME, PER_NIGHT_PRICE, NIGHTS)
                  VALUES (?, -1, ?, ?, ?, ?, ?, 1, ?, ?, ?)`,
-                [owner, beds, cost, cost > 0 ? 'unpaid' : 'paid', encodedBy, date, `Extra Bed · Room ${bedRoomNo.get(String(roomIds[i])) || roomIds[i]}`, bedBeds.price, bedBeds.nights]
+                [owner, beds, cost, cost > 0 ? 'unpaid' : 'paid', encodedBy, date, `Extra Bed · Room ${bedRoomNo.get(String(roomIds[i])) || roomIds[i]}`, bedBeds.price, bedBeds.nightsOf(i)]
               );
               addBilling(owner, cost);
             }
@@ -13057,7 +13102,7 @@ class BookingModel {
       // If individual breakfast, multiply by number of rooms; otherwise, apply once
       const numRooms = targetBookingIds.length;
       // Only the extras beyond the 2 breakfasts per room (already in the rate tier) are charged.
-      const bfExtrasTotals = BookingModel.groupBreakfastExtras(breakfastExtraPerRoom, breakfastExtraAdultPrice, breakfastExtraKidPrice, qty);
+      const bfExtrasTotals = BookingModel.groupBreakfastExtras(breakfastExtraPerRoom, breakfastExtraAdultPrice, breakfastExtraKidPrice, qty, ownNightsList);
       const breakfastAdultTotal = (parseInt(breakfastAdultQty) > 0 && breakfastAdultId) ? bfExtrasTotals.adultTotal : 0;
       const breakfastKidTotal = (parseInt(breakfastKidQty) > 0 && breakfastKidId) ? bfExtrasTotals.kidTotal : 0;
       const pickupTotal = pickupPrice ? parseFloat(pickupPrice) : 0;
@@ -13070,7 +13115,7 @@ class BookingModel {
         ? parseFloat(lateCheckoutFee) * numRooms
         : 0;
       
-      const extraBedsNow = BookingModel.groupExtraBeds(extraBedPerRoom, extraBedPrice, qty);
+      const extraBedsNow = BookingModel.groupExtraBeds(extraBedPerRoom, extraBedPrice, qty, ownNightsList);
       const extraBedTotal = extraBedsNow.perRoom.length === targetBookingIds.length ? extraBedsNow.total : 0;
       const servicesTotal = breakfastAdultTotal + breakfastKidTotal + pickupTotal + dropoffTotal + extraBedTotal + lateCheckoutFeeTotal;
 

@@ -46,6 +46,8 @@ function openInOwnTab(path, query, key) {
             tab.location.href = url;                       // just created
         } else if (tab.location.pathname !== path || query) {
             tab.location.href = url;                       // gone elsewhere, or a new query to apply
+        } else if (path === '/dashboard') {
+            // the All properties tab shows every property and refreshes its cards itself when it comes into view: just go back to it
         } else if (tab.document.documentElement.getAttribute('data-property-theme') !== (key || document.documentElement.getAttribute('data-property-theme'))) {
             tab.location.href = url;                       // that tab still shows the other property
         } else {
