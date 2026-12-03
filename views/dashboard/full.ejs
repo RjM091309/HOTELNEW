@@ -22,6 +22,9 @@
   .fd-datebtn { position: relative; cursor: pointer; border-radius: 8px; padding: 2px 6px; margin: -2px -6px; transition: background .15s; }
   .fd-datebtn:hover { background: color-mix(in srgb, var(--fd-text) 8%, transparent); }
   .fd-datebtn input { position: absolute; left: 0; bottom: 0; width: 100%; height: 100%; opacity: 0; pointer-events: none; }
+  .fd-rcpt { gap: 8px; cursor: pointer; font-family: inherit; line-height: inherit; }
+  .fd-rcpt:hover { border-color: var(--accent); }
+  .fd-rcpt:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   .fd-clock.is-plan { border-color: var(--accent); }
   .fd-clock.is-plan #fdDate { color: var(--fd-text); font-weight: 700; }
   .fd-plan-note { color: var(--fd-text); } .fd-plan-note a { color: var(--accent); font-weight: 700; cursor: pointer; text-decoration: underline; margin-left: 6px; }
@@ -292,6 +295,8 @@
 </style>
 
 <script src="/js/dashboard/building3d.js?v=83"></script>
+<script src="/js/petty_voucher.js?v=11"></script>
+<script>document.addEventListener('click', function (e) { var b = e.target.closest && e.target.closest('#fdReceiptBtn'); if (b && window.PettyVoucher) window.PettyVoucher.open({ hotel: b.getAttribute('data-hotel') || '' }); });</script>
 <% var BV = !!(typeof currentProperty !== 'undefined' && currentProperty && currentProperty.BUILDING_VIEW); %>
 <div class="fd<%= BV ? ' fd-bv' : '' %>" id="fd">
   <div class="fd-head">
@@ -300,7 +305,7 @@
       <h2 class="fd-title">Dashboard <small><%= (typeof currentProperty !== 'undefined' && currentProperty) ? (currentProperty.DISPLAY_NAME || currentProperty.NAME) : '' %></small></h2>
     </div>
     <div style="display:flex;align-items:center;flex-wrap:wrap;gap:8px;">
-      
+      <button type="button" class="fd-clock fd-rcpt" id="fdReceiptBtn" data-hotel="<%= (typeof currentProperty !== 'undefined' && currentProperty) ? (currentProperty.DISPLAY_NAME || currentProperty.NAME || '') : '' %>" title="Make a receipt to print or save as PDF"><i class="fas fa-receipt"></i> <b>Create receipt</b></button>
       <div class="fd-clock" id="fdClock"><span class="fd-datebtn" id="fdDateBtn" role="button" tabindex="0" title="Pick a date: the building shows how it is planned for that day"><i class="far fa-calendar"></i>&nbsp; <span id="fdDate">&nbsp;</span><input type="date" id="fdPick" tabindex="-1" aria-hidden="true"></span><span><i class="far fa-clock"></i>&nbsp; <b id="fdTime">&nbsp;</b></span></div>
     </div>
   </div>

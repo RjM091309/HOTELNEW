@@ -8,6 +8,12 @@ router.get('/', AgencyController.renderAgencyPage);
 // API endpoint to get agencies data
 router.get('/data', AgencyController.getAgenciesData);
 
+// The totals at the top of the page for a period: agency sales collected, all sales collected, the agencies' share
+router.get('/summary', AgencyController.getSummary);
+
+// One agency's figures for a period in its bookings window: collected, rank among the agencies, share of the agencies' total
+router.get('/standing/:id', AgencyController.getStanding);
+
 // Get bookings for an agency
 router.get('/bookings/:id', AgencyController.getAgencyBookings);
 

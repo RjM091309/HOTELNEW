@@ -161,6 +161,50 @@ class AgencyModel {
     }
   }
 
+  // What was collected from `from` to `to` (both included, by payment day): the Payments page's collected payments
+  // (paymentsModel.getCollectedPayments - same exclusions, so the figures agree), split into those of agency bookings and all.
+  static async salesSummary(from, to, propertyId) {
+    const paymentsModel = require('./paymentsModel');
+    const rows = await paymentsModel.getCollectedPayments((col) => `DATE(${col}) BETWEEN ? AND ?`, [from, to], propertyId);
+    const ids = [...new Set(rows.map((r) => Number(r.BOOKING_ID)).filter(Boolean))];
+    const agencyIds = new Set();
+    if (ids.length) {
+      const agencyRows = await queryDatabasePromise(
+        'SELECT IDNo FROM booking WHERE IDNo IN (?) AND PROPERTY_ID = ? AND AGENCY_ID IS NOT NULL AND AGENCY_ID <> 0', [ids, propertyId]);
+      agencyRows.forEach((r) => agencyIds.add(Number(r.IDNo)));
+    }
+    let agencySales = 0;
+    let allSales = 0;
+    rows.forEach((r) => {
+      const amount = Number(r.AMOUNT_PAID) || 0;
+      allSales += amount;
+      if (agencyIds.has(Number(r.BOOKING_ID))) agencySales += amount;
+    });
+    return { agencySales: Math.round(agencySales * 100) / 100, allSales: Math.round(allSales * 100) / 100 };
+  }
+
+  // What each agency of the property (not deleted) collected in the period, the same payments as salesSummary:
+  // [{ agencyId, sales }] for the agencies that collected something, largest first.
+  static async salesByAgency(from, to, propertyId) {
+    const paymentsModel = require('./paymentsModel');
+    const rows = await paymentsModel.getCollectedPayments((col) => `DATE(${col}) BETWEEN ? AND ?`, [from, to], propertyId);
+    const ids = [...new Set(rows.map((r) => Number(r.BOOKING_ID)).filter(Boolean))];
+    if (!ids.length) return [];
+    const owners = await queryDatabasePromise(
+      `SELECT b.IDNo, b.AGENCY_ID FROM booking b JOIN agency a ON a.IDNo = b.AGENCY_ID AND a.ACTIVE = 1 AND a.PROPERTY_ID = ?
+       WHERE b.IDNo IN (?) AND b.PROPERTY_ID = ?`, [propertyId, ids, propertyId]);
+    const agencyOf = new Map(owners.map((r) => [Number(r.IDNo), Number(r.AGENCY_ID)]));
+    const sales = new Map();
+    rows.forEach((r) => {
+      const agencyId = agencyOf.get(Number(r.BOOKING_ID));
+      if (agencyId) sales.set(agencyId, (sales.get(agencyId) || 0) + (Number(r.AMOUNT_PAID) || 0));
+    });
+    return [...sales.entries()]
+      .map(([agencyId, amount]) => ({ agencyId, sales: Math.round(amount * 100) / 100 }))
+      .filter((a) => a.sales > 0)
+      .sort((a, b) => b.sales - a.sales);
+  }
+
   // Get bookings for a specific agency
   static async getAgencyBookings(agencyId) {
     try {

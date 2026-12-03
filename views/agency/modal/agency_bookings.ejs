@@ -20,6 +20,12 @@
             <div class="ab-agency" id="agency-bookings-agency-name"></div>
           </div>
           <div class="ab-actions">
+            <!-- The period of the figures below and of the list (by check-in); nothing picked = this year's figures, every booking listed -->
+            <div class="date-picker-container ab-day">
+              <input type="text" id="abPickDay" class="date-range-input range-cal-box" placeholder="Pick a day" readonly>
+              <i class="fa fa-calendar-alt date-picker-icon"></i>
+              <button type="button" class="ab-day-clear" id="abPickClear" title="Show every booking (this year's figures)" aria-label="Clear the day" hidden>&times;</button>
+            </div>
             <button type="button" class="btn ab-btn ab-btn-success" id="agency-bulk-pay-selected"><i class="fa fa-check-square-o"></i> Pay now</button>
             <button type="button" class="btn ab-btn ab-btn-primary" id="agency-bulk-pay-all"><i class="fa fa-check"></i> Pay all unpaid</button>
           </div>
@@ -27,23 +33,25 @@
 
         <!-- What is unpaid, and paying several bookings at once (agency.js reads these ids) -->
         <div class="ab-panel" id="agency-bulk-controls">
-          <div class="ab-stats">
-            <div class="ab-stat">
-              <div class="ab-stat-label">Total unpaid</div>
-              <div class="ab-stat-value ab-red" id="agency-bulk-total-unpaid">0.00</div>
+          <div class="ab-stats" id="abStats">
+            <div class="ab-stat" title="Collected from this agency's bookings in the period (as on the Payments page)">
+              <div class="ab-stat-label">Total Sales <span class="ab-period" id="abPeriodText"></span></div>
+              <div class="ab-stat-value" id="abSales">…</div>
             </div>
-            <div class="ab-stat">
-              <div class="ab-stat-label">Selected bookings</div>
-              <div class="ab-stat-value" id="agency-bulk-selected-count">0</div>
+            <div class="ab-stat" title="Still owed on this agency's bookings checking in during the picked period (nothing picked: all it owes)">
+              <div class="ab-stat-label">Balance</div>
+              <div class="ab-stat-value" id="abBalance">…</div>
             </div>
-            <div class="ab-stat">
-              <div class="ab-stat-label">Selected unpaid</div>
-              <div class="ab-stat-value ab-amber" id="agency-bulk-selected-unpaid">0.00</div>
+            <div class="ab-stat" id="abRankBox">
+              <div class="ab-stat-label">Rank / Share</div>
+              <div class="ab-stat-value" id="abRank">…</div>
             </div>
           </div>
 
           <div class="ab-pay">
-            <div class="ab-pay-title"><i class="fa fa-credit-card"></i> Bulk payment</div>
+            <div class="ab-pay-title"><i class="fa fa-credit-card"></i> Bulk payment
+              <span class="ab-pay-sel"><b id="agency-bulk-selected-count">0</b> selected · <b class="ab-amber" id="agency-bulk-selected-unpaid">0.00</b> unpaid</span>
+            </div>
             <div class="ab-pay-grid">
               <div class="ab-field">
                 <label class="ab-label" for="agency-bulk-amount">Amount to pay</label>
@@ -164,6 +172,19 @@
 #agency-bookings-modal .ab-stat-value { font-size: 1.5rem; font-weight: 700; color: var(--ab-text); font-variant-numeric: tabular-nums; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #agency-bookings-modal .ab-red { color: #f87171; }
 #agency-bookings-modal .ab-amber { color: #fbbf24; }
+#agency-bookings-modal .ab-stat { display: flex; flex-direction: column; align-items: center; text-align: center; }
+#agency-bookings-modal .ab-stat-value { font-size: clamp(1.6rem, 1.9vw, 2.1rem); line-height: 1.2; }
+#agency-bookings-modal .ab-period { text-transform: none; letter-spacing: 0; font-weight: 500; }
+#agency-bookings-modal .ab-stats.owes #abBalance { color: #f87171; }
+#agency-bookings-modal .ab-pay-sel { margin-left: auto; font-weight: 500; color: var(--ab-muted); font-variant-numeric: tabular-nums; }
+#agency-bookings-modal .ab-pay-sel b { color: var(--ab-text); }
+#agency-bookings-modal .ab-pay-sel b.ab-amber { color: #fbbf24; }
+/* Pick a day: the Payments page's box (its look is in /css/range-calendar.css), with a × to show every booking again */
+#agency-bookings-modal .ab-day { position: relative; width: 250px; margin: 0; }
+#agency-bookings-modal .ab-day .date-range-input { width: 100%; height: 40px; padding-right: 58px; }
+#agency-bookings-modal .ab-day .date-picker-icon { position: absolute; right: 12px; top: 50%; transform: translateY(-50%); pointer-events: none; color: var(--ab-muted); }
+#agency-bookings-modal .ab-day-clear { position: absolute; right: 32px; top: 50%; transform: translateY(-50%); border: 0; background: transparent; color: var(--ab-muted); font-size: 1.15rem; line-height: 1; padding: 2px 4px; cursor: pointer; }
+#agency-bookings-modal .ab-day-clear:hover { color: #f87171; }
 
 /* Paying */
 #agency-bookings-modal .ab-pay { padding: 16px 18px 18px; }
@@ -291,6 +312,11 @@
 }
 [data-theme="white"] #agency-bookings-modal .ab-red { color: #dc2626; }
 [data-theme="white"] #agency-bookings-modal .ab-amber { color: #d97706; }
+[data-theme="white"] #agency-bookings-modal .ab-pay-sel b.ab-amber { color: #d97706; }
+[data-theme="white"] #agency-bookings-modal .ab-stats.owes #abBalance { color: #dc2626; }
+[data-theme="white"] #agency-bookings-modal .ab-day .date-range-input.range-cal-box { background-color: #fff !important; border-color: #d1d5db !important; color: #111827 !important; }
+[data-theme="white"] #agency-bookings-modal .ab-day .date-range-input.range-cal-box::placeholder { color: #6b7280; }
+[data-theme="white"] #agency-bookings-modal .ab-day .date-range-input.range-cal-box.is-active { border-color: var(--property-accent, #0d6efd) !important; }
 [data-theme="white"] #agency-bookings-modal .pay-option .option-icon { background: rgba(33, 150, 243, 0.12); color: #1976d2; }
 [data-theme="white"] #agency-bookings-modal .pay-option.active .option-icon { background: var(--ab-accent); color: #fff; }
 [data-theme="white"] #agency-bookings-modal .ab-btn-ghost:hover { color: #111827; }

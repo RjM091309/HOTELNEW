@@ -46,6 +46,48 @@ class AgencyController {
     }
   }
 
+  // GET /agency/summary?from=yyyy-mm-dd&to=yyyy-mm-dd -> what was collected in the period (the Payments page's figures):
+  // from the agencies' bookings, from every booking, and the agencies' share of it in percent.
+  static async getSummary(req, res) {
+    try {
+      if (!req.propertyId) return res.status(400).json({ success: false, message: 'No property selected.' });
+      const from = String(req.query.from || '');
+      const to = String(req.query.to || '');
+      const isDay = (d) => /^\d{4}-\d{2}-\d{2}$/.test(d) && !Number.isNaN(new Date(d + 'T00:00:00').getTime());
+      if (!isDay(from) || !isDay(to) || from > to) return res.status(400).json({ success: false, message: 'Pick a valid period.' });
+      const s = await AgencyModel.salesSummary(from, to, req.propertyId);
+      const share = s.allSales > 0 ? Math.round((s.agencySales / s.allSales) * 1000) / 10 : 0;
+      res.json({ success: true, from, to, agencySales: s.agencySales, allSales: s.allSales, share });
+    } catch (error) {
+      console.error('Error reading the agency summary:', error);
+      res.status(500).json({ success: false, message: 'Could not read the totals.' });
+    }
+  }
+
+  // GET /agency/standing/:id?from=yyyy-mm-dd&to=yyyy-mm-dd -> one agency among the others in the period: what it collected,
+  // its rank by that (1 = collected the most; none when it collected nothing) and its share of what all agencies collected.
+  static async getStanding(req, res) {
+    try {
+      if (!req.propertyId) return res.status(400).json({ success: false, message: 'No property selected.' });
+      const agencyId = Number(req.params.id);
+      const from = String(req.query.from || '');
+      const to = String(req.query.to || '');
+      const isDay = (d) => /^\d{4}-\d{2}-\d{2}$/.test(d) && !Number.isNaN(new Date(d + 'T00:00:00').getTime());
+      if (!Number.isInteger(agencyId) || agencyId <= 0) return res.status(400).json({ success: false, message: 'Invalid agency.' });
+      if (!isDay(from) || !isDay(to) || from > to) return res.status(400).json({ success: false, message: 'Pick a valid period.' });
+      const list = await AgencyModel.salesByAgency(from, to, req.propertyId);
+      const total = list.reduce((sum, a) => sum + a.sales, 0);
+      const mine = list.find((a) => a.agencyId === agencyId);
+      const sales = mine ? mine.sales : 0;
+      const rank = mine ? 1 + list.filter((a) => a.sales > sales).length : null;
+      const share = total > 0 ? Math.round((sales / total) * 1000) / 10 : 0;
+      res.json({ success: true, from, to, sales, rank, ranked: list.length, share, agenciesTotal: Math.round(total * 100) / 100 });
+    } catch (error) {
+      console.error('Error reading the agency standing:', error);
+      res.status(500).json({ success: false, message: 'Could not read the totals.' });
+    }
+  }
+
   // Get bookings for a specific agency
   static async getAgencyBookings(req, res) {
     try {

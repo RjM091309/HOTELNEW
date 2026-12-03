@@ -30,10 +30,12 @@ const rowPayable = (row) => (parseFloat(row.dataset.balance || '0') || 0) > 0.00
 document.addEventListener('DOMContentLoaded', function() {
     initializeDataTable();
     initAgencyViews();
+    initAgencySummary();
     loadAgenciesData();
     initializeEventListeners();
     // After paying in the bookings window, the agency's figures (list and card) are worked out again.
     $('#agency-bookings-modal').on('hidden.bs.modal', function () {
+        resetAbPeriod();   // the next agency opens on this year's figures and every booking
         if (!currentAgencyId) return;
         const row = agenciesDataTable ? agenciesDataTable.row(`[data-id="${currentAgencyId}"]`).node() : null;
         computeAgencyBalance(currentAgencyId, row);
@@ -98,6 +100,7 @@ function populateTableWithData(agencies) {
     // The grid view shows the same agencies as cards.
     agencyList = agencies || [];
     renderAgencyGrid();
+    scheduleAgencySummary();
     if (!agenciesDataTable) return;
     
     agenciesDataTable.clear();
@@ -261,6 +264,7 @@ function deleteAgency(agencyId) {
                 }
                 agencyList = agencyList.filter((a) => String(a.IDNo) !== String(agencyId));
                 renderAgencyGrid();
+                scheduleAgencySummary();
                 showSuccess('Agency deleted successfully!');
             } else {
                 showError(data.message || 'Error deleting agency.');
@@ -573,6 +577,9 @@ function fetchAgencyBookings(agencyId, agencyName) {
     currentAgencyId = agencyId;
     currentAgencyName = agencyName;
     initializeBulkControls();
+    initAbPeriod();
+    abBalancesReady = false;
+    refreshAbFigures();
 
     const tbody = document.querySelector('#agency-bookings-table tbody');
     if (tbody) {
@@ -628,8 +635,10 @@ function renderAgencyBookings(bookings) {
             const guest = escHtml(b.CUSTOMER_NAME || '-');
             const room = escHtml(b.ROOM_NUMBER || '-');
             const conf = escHtml(b.CONFIRMATION_NUMBER || '-');
+            const inDate = b.CHECK_IN_DATE ? new Date(b.CHECK_IN_DATE) : null;
+            const checkInDay = inDate && !isNaN(inDate) ? agencyYmd(inDate) : '';
             return `
-                <tr class="booking-row-clickable" data-booking-id="${escHtml(b.bookingId)}" data-payment-status="${escHtml((b.PAYMENT_STATUS || '').toLowerCase())}" data-booking-status="${escHtml((b.BOOKING_STATUS || '').toLowerCase())}">
+                <tr class="booking-row-clickable" data-booking-id="${escHtml(b.bookingId)}" data-check-in="${escHtml(checkInDay)}" data-payment-status="${escHtml((b.PAYMENT_STATUS || '').toLowerCase())}" data-booking-status="${escHtml((b.BOOKING_STATUS || '').toLowerCase())}">
                     <td class="text-center">
                       <input type="checkbox" class="form-check-input booking-select" data-booking-id="${escHtml(b.bookingId)}">
                     </td>
@@ -674,6 +683,7 @@ function renderAgencyBookings(bookings) {
 
     // After rendering, fetch billing/payments to fill totals & balances
     enrichAgencyBookingsWithBilling(hasData ? bookings : []);
+    if (!hasData) { abBalancesReady = true; refreshAbFigures(); }
 }
 
 // Helpers for status badges
@@ -715,6 +725,8 @@ function enrichAgencyBookingsWithBilling(bookings) {
             const balanceCell = row.querySelector('.booking-balance');
             setPaymentsButton(row, payments || []);
             row.dataset.balance = balance != null ? balance : '';
+            // The days it was paid (local), for Pick a day's list
+            row.dataset.paidDays = (payments || []).map((p) => (p.PAYMENT_DATE ? new Date(p.PAYMENT_DATE) : null)).filter((d) => d && !isNaN(d)).map(agencyYmd).join(',');
             const paymentStatusText = (row.dataset.paymentStatus || '').toLowerCase();
             if (totalCell) totalCell.textContent = total != null ? formatNumberPlain(total) : '-';
             if (balanceCell) {
@@ -735,6 +747,9 @@ function enrichAgencyBookingsWithBilling(bookings) {
             }
         });
         updateBulkSummary();
+        abBalancesReady = true;
+        if (abPeriod && agencyBookingsTable) agencyBookingsTable.draw(false);   // the paid days are known now
+        refreshAbFigures();
     });
 }
 
@@ -943,9 +958,9 @@ function getSelectedBookingIds() {
 
 function getUnpaidBookingIds() {
     const ids = [];
-    // Every page, not only the one shown; never a cancelled or paid booking.
+    // Every page, not only the one shown; never a cancelled or paid booking; with a day picked, only the bookings of that period.
     allBookingRows().forEach(row => {
-        if (rowPayable(row)) {
+        if (rowPayable(row) && inAbPeriod(row)) {
             const bookingId = parseInt(row.getAttribute('data-booking-id'), 10);
             if (Number.isInteger(bookingId)) ids.push(bookingId);
         }
@@ -1242,16 +1257,21 @@ function agencyFigures(agencyId, fresh = false) {
             let billed = 0;
             let balance = 0;
             let unpaid = 0;
-            results.forEach((r) => {
+            const owed = [];   // each booking's balance and check-in day (local), for Total Balance at the top of the page
+            results.forEach((r, i) => {
                 const total = parseFloat(r.total);
                 const bal = parseFloat(r.balance);
                 if (!isNaN(total)) billed += total;
+                if (!isNaN(bal) && bal > 0.0001) {
+                    const inDate = open[i].CHECK_IN_DATE ? new Date(open[i].CHECK_IN_DATE) : null;
+                    if (inDate && !isNaN(inDate)) owed.push({ day: agencyYmd(inDate), balance: bal });
+                }
                 if (!isNaN(bal)) {
                     balance += bal;
                     if (bal > 0.0001) unpaid += 1;
                 }
             });
-            return { bookings: all.length, billed, paid: Math.max(0, billed - balance), balance, unpaid };
+            return { bookings: all.length, billed, paid: Math.max(0, billed - balance), balance, unpaid, owed };
         })
         .catch(() => null);
     agencyFiguresCache[agencyId] = work;
@@ -1269,6 +1289,7 @@ function computeAgencyBalance(agencyId, rowNode) {
             if (cell) agenciesDataTable.cell(cell).invalidate('dom');
         }
         updateAgencyCard(agencyId, f);
+        scheduleAgencySummary();
     });
 }
 
@@ -1371,6 +1392,203 @@ function updateAgencyCard(agencyId, f) {
     set('.ag-count', `${f.bookings} booking${f.bookings === 1 ? '' : 's'}`);
     card.classList.toggle('owes', f.balance > 0.0001);
     card.classList.toggle('has-paid', f.paid > 0.0001);
+}
+
+// ========================================
+// TOP OF THE PAGE: Total Sales, Total Balance, Share - for the period picked on the calendar box (this month at first)
+// ========================================
+// Total Sales = what was collected from the agencies' bookings in the period (by payment day; the Payments page's
+//               collected payments, so the figures agree there).
+// Share       = that, out of what was collected from every booking in the period (agency, walk-in, OTA, ...), in percent.
+// Total Balance = what the agencies' bookings checking in during the period still owe (the cards' balances).
+
+function agencyYmd(d) {
+    return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+}
+function agencyThisMonth() {
+    const now = new Date();
+    return { kind: 'month', from: agencyYmd(new Date(now.getFullYear(), now.getMonth(), 1)), to: agencyYmd(new Date(now.getFullYear(), now.getMonth() + 1, 0)) };
+}
+
+let agencyPeriod = agencyThisMonth();
+let agencySummaryTimer = null;
+let agencySummaryRun = 0;
+
+function initAgencySummary() {
+    // The Payments page's calendar (range-calendar.js): a day, a range or a whole month. Future days allowed (bookings ahead).
+    if (document.getElementById('agPickDay') && typeof window.RangeCalendar === 'function' && typeof window.flatpickr === 'function') {
+        const cal = window.RangeCalendar('#agPickDay', {
+            maxDate: null,
+            onPick: (pick) => {
+                agencyPeriod = { kind: pick.kind, from: pick.from, to: pick.to };
+                scheduleAgencySummary();
+            }
+        });
+        if (cal) cal.set(agencyPeriod);   // the box says the month shown at first
+    }
+}
+
+function scheduleAgencySummary() {
+    clearTimeout(agencySummaryTimer);
+    agencySummaryTimer = setTimeout(refreshAgencySummary, 150);
+}
+
+function refreshAgencySummary() {
+    const run = ++agencySummaryRun;
+    const { from, to } = agencyPeriod;
+    const set = (id, text) => { const el = document.getElementById(id); if (el) el.textContent = text; };
+    const box = document.getElementById('agSummary');
+    set('agSumSales', '…');
+    set('agSumBalance', '…');
+    set('agShareVal', '…');
+
+    const sales = fetch(`/agency/summary?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`, { credentials: 'same-origin' })
+        .then((r) => r.json())
+        .catch(() => null);
+    const balances = Promise.all(agencyList.map((a) => agencyFigures(a.IDNo)));
+
+    Promise.all([sales, balances]).then(([s, all]) => {
+        if (run !== agencySummaryRun) return;   // a newer period is on its way
+        if (s && s.success) {
+            set('agSumSales', formatNumberPlain(s.agencySales));
+            set('agShareVal', `${Number(s.share).toLocaleString('en-US', { maximumFractionDigits: 1 })}%`);
+            const shareBox = document.getElementById('agShareBox');
+            if (shareBox) shareBox.title = `Agencies ${formatNumberPlain(s.agencySales)} of ${formatNumberPlain(s.allSales)} collected from all bookings`;
+        } else {
+            set('agSumSales', '-');
+            set('agShareVal', '-');
+        }
+        let balance = 0;
+        let missing = false;
+        all.forEach((f) => {
+            if (!f) { missing = true; return; }
+            (f.owed || []).forEach((o) => { if (o.day >= from && o.day <= to) balance += o.balance; });
+        });
+        set('agSumBalance', formatNumberPlain(balance) + (missing ? '*' : ''));
+        if (box) {
+            box.classList.toggle('owes', balance > 0.0001);   // red, as an agency card that is owed
+            box.title = missing ? '* Some agencies could not be read; reload the page.' : '';
+        }
+    });
+}
+
+// ========================================
+// THE BOOKINGS WINDOW'S FIGURES (one agency) AND ITS PICK A DAY
+// ========================================
+// Pick a day (the Payments page's calendar): a day, a range or a month. It sets the figures' period and lists only the bookings
+// checking in or paid during it (what makes its Balance and its Total Sales). Nothing picked: this year's sales and rank, all it
+// still owes, every booking listed.
+// Total Sales  = collected from this agency's bookings in the period (as the page's Total Sales).
+// Balance      = what this agency's bookings checking in during the period still owe (cancelled ones left out); nothing picked: all of it.
+// Rank / Share = its place among the agencies by Total Sales (1 = the most) and its part of what all agencies collected.
+
+let abPeriod = null;
+let abCal = null;
+let abBalancesReady = false;
+let abFiguresRun = 0;
+let abFilterAdded = false;
+
+function abThisYear() {
+    const y = new Date().getFullYear();
+    return { kind: 'range', from: `${y}-01-01`, to: `${y}-12-31` };
+}
+
+/** A booking row is in the picked period: it checks in, or was paid, during it (always, when nothing is picked). */
+function inAbPeriod(row) {
+    if (!abPeriod) return true;
+    const inside = (day) => Boolean(day) && day >= abPeriod.from && day <= abPeriod.to;
+    if (inside(row.getAttribute('data-check-in') || '')) return true;
+    return String(row.dataset.paidDays || '').split(',').some(inside);
+}
+
+function initAbPeriod() {
+    // The list shows only the picked period's bookings (DataTables runs this for every table: only the bookings window's rows count).
+    if (!abFilterAdded && window.jQuery && $.fn.dataTable) {
+        abFilterAdded = true;
+        $.fn.dataTable.ext.search.push(function (settings, _data, dataIndex) {
+            if (!settings.nTable || settings.nTable.id !== 'agency-bookings-table' || !abPeriod) return true;
+            const row = settings.aoData[dataIndex] && settings.aoData[dataIndex].nTr;
+            return row ? inAbPeriod(row) : true;
+        });
+    }
+    if (abCal || !document.getElementById('abPickDay') || typeof window.RangeCalendar !== 'function' || typeof window.flatpickr !== 'function') return;
+    abCal = window.RangeCalendar('#abPickDay', {
+        maxDate: null,   // bookings ahead can be picked
+        onPick: (pick) => setAbPeriod({ kind: pick.kind, from: pick.from, to: pick.to })
+    });
+    document.getElementById('abPickClear')?.addEventListener('click', () => {
+        if (abCal) abCal.clear();
+        setAbPeriod(null);
+    });
+}
+
+function setAbPeriod(period) {
+    abPeriod = period;
+    const clear = document.getElementById('abPickClear');
+    if (clear) clear.hidden = !period;
+    // A booking left out of the list is not paid by "Pay now": its tick goes.
+    allBookingRows().forEach((row) => {
+        const cb = row.querySelector('.booking-select');
+        if (cb && cb.checked && !inAbPeriod(row)) cb.checked = false;
+    });
+    const all = document.getElementById('agency-bulk-check-all');
+    if (all) all.checked = false;
+    if (agencyBookingsTable) agencyBookingsTable.draw();
+    updateBulkSummary();
+    refreshAbFigures();
+}
+
+function resetAbPeriod() {
+    abPeriod = null;
+    if (abCal) abCal.clear();
+    const clear = document.getElementById('abPickClear');
+    if (clear) clear.hidden = true;
+}
+
+function refreshAbFigures() {
+    const agencyId = currentAgencyId;
+    if (!agencyId) return;
+    const run = ++abFiguresRun;
+    const { from, to } = abPeriod || abThisYear();
+    const set = (id, text) => { const el = document.getElementById(id); if (el) el.textContent = text; };
+    set('abPeriodText', abPeriod ? '' : `(${from.slice(0, 4)})`);
+    set('abSales', '…');
+    set('abRank', '…');
+    set('abBalance', abBalancesReady ? '' : '…');
+
+    // Balance: the list's own balances (already worked out for its rows).
+    if (abBalancesReady) {
+        let balance = 0;
+        allBookingRows().forEach((row) => {
+            const bal = parseFloat(row.dataset.balance || '0') || 0;
+            const day = row.getAttribute('data-check-in') || '';
+            const inPeriod = !abPeriod || (day && day >= from && day <= to);   // nothing picked: all it still owes (as its card)
+            if (bal > 0.0001 && !isCancelledStatus(row.dataset.bookingStatus) && inPeriod) balance += bal;
+        });
+        set('abBalance', formatNumberPlain(balance));
+        document.getElementById('abStats')?.classList.toggle('owes', balance > 0.0001);
+    }
+
+    fetch(`/agency/standing/${encodeURIComponent(agencyId)}?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`, { credentials: 'same-origin' })
+        .then((r) => r.json())
+        .catch(() => null)
+        .then((s) => {
+            if (run !== abFiguresRun || agencyId !== currentAgencyId) return;   // a newer period or another agency
+            const box = document.getElementById('abRankBox');
+            if (!s || !s.success) {
+                set('abSales', '-');
+                set('abRank', '-');
+                return;
+            }
+            const pct = `${Number(s.share).toLocaleString('en-US', { maximumFractionDigits: 1 })}%`;
+            set('abSales', formatNumberPlain(s.sales));
+            set('abRank', s.rank ? `#${s.rank} / ${pct}` : `— / ${pct}`);
+            if (box) {
+                box.title = s.rank
+                    ? `Rank ${s.rank} of ${s.ranked} agencies that collected in the period · ${formatNumberPlain(s.sales)} of ${formatNumberPlain(s.agenciesTotal)} collected by all agencies`
+                    : 'Nothing collected from this agency in the period';
+            }
+        });
 }
 
 function fetchBillingAndPayments(bookingId) {
