@@ -1,8 +1,10 @@
 // The Analytics page's data (views/telegram/analytics.ejs): one call per period shown.
 //   GET /telegram/analytics/data?from=&to=&prevFrom=&prevTo=[&roomsFrom=&roomsTo=][&all=1]   (yyyy-mm-dd)
 // from..to is the period shown, prevFrom..prevTo the one before (the cards compare with it). Sales and expenses cover
-// prevFrom..to; bookings cover the period, the next 7 nights (tonight, the week ahead) and roomsFrom..roomsTo (the Room
-// Revenue card's own week / month / year), plus every bill still owed; cancellations cover the period.
+// prevFrom..to; bookings cover prevFrom..to (occupancy, ADR and RevPAR against the period before), the next 7 nights and
+// roomsFrom..roomsTo when sent, plus every bill still owed; cancellations cover the period.
+// All properties: each property comes with its own rooms (its occupancy). roomTypes: the rooms that can be sold of each
+// room type (the page also takes it as the sign that this server sends the above).
 // &all=1 (Analytics of All properties): the same figures for every property this account may see, put together; each
 // room is shown with its property's initials (CC 418) so rooms of different properties never mix.
 const analyticsModel = require('../models/analyticsModel');
@@ -27,7 +29,7 @@ async function figuresOf(propertyId, w) {
     analyticsModel.cancellations(w.from, w.to, propertyId),
     analyticsModel.rooms(propertyId)
   ]);
-  return { sales, expenses, bookings: booked.bookings, unpaid: booked.unpaid, cancellations, rooms: rooms.total, closedRooms: rooms.closed };
+  return { sales, expenses, bookings: booked.bookings, unpaid: booked.unpaid, cancellations, rooms: rooms.total, closedRooms: rooms.closed, roomTypes: rooms.types };
 }
 
 // A property's initials for its rooms (MAIN STAY HOTEL -> MS, CLARK CENTRAL HOTEL -> CC, POOL VILLA -> PV).
@@ -53,7 +55,7 @@ const AnalyticsController = {
       }
       const today = analyticsModel.ymd(new Date());
       const ahead = addDays(today, 7);
-      const first = [from, today].concat(hasRooms ? [roomsFrom] : []).sort()[0];
+      const first = [prevFrom, from, today].concat(hasRooms ? [roomsFrom] : []).sort()[0];
       const last = [to, ahead].concat(hasRooms ? [roomsTo] : []).sort().pop();
 
       const w = { from, to, prevFrom, first, last };
@@ -64,16 +66,21 @@ const AnalyticsController = {
       // every property of this account (the same list as the All properties page)
       const properties = (await PropertyModel.getAllActive()).filter((p) => !req.allowedPropertyIds || req.allowedPropertyIds.includes(p.IDNo));
       const parts = await Promise.all(properties.map((p) => figuresOf(p.IDNo, w)));
-      const out = { success: true, today, sales: [], expenses: [], bookings: [], unpaid: [], cancellations: [], rooms: 0, closedRooms: [] };
+      const out = { success: true, today, sales: [], expenses: [], bookings: [], unpaid: [], cancellations: [], rooms: 0, closedRooms: [], roomTypes: {} };
       parts.forEach((f, i) => {
         const p = properties[i], tag = tagOf(p);
         const mark = (x) => Object.assign(x, { property: p.CODE, room: x.room ? tag + ' ' + x.room : x.room });
         ['sales', 'expenses', 'bookings', 'unpaid', 'cancellations'].forEach((k) => { out[k] = out[k].concat(f[k].map(mark)); });
         out.rooms += f.rooms;
         out.closedRooms = out.closedRooms.concat(f.closedRooms.map((r) => tag + ' ' + r));
+        Object.keys(f.roomTypes).forEach((k) => { out.roomTypes[k] = (out.roomTypes[k] || 0) + f.roomTypes[k]; });
       });
       out.unpaid.sort((a, b) => b.balance - a.balance);
-      out.properties = properties.map((p) => ({ code: p.CODE, name: p.DISPLAY_NAME || p.NAME, tag: tagOf(p), color: p.COLOR || '', logo: OverviewModel.logoOf(p.CODE) }));
+      // each property's own rooms (a property picked on the page: its occupancy, ADR and RevPAR alone)
+      out.properties = properties.map((p, i) => ({
+        code: p.CODE, name: p.DISPLAY_NAME || p.NAME, tag: tagOf(p), color: p.COLOR || '', logo: OverviewModel.logoOf(p.CODE),
+        rooms: parts[i].rooms, closedRooms: parts[i].closedRooms.map((r) => tagOf(p) + ' ' + r), roomTypes: parts[i].roomTypes
+      }));
       res.json(out);
     } catch (err) {
       console.error('Error loading analytics:', err);

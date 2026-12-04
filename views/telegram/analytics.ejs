@@ -296,6 +296,18 @@
   .an-change b { display: inline-block; padding: 1px 6px; border-radius: 6px; font-weight: 700; }
   .an-change--good b { background: var(--an-good-bg); color: var(--an-good); }
   .an-change--bad b { background: var(--an-bad-bg); color: var(--an-bad); }
+  /* A property card is a button: it shows only that property on the trend chart (again: every property) */
+  .an-prop[data-an-prop] { cursor: pointer; transition: transform .15s ease, box-shadow .15s ease, opacity .2s ease, border-color .2s ease; }
+  .an-prop[data-an-prop]:hover { transform: translateY(-2px); }
+  .an-prop[data-an-prop]:focus-visible { outline: 2px solid var(--c); outline-offset: 3px; }
+  .an-prop.is-active { border-color: var(--c); box-shadow: 0 0 0 2px color-mix(in srgb, var(--c) 55%, transparent), 0 18px 40px -18px rgba(0, 0, 0, .55); }
+  .an-prop.is-dim { opacity: .55; }
+  .an-prop.is-dim:hover { opacity: .85; }
+  .an-sub__clear { margin-left: 6px; padding: 0; border: 0; background: none; color: #3b82f6; font: inherit; font-weight: 600; cursor: pointer; }
+  .an-sub__clear:hover { text-decoration: underline; }
+  .an-table tbody tr[data-an-drill] { cursor: pointer; }
+  .an-table tbody tr[data-an-drill]:hover { background: var(--an-hover); }
+  .an-dot { display: inline-block; width: 9px; height: 9px; margin-right: 8px; border-radius: 50%; vertical-align: middle; }
 
   /* ---------- trend chart ---------- */
   .an-trend { margin-top: 20px; }
@@ -443,6 +455,8 @@
   // viewer's clock (a browser in another time zone, or set wrong, would open on another month).
   // ?all=1: every property together (rooms come as "CC 418"; a booking opens in its own property)
   var ALL = document.getElementById('analyticsPane').getAttribute('data-all') === '1';
+  // Analytics of all the properties has its own tab: the All properties page's "Analytics" button comes back to it
+  if (ALL) { try { window.name = 'hotel_tab:/analytics-all'; } catch (e) { /* that button then opens a new tab */ } }
   var SERVER_TODAY = (function () { var k = document.getElementById('analyticsPane').getAttribute('data-today') || ''; return /^\d{4}-\d{2}-\d{2}$/.test(k) ? k : ''; })();
   var anchor = SERVER_TODAY ? new Date(SERVER_TODAY + 'T00:00:00') : new Date();
   // Charts and bars grow in (not when only the light / dark theme changed, nor with the device's "reduce motion").
@@ -451,6 +465,8 @@
   var loadSeq = 0;
   var charts = {};
   var hiddenTypes = {};
+  // All properties: the property card clicked (its code) - the trend chart then shows that property only. null: all of them.
+  var focusProp = null;
 
   // ---------- small helpers ----------
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
@@ -589,13 +605,18 @@
         points.push({ label: period === 'weekly' ? DAYS[d.getDay()] : String(d.getDate()), from: k, to: k, dow: d.getDay() });
       }
     }
+    // The trend chart: every property, or only the property whose card was clicked (a property no longer listed: all)
+    if (focusProp && !byProperty.some(function (p) { return p.code === focusProp; })) focusProp = null;
+    var focus = focusProp ? byProperty.filter(function (p) { return p.code === focusProp; })[0] : null;
+    var ofFocus = function (x) { return !focus || x.property === focus.code; };
+    var trendSales = salesNow.filter(ofFocus), trendExp = expNow.filter(ofFocus);
     points.forEach(function (p) {
-      p.sales = sum(inRange(salesNow, p.from, p.to), function (x) { return x.amount; });
-      p.expenses = sum(inRange(expNow, p.from, p.to), function (x) { return x.amount; });
+      p.sales = sum(inRange(trendSales, p.from, p.to), function (x) { return x.amount; });
+      p.expenses = sum(inRange(trendExp, p.from, p.to), function (x) { return x.amount; });
     });
     var lastDay = c.to < t ? c.to : t;
     var daysSoFar = c.from > t ? 0 : daysBetween(c.from, lastDay) + 1;
-    var dailyAverage = daysSoFar ? sum(inRange(salesNow, c.from, lastDay), function (x) { return x.amount; }) / daysSoFar : null;
+    var dailyAverage = daysSoFar ? sum(inRange(trendSales, c.from, lastDay), function (x) { return x.amount; }) / daysSoFar : null;
 
     // Tonight: rooms with a guest tonight (in house or arriving), the ones blocked (a maintenance block, or a room that cannot
     // be sold: Out of order / Tenant) and what is left to sell.
@@ -675,7 +696,7 @@
     });
     types = Object.keys(types).map(function (k) { return types[k]; }).sort(function (a, b) { return b.total - a.total; });
 
-    return { c: c, totals: totals, byProperty: byProperty, points: points, dailyAverage: dailyAverage, tonight: tonight, ahead: ahead, unpaid: unpaid, cancel: cancel,
+    return { c: c, totals: totals, byProperty: byProperty, focus: focus, points: points, dailyAverage: dailyAverage, tonight: tonight, ahead: ahead, unpaid: unpaid, cancel: cancel,
              byMethod: byMethod, byCat: byCat, bySource: bySource, arrivals: arrivals, types: types, lastNight: lastNight, salesNow: salesNow, expNow: expNow };
   }
 
@@ -737,7 +758,10 @@
       var color = /^#[0-9a-f]{3,8}$/i.test(String(p.color || '')) ? p.color : '#8b5cf6';
       var margin = p.now.sales ? (p.now.profit / p.now.sales) * 100 : null;
       var marginText = margin == null ? '' : '<span class="an-prop__margin"' + (margin < 0 ? ' style="color:' + LOSS + '"' : '') + '>' + esc(margin.toFixed(1)) + '% margin</span>';
-      return '<div class="an-prop" style="--c:' + color + '" data-code="' + esc(p.code) + '">' +
+      var on = focusProp === p.code;
+      return '<div class="an-prop' + (on ? ' is-active' : focusProp ? ' is-dim' : '') + '" style="--c:' + color + '" data-code="' + esc(p.code) + '"' +
+        ' data-an-prop="' + esc(p.code) + '" role="button" tabindex="0" aria-pressed="' + on + '"' +
+        ' title="' + esc(on ? 'Show every property on the trend chart' : 'Show only ' + p.name + ' on the trend chart') + '">' +
         '<div class="an-prop__head">' + (p.logo ? '<div class="an-prop__emblem"><img class="an-prop__logo" src="' + esc(p.logo) + '" alt=""></div>' : '') +
         '<span class="an-prop__name">' + esc(p.name) + '</span><span class="an-prop__tag">' + esc(String(p.code || '').replace(/_/g, ' ')) + '</span></div>' +
         '<div class="an-prop__grid">' +
@@ -817,19 +841,56 @@
     }); });
   }
 
+  // ---------- trend chart scale (as resto-admin's Overall Performance Trend) ----------
+  // Two panes of equal height on one axis from -1 to 1: sales above the zero line on their own scale, expenses below on
+  // theirs (a day's expenses do not flatten the sales bars, nor the other way round). Each pane's top is a round figure;
+  // the biggest expense reaches about two thirds of its pane.
+  var TREND_TICKS = [1, 0.5, 0, -1 / 3, -2 / 3, -1];
+  function niceMax(v) {
+    if (!(v > 0)) return 1000;
+    var mag = Math.pow(10, Math.floor(Math.log10(v)));
+    var steps = [1, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10];
+    for (var i = 0; i < steps.length; i++) if (steps[i] * mag >= v - 1e-9) return steps[i] * mag;
+    return 10 * mag;
+  }
+  function trendScale(pts) {
+    var maxSales = Math.max.apply(null, [0].concat(pts.map(function (p) { return p.sales; })));
+    var maxExp = Math.max.apply(null, [0].concat(pts.map(function (p) { return p.expenses; })));
+    // expenses: three round steps (its ticks are at a third, two thirds and the whole of its pane)
+    return { sales: niceMax(maxSales), expenses: niceMax(maxExp * 1.5 / 3) * 3 };
+  }
+  function trendTick(v, scale) {
+    if (!v) return '₱0';
+    return short(v > 0 ? v * scale.sales : -v * scale.expenses);
+  }
+
+  function propName(code) {
+    var p = ((window.__anLast && window.__anLast.byProperty) || []).filter(function (x) { return x.code === code; })[0];
+    return p ? p.name : String(code || '');
+  }
+  function trendSub(f) {
+    var el = document.getElementById('anTrendSub');
+    if (!ALL) { el.textContent = 'Click a sales or expenses bar to break it down'; return; }
+    if (!f.focus) { el.textContent = 'Click a sales or expenses bar to break it down by property · click a property card to show only it'; return; }
+    el.innerHTML = '<b>' + esc(f.focus.name) + '</b> only · click a sales or expenses bar to break it down' +
+      '<button type="button" class="an-sub__clear" data-an-prop-clear>Show every property</button>';
+  }
+
   function drawTrend(f, animate) {
     var pts = f.points, t = f.c.today;
+    trendSub(f);
     document.getElementById('anDailyAvg').textContent = f.dailyAverage == null ? '' : 'Daily Average : ' + money(f.dailyAverage);
     var has = pts.some(function (p) { return p.sales !== 0 || p.expenses !== 0; });
     document.getElementById('anTrendEmpty').hidden = has;
     var tick = css('--an-faint'), strong = css('--an-ink'), grid = css('--an-line');
+    var scale = trendScale(pts);
     var cfg = {
       type: 'bar',
       data: {
         labels: pts.map(function (p) { return p.label; }),
         datasets: [
-          { label: 'Sales', data: pts.map(function (p) { return p.sales; }), backgroundColor: SALES, borderRadius: 6, maxBarThickness: period === 'monthly' ? 16 : 36, stack: 's' },
-          { label: 'Expenses', data: pts.map(function (p) { return -p.expenses; }), backgroundColor: EXPENSES, borderRadius: 6, maxBarThickness: period === 'monthly' ? 16 : 36, stack: 's' }
+          { label: 'Sales', data: pts.map(function (p) { return p.sales > 0 ? Math.min(p.sales / scale.sales, 1) : null; }), backgroundColor: SALES, borderRadius: 6, maxBarThickness: period === 'monthly' ? 16 : 36, stack: 's' },
+          { label: 'Expenses', data: pts.map(function (p) { return p.expenses > 0 ? -Math.min(p.expenses / scale.expenses, 1) : null; }), backgroundColor: EXPENSES, borderRadius: 6, maxBarThickness: period === 'monthly' ? 16 : 36, stack: 's' }
         ]
       },
       options: {
@@ -840,7 +901,7 @@
             mode: 'index', intersect: false,
             callbacks: {
               title: function (items) { var p = pts[items[0].dataIndex]; return period === 'yearly' ? parse(p.from).toLocaleDateString('en-US', { month: 'long', year: 'numeric' }) : parse(p.from).toLocaleDateString('en-US', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }); },
-              label: function (item) { return ' ' + item.dataset.label + ': ' + money(Math.abs(item.raw)); },
+              label: function (item) { var p = pts[item.dataIndex]; return ' ' + item.dataset.label + ': ' + money(item.datasetIndex === 0 ? p.sales : p.expenses); },
               footer: function (items) { var p = pts[items[0].dataIndex]; return 'Profit: ' + money(p.sales - p.expenses); }
             }
           }
@@ -849,14 +910,20 @@
           x: { stacked: true, grid: { display: false },
                ticks: { autoSkip: false, maxRotation: 0, font: function (ctx) { var p = pts[ctx.index]; return { size: 11, weight: p && (p.dow === 0 || p.dow === 6 || (p.from === t && p.to === t)) ? '800' : '500' }; },
                         color: function (ctx) { var p = pts[ctx.index]; if (!p) return tick; if (p.from === t && p.to === t) return strong; return p.dow === 6 ? '#ef4444' : p.dow === 0 ? '#22c55e' : tick; } } },
-          y: { stacked: true, grid: { color: grid },
-               ticks: { font: { size: 11, weight: '600' }, callback: function (v) { return short(Math.abs(v)); }, color: function (ctx) { var v = ctx.tick && ctx.tick.value; return v < 0 ? EXPENSES : v > 0 ? SALES : tick; } } }
+          y: { stacked: true, min: -1, max: 1, grid: { color: grid },
+               afterBuildTicks: function (axis) { axis.ticks = TREND_TICKS.map(function (v) { return { value: v }; }); },
+               ticks: { font: { size: 11, weight: '600' }, callback: function (v) { return trendTick(v, scale); }, color: function (ctx) { var v = ctx.tick && ctx.tick.value; return v < 0 ? EXPENSES : v > 0 ? SALES : tick; } } }
         },
         onClick: function (evt, els) {
           if (!els.length) return;
           var p = pts[els[0].index];
-          if (els[0].datasetIndex === 0) showSales(period === 'yearly' ? parse(p.from).toLocaleDateString('en-US', { month: 'long', year: 'numeric' }) : fmtDay(p.from, true), p.from, p.to, null);
-          else showExpenses(period === 'yearly' ? parse(p.from).toLocaleDateString('en-US', { month: 'long', year: 'numeric' }) : fmtDay(p.from, true), p.from, p.to, null);
+          var metric = els[0].datasetIndex === 0 ? 'sales' : 'expenses';
+          var title = period === 'yearly' ? parse(p.from).toLocaleDateString('en-US', { month: 'long', year: 'numeric' }) : fmtDay(p.from, true);
+          // All properties, none picked: first the figure of each property (a property then opens its own breakdown)
+          if (ALL && !f.focus) { showPropBreakdown(metric, title, p.from, p.to); return; }
+          var prop = f.focus ? f.focus.code : null;
+          if (metric === 'sales') showSales(title, p.from, p.to, null, prop);
+          else showExpenses(title, p.from, p.to, null, prop);
         },
         onHover: function (evt, els) { evt.native.target.style.cursor = els.length ? 'pointer' : 'default'; }
       }
@@ -1043,9 +1110,10 @@
   function table(head, rows, foot) {
     return '<div class="an-unpaid__wrap" style="max-height:60vh"><table class="an-table" style="min-width:600px"><thead><tr>' + head + '</tr></thead><tbody>' + rows + '</tbody>' + (foot ? '<tfoot><tr>' + foot + '</tr></tfoot>' : '') + '</table></div>';
   }
-  function showSales(title, a, b, methods) {
+  // prop (All properties): only that property's payments / expenses, its name in the heading
+  function showSales(title, a, b, methods, prop) {
     var f = window.__anLast;
-    var rows = inRange(data.sales, a, b).filter(function (x) { return !methods || methods[x.method]; }).sort(function (x, y) { return (x.day + x.time) < (y.day + y.time) ? -1 : 1; });
+    var rows = inRange(data.sales, a, b).filter(function (x) { return (!methods || methods[x.method]) && (!prop || x.property === prop); }).sort(function (x, y) { return (x.day + x.time) < (y.day + y.time) ? -1 : 1; });
     var byM = {};
     rows.forEach(function (x) { var l = methodLabel(x.method); byM[l] = (byM[l] || 0) + x.amount; });
     var chips = Object.keys(byM).map(function (l) { return '<span class="an-chip">' + esc(l) + '<b>' + money(byM[l]) + '</b></span>'; }).join('');
@@ -1054,17 +1122,50 @@
           rows.map(function (x) { return '<tr><td>' + esc(fmtDay(x.day)) + ' ' + esc(x.time) + '</td><td>' + esc(x.guest) + '</td><td>' + esc(x.room) + '</td><td>' + esc(x.code) + '</td><td>' + esc(methodLabel(x.method)) + '</td><td class="r">' + money(x.amount) + '</td></tr>'; }).join(''),
           '<td colspan="5">Total</td><td class="r">' + money(sum(rows, function (x) { return x.amount; })) + '</td>')
       : '<p class="an-empty">No payments.</p>';
-    openModal(methods ? title : 'Sales breakdown', methods ? 'Payments · ' + f.c.label : title, body);
+    openModal(methods ? title : 'Sales breakdown' + (prop ? ' · ' + propName(prop) : ''), methods ? 'Payments · ' + f.c.label : title, body);
   }
-  function showExpenses(title, a, b, category) {
+  function showExpenses(title, a, b, category, prop) {
     var f = window.__anLast;
-    var rows = inRange(data.expenses, a, b).filter(function (x) { return !category || (x.main || UNCATEGORIZED) === category; });
+    var rows = inRange(data.expenses, a, b).filter(function (x) { return (!category || (x.main || UNCATEGORIZED) === category) && (!prop || x.property === prop); });
     var body = rows.length
       ? table('<th>Date</th><th>Category</th><th>Company / Description</th><th class="r">Amount</th>',
           rows.map(function (x) { return '<tr><td>' + esc(fmtDay(x.day)) + '</td><td>' + esc((x.main || UNCATEGORIZED) + (x.sub ? ' › ' + x.sub : '')) + '</td><td style="white-space:normal">' + esc([x.company, x.description].filter(Boolean).join(' · ')) + '</td><td class="r">' + money(x.amount) + '</td></tr>'; }).join(''),
           '<td colspan="3">Total</td><td class="r">' + money(sum(rows, function (x) { return x.amount; })) + '</td>')
       : '<p class="an-empty">No expenses.</p>';
-    openModal(category || 'Expenses breakdown', category ? 'Expenses · ' + f.c.label : title, body);
+    openModal(category || 'Expenses breakdown' + (prop ? ' · ' + propName(prop) : ''), category ? 'Expenses · ' + f.c.label : title, body);
+  }
+  // All properties, a trend bar clicked: that day's (month's) sales or expenses of each property; a row opens that
+  // property's own breakdown.
+  var drill = null;
+  function showPropBreakdown(metric, title, a, b) {
+    var f = window.__anLast;
+    var src = metric === 'sales' ? data.sales : data.expenses;
+    var inside = inRange(src, a, b);
+    var rows = f.byProperty.map(function (p) {
+      var color = /^#[0-9a-f]{3,8}$/i.test(String(p.color || '')) ? p.color : '#8b5cf6';
+      var mine = inside.filter(function (x) { return x.property === p.code; });
+      return { code: p.code, name: p.name, color: color, count: mine.length, total: sum(mine, function (x) { return x.amount; }) };
+    }).sort(function (x, y) { return y.total - x.total; });
+    var all = sum(rows, function (r) { return r.total; });
+    drill = { metric: metric, title: title, from: a, to: b };
+    var body = all
+      ? table('<th>Property</th><th class="r">' + (metric === 'sales' ? 'Payments' : 'Expenses') + '</th><th class="r">Share</th><th class="r">Amount</th>',
+          rows.map(function (r) {
+            return '<tr' + (r.count ? ' data-an-drill="' + esc(r.code) + '"' : '') + '><td><span class="an-dot" style="background:' + r.color + '"></span>' + esc(r.name) + '</td>' +
+              '<td class="r">' + r.count + '</td><td class="r">' + pct(r.total, all) + '%</td><td class="r">' + money(r.total) + '</td></tr>';
+          }).join(''),
+          '<td>Total</td><td class="r">' + sum(rows, function (r) { return r.count; }) + '</td><td class="r"></td><td class="r">' + money(all) + '</td>')
+      : '<p class="an-empty">' + (metric === 'sales' ? 'No payments.' : 'No expenses.') + '</p>';
+    openModal((metric === 'sales' ? 'Sales' : 'Expenses') + ' by property', title + (all ? ' · click a property for its ' + (metric === 'sales' ? 'payments' : 'expenses') : ''), body);
+  }
+  function setFocus(code) {
+    focusProp = focusProp === code ? null : code;
+    if (!data) return;
+    // only the property cards and the trend chart change (the chart grows in again with the property's figures)
+    var f = compute();
+    window.__anLast = f;
+    safe('properties', function () { drawProperties(f); });
+    safe('trend', function () { drawTrend(f, MOTION); });
   }
   function showSource(line, f) {
     var members = {};
@@ -1119,7 +1220,11 @@
     var f = window.__anLast;
     if (!f) return;
     var el;
-    if ((el = e.target.closest('[data-an-kpi]'))) {
+    if (e.target.closest('[data-an-prop-clear]')) {
+      if (focusProp) setFocus(focusProp);
+    } else if ((el = e.target.closest('[data-an-prop]'))) {
+      setFocus(el.getAttribute('data-an-prop'));
+    } else if ((el = e.target.closest('[data-an-kpi]'))) {
       var k = el.getAttribute('data-an-kpi');
       if (k === 'collect') document.getElementById('anUnpaidCard').scrollIntoView({ behavior: 'smooth', block: 'start' });
       else if (k === 'cancelled') showCancellations(f);
@@ -1148,9 +1253,26 @@
       openBooking(el.getAttribute('data-an-open'));
     }
   });
+  // A property card works from the keyboard too (Enter / Space)
+  document.getElementById('analyticsPane').addEventListener('keydown', function (e) {
+    if (e.key !== 'Enter' && e.key !== ' ') return;
+    var el = e.target.closest('[data-an-prop]');
+    if (!el || el !== e.target) return;
+    e.preventDefault();
+    var code = el.getAttribute('data-an-prop');
+    setFocus(code);
+    var again = document.querySelector('#anProps [data-an-prop="' + (window.CSS && CSS.escape ? CSS.escape(code) : code) + '"]');
+    if (again) again.focus(); // the cards were drawn again: keep the keyboard on the same card
+  });
   document.getElementById('anModalBody').addEventListener('click', function (e) {
     var row = e.target.closest('[data-an-open]');
-    if (row) openBooking(row.getAttribute('data-an-open'));
+    if (row) { openBooking(row.getAttribute('data-an-open')); return; }
+    var d = e.target.closest('[data-an-drill]');
+    if (d && drill) {
+      var code = d.getAttribute('data-an-drill');
+      if (drill.metric === 'sales') showSales(drill.title, drill.from, drill.to, null, code);
+      else showExpenses(drill.title, drill.from, drill.to, null, code);
+    }
   });
 
   // The light / dark switch redraws the charts in the theme's colours.

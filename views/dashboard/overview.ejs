@@ -158,7 +158,19 @@
   // This tab is THE All properties tab: the header's "All properties" button of a property's tab comes back to it
   // (openInOwnTab('/dashboard') finds the tab by this name, as the Calendar's link finds the Calendar tab).
   try { window.name = 'hotel_tab:/dashboard'; } catch (e) { /* the button then opens a new tab */ }
-  // Analytics of all the properties: a header button beside "All properties", styled the same.
+  // Analytics of all the properties: a header button beside "All properties", styled the same. It has its own tab, as the
+  // Calendar: the first click opens it, the next ones go back to it (its "All properties" button comes back here).
+  var ANALYTICS_URL = '/telegram/settlement?all=1', ANALYTICS_TAB = 'hotel_tab:/analytics-all';
+  function openAnalytics() {
+    var tab = window.open('', ANALYTICS_TAB);
+    if (!tab) return false;                              // popup blocked: the link opens it in this tab
+    try {
+      var at = tab.location.pathname + tab.location.search;
+      if (tab.location.href === 'about:blank' || at !== ANALYTICS_URL) tab.location.href = ANALYTICS_URL;
+    } catch (e) { tab.location.href = ANALYTICS_URL; }
+    tab.focus();
+    return true;
+  }
   (function () {
     var allBtn = document.querySelector('.page-header .hdr-allprops');
     if (!allBtn) return;
@@ -167,6 +179,7 @@
     a.href = '/telegram/settlement?all=1';
     a.title = 'Analytics of all the properties';
     a.innerHTML = '<i class="fas fa-chart-bar"></i><span>Analytics</span>';
+    a.addEventListener('click', function (e) { if (openAnalytics()) e.preventDefault(); });
     allBtn.parentNode.insertBefore(a, allBtn.nextSibling);
   })();
 </script>
