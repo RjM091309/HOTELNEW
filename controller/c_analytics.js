@@ -29,7 +29,7 @@ async function figuresOf(propertyId, w) {
     analyticsModel.cancellations(w.from, w.to, propertyId),
     analyticsModel.rooms(propertyId)
   ]);
-  return { sales, expenses, bookings: booked.bookings, unpaid: booked.unpaid, cancellations, rooms: rooms.total, closedRooms: rooms.closed, roomTypes: rooms.types };
+  return { sales, expenses, bookings: booked.bookings, unpaid: booked.unpaid, cancellations, rooms: rooms.total, closedRooms: rooms.closed, roomTypes: rooms.types || {} };
 }
 
 // A property's initials for its rooms (MAIN STAY HOTEL -> MS, CLARK CENTRAL HOTEL -> CC, POOL VILLA -> PV).
