@@ -1715,10 +1715,16 @@ async function createDynamicRoomModal(bookingId, event, options) {
                 <!-- Transfer History Section (will be populated dynamically) -->
                 <div id="transfer-history-${bookingId}" style="display: none;">
                     <div id="timeline">
-                        <h6 class="mb-2">Transfer History</h6>
-                        <ol id="timeline-list-${bookingId}">
-                            <!-- Transfer history will be populated here -->
-                        </ol>
+                        <div class="bd-tl-head">
+                            <h6>Transfer History</h6>
+                            <div class="bd-tl-nav" id="timeline-nav-${bookingId}" hidden>
+                                <button type="button" class="bd-tl-btn" data-tl-step="-1" aria-label="Earlier rooms"><i class="fas fa-chevron-left"></i> Prev</button>
+                                <span class="bd-tl-range"></span>
+                                <button type="button" class="bd-tl-btn" data-tl-step="1" aria-label="Later rooms">Next <i class="fas fa-chevron-right"></i></button>
+                            </div>
+                        </div>
+                        <!-- the rooms the guest moved through, up to 5 at a time (filled by loadTransferHistory) -->
+                        <div class="bd-tl-track"><span class="bd-tl-line"></span><div class="bd-tl-list" id="timeline-list-${bookingId}"></div></div>
                     </div>
                 </div>
                 
@@ -2764,87 +2770,245 @@ modalStyle.textContent = `
     #dynamicRoomModal_${bookingId} .summary-section.bd-sum-fixed { position: static !important; flex: 0 0 auto; margin: 0 !important; padding: 8px 18px; max-height: 34vh; overflow-y: auto; border-top: 1px solid #dee2e6; box-shadow: 0 -6px 14px rgba(0,0,0,.07); }
     #dynamicRoomModal_${bookingId} .modal-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
 
-    /* ===== DARK THEME: the booking details window follows the dark mode, its headers use the property color (--property-accent) ===== */
-    html[data-theme="dark"] #dynamicRoomModal_${bookingId} .modal-content { background: #11141d !important; border: 1px solid color-mix(in srgb, var(--property-accent, #e8590c) 30%, #2a2f3d) !important; border-image: none !important; color: #e8ecf5 !important; }
-    html[data-theme="dark"] #dynamicRoomModal_${bookingId} .modal-header, html[data-theme="dark"] #dynamicRoomModal_${bookingId} .room-modal-top-header { background: transparent !important; border-bottom: 1px solid #262b3a !important; }
-    html[data-theme="dark"] #dynamicRoomModal_${bookingId} .modal-body { background: #11141d !important; color: #e8ecf5 !important; scrollbar-color: #3a4156 transparent; }
-    html[data-theme="dark"] #dynamicRoomModal_${bookingId} .room-modal-title, html[data-theme="dark"] #dynamicRoomModal_${bookingId} .room-modal-title-label, html[data-theme="dark"] #dynamicRoomModal_${bookingId} .room-modal-title-number { color: #f1f4fb !important; }
-    html[data-theme="dark"] #dynamicRoomModal_${bookingId} .bd-dot { color: #6b7388 !important; }
-    html[data-theme="dark"] #dynamicRoomModal_${bookingId} .bd-close { background: transparent !important; color: #c9d0e0 !important; border: 1px solid #333a4d !important; }
-    html[data-theme="dark"] #dynamicRoomModal_${bookingId} .bd-close:hover { background: #1c2232 !important; }
+    /* Size and spacing of the KGrand booking window: 1024px wide (narrower screens: the screen less 12px each side), up to 92% of the
+       screen high, 20px edges, 12px between the cards and 12px inside them. */
+    #dynamicRoomModal_${bookingId} .modal-dialog { width: min(1024px, calc(100vw - 24px)) !important; max-width: min(1024px, calc(100vw - 24px)) !important; margin: 4vh auto !important; min-height: calc(100% - 8vh) !important; max-height: 92vh; }
+    #dynamicRoomModal_${bookingId} .modal-content { max-height: 92vh; border-radius: 8px; }
+    #dynamicRoomModal_${bookingId} .room-modal-top-header { padding: 16px 20px 12px !important; }
+    #dynamicRoomModal_${bookingId} .modal-body { padding: 16px 20px !important; }
+    #dynamicRoomModal_${bookingId} .bd-actionbar { margin-bottom: 12px; }
+    #dynamicRoomModal_${bookingId} .modal-body > .card.shadow-sm { margin-bottom: 12px !important; padding: 0 !important; }
+    #dynamicRoomModal_${bookingId} .modal-body > .card.shadow-sm > .card-body > .row.g-2 { --bs-gutter-x: 12px; --bs-gutter-y: 12px; margin-bottom: 12px; }
+    #dynamicRoomModal_${bookingId} .bd-card,
+    #dynamicRoomModal_${bookingId} .info-section.bd-card,
+    #dynamicRoomModal_${bookingId} .guest-bill-section.bd-card,
+    #dynamicRoomModal_${bookingId} .extra-services-section.bd-card,
+    #dynamicRoomModal_${bookingId} .stay-summary-section.bd-card { padding: 12px !important; border-radius: 12px !important; margin-bottom: 12px !important; }
+    #dynamicRoomModal_${bookingId} .modal-body > .card.shadow-sm .row.g-2 .bd-card { margin-bottom: 0 !important; }
+    #dynamicRoomModal_${bookingId} .bd-card-title { margin-bottom: 10px; padding-bottom: 8px; }
+    #dynamicRoomModal_${bookingId} .bd-grid { gap: 12px 16px; }
+    #dynamicRoomModal_${bookingId} .summary-section.bd-sum-fixed { padding: 12px 20px; }
+    #dynamicRoomModal_${bookingId} .bd-footer { padding: 12px 20px; }
+    /* Transfer History: a card like the others (12px under it). The rooms sit on a line in 5 equal places (Prev / Next past 5 rooms);
+       the texts under the circles wrap instead of running into the next room. The line draws itself first (it is its own element,
+       so the circles are never squeezed while it grows), then the rooms pop in one by one. */
+    #dynamicRoomModal_${bookingId} #timeline { margin: 0 0 12px !important; padding: 12px 20px 14px !important; border-radius: 12px !important; }
+    #dynamicRoomModal_${bookingId} .bd-tl-head { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 10px; min-height: 30px; }
+    #dynamicRoomModal_${bookingId} #timeline .bd-tl-head h6 { grid-column: 2; margin: 0 !important; font-weight: 700; text-align: center; }
+    #dynamicRoomModal_${bookingId} .bd-tl-nav { grid-column: 3; justify-self: end; display: inline-flex; align-items: center; gap: 8px; }
+    #dynamicRoomModal_${bookingId} .bd-tl-nav[hidden] { display: none; }
+    #dynamicRoomModal_${bookingId} .bd-tl-range { font-size: 12px; color: #6c757d; white-space: nowrap; font-variant-numeric: tabular-nums; }
+    #dynamicRoomModal_${bookingId} .bd-tl-btn { height: 28px; padding: 0 10px; border-radius: 6px; border: 1px solid #ced4da; background: #fff; color: #343a40; font-size: 12px; font-weight: 600; display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+    #dynamicRoomModal_${bookingId} .bd-tl-btn i { font-size: 10px; }
+    #dynamicRoomModal_${bookingId} .bd-tl-btn:hover:not(:disabled) { background: #f1f3f5; }
+    #dynamicRoomModal_${bookingId} .bd-tl-btn:disabled { opacity: .4; cursor: default; }
+    #dynamicRoomModal_${bookingId} .bd-tl-track { position: relative; margin-top: 10px; padding: 4px 34px 2px 30px; overflow: hidden; }
+    #dynamicRoomModal_${bookingId} .bd-tl-line { position: absolute; left: 4px; right: 6px; top: 22px; height: 4px; border-radius: 2px; background: #d3d3d3; transform-origin: left center; }
+    #dynamicRoomModal_${bookingId} .bd-tl-track::before { content: ""; position: absolute; left: 0; top: 16px; width: 16px; height: 16px; border-radius: 50%; background: #d3d3d3; }
+    #dynamicRoomModal_${bookingId} .bd-tl-track::after { content: ""; position: absolute; right: 0; top: 14px; border: 10px solid transparent; border-right: 0; border-left: 18px solid #d3d3d3; }
+    /* more rooms on that side: no start dot / no arrow head, the line fades out past the edge */
+    #dynamicRoomModal_${bookingId} .bd-tl-track.bd-tl-more-before::before { display: none; }
+    #dynamicRoomModal_${bookingId} .bd-tl-track.bd-tl-more-before .bd-tl-line { left: 0; -webkit-mask-image: linear-gradient(90deg, transparent, #000 34px); mask-image: linear-gradient(90deg, transparent, #000 34px); }
+    #dynamicRoomModal_${bookingId} .bd-tl-track.bd-tl-more-after::after { display: none; }
+    #dynamicRoomModal_${bookingId} .bd-tl-track.bd-tl-more-after .bd-tl-line { right: 0; -webkit-mask-image: linear-gradient(270deg, transparent, #000 34px); mask-image: linear-gradient(270deg, transparent, #000 34px); }
+    #dynamicRoomModal_${bookingId} .bd-tl-track.bd-tl-more-before.bd-tl-more-after .bd-tl-line { -webkit-mask-image: linear-gradient(90deg, transparent, #000 34px, #000 calc(100% - 34px), transparent); mask-image: linear-gradient(90deg, transparent, #000 34px, #000 calc(100% - 34px), transparent); }
+    #dynamicRoomModal_${bookingId} .bd-tl-list { position: relative; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 0 8px; }
+    #dynamicRoomModal_${bookingId} .bd-tl-stop { display: flex; flex-direction: column; align-items: center; text-align: center; min-width: 0; }
+    #dynamicRoomModal_${bookingId} .bd-tl-point { width: 40px; height: 40px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 14px; font-weight: 700; color: #fff; background: #ffa500; box-shadow: 0 0 0 4px rgba(255,165,0,.16); }
+    #dynamicRoomModal_${bookingId} .bd-tl-stop.current .bd-tl-point { background: #e24a68; box-shadow: 0 0 0 4px rgba(226,74,104,.2); }
+    #dynamicRoomModal_${bookingId} .bd-tl-text { margin: 8px 0 0; font-size: 12px; line-height: 1.3; color: #6c757d; overflow-wrap: break-word; }
+    #dynamicRoomModal_${bookingId} .bd-tl-by { display: block; font-weight: 600; }
+    /* the animation: line first, then each room (and its text) in turn */
+    @keyframes bdTlLine { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+    @keyframes bdTlPop { from { opacity: 0; transform: scale(.6); } 70% { opacity: 1; transform: scale(1.08); } to { opacity: 1; transform: scale(1); } }
+    @keyframes bdTlRise { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }
+    @keyframes bdTlFromRight { from { opacity: 0; transform: translateX(28px); } to { opacity: 1; transform: translateX(0); } }
+    @keyframes bdTlFromLeft { from { opacity: 0; transform: translateX(-28px); } to { opacity: 1; transform: translateX(0); } }
+    #dynamicRoomModal_${bookingId} .bd-tl-play .bd-tl-line { animation: bdTlLine .7s cubic-bezier(.22,.61,.36,1) both; }
+    #dynamicRoomModal_${bookingId} .bd-tl-play .bd-tl-list:not(.bd-tl-from-left):not(.bd-tl-from-right) .bd-tl-point { animation: bdTlPop .45s ease-out both; animation-delay: calc(.25s + var(--i) * .12s); }
+    #dynamicRoomModal_${bookingId} .bd-tl-play .bd-tl-list:not(.bd-tl-from-left):not(.bd-tl-from-right) .bd-tl-text { animation: bdTlRise .4s ease-out both; animation-delay: calc(.35s + var(--i) * .12s); }
+    #dynamicRoomModal_${bookingId} .bd-tl-list.bd-tl-from-right .bd-tl-stop { animation: bdTlFromRight .35s ease-out both; animation-delay: calc(var(--i) * .05s); }
+    #dynamicRoomModal_${bookingId} .bd-tl-list.bd-tl-from-left .bd-tl-stop { animation: bdTlFromLeft .35s ease-out both; animation-delay: calc((4 - var(--i)) * .04s); }
+    @media (prefers-reduced-motion: reduce) { #dynamicRoomModal_${bookingId} .bd-tl-track *, #dynamicRoomModal_${bookingId} .bd-tl-line { animation: none !important; } }
+    @media (max-width: 600px) { #dynamicRoomModal_${bookingId} .bd-tl-head { grid-template-columns: 1fr; } #dynamicRoomModal_${bookingId} #timeline .bd-tl-head h6, #dynamicRoomModal_${bookingId} .bd-tl-nav { grid-column: 1; justify-self: center; } #dynamicRoomModal_${bookingId} .bd-tl-track { padding: 0 22px 0 20px; } #dynamicRoomModal_${bookingId} .bd-tl-list { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0 4px; } #dynamicRoomModal_${bookingId} .bd-tl-text { font-size: 11px; } }
+
+    /* ===== KGrand colours (the KGrand booking window): light = white cards, a light blue title band with a blue bar on its left;
+       dark = near-black cards with a faint white edge, a gold title band with a gold bar. (The Transfer History rooms keep their own
+       colours: orange rooms before, the pink-red room the guest is in now.) ===== */
+    #dynamicRoomModal_${bookingId} .modal-content { border: 2px solid rgba(27,35,54,.4) !important; border-image: none !important; }
+    /* no property-colour line across the top of this window (every modal gets one from theme-color.css); the KGrand window has none */
+    #dynamicRoomModal_${bookingId} .modal-content::before { display: none !important; }
+    /* the status beside the title in the KGrand badge colours (blue reserved, green checked in, grey checked out, amber pending /
+       maintenance, red cancelled) */
+    #dynamicRoomModal_${bookingId} .bd-status { border-radius: 6px; font-weight: 600; background: #e3ebf6; color: #2f4f7a; font-size: 13px; line-height: 1.2; padding: 4px 12px; margin-left: 8px; letter-spacing: .01em; }
+    #dynamicRoomModal_${bookingId} .bd-status--checkedin { background: #e4efd9; color: #3f5f2a; }
+    #dynamicRoomModal_${bookingId} .bd-status--checkedout { background: #e9eff8; color: #5b6272; }
+    #dynamicRoomModal_${bookingId} .bd-status--outpending, #dynamicRoomModal_${bookingId} .bd-status--maintenance { background: #fbf0d9; color: #8a5a12; }
+    #dynamicRoomModal_${bookingId} .bd-status--cancelled { background: #fbe4e4; color: #a12b2b; }
+    #dynamicRoomModal_${bookingId} .bd-card, #dynamicRoomModal_${bookingId} .info-section.bd-card, #dynamicRoomModal_${bookingId} .guest-bill-section.bd-card, #dynamicRoomModal_${bookingId} .extra-services-section.bd-card, #dynamicRoomModal_${bookingId} .stay-summary-section.bd-card, #dynamicRoomModal_${bookingId} .discount-section, #dynamicRoomModal_${bookingId} #timeline { background: rgba(255,255,255,.7) !important; border: 1px solid rgba(0,0,0,.2) !important; box-shadow: 0 4px 18px rgba(0,0,0,.06), inset 0 1px 0 rgba(255,255,255,.6) !important; }
+    #dynamicRoomModal_${bookingId} .bd-card-title, #dynamicRoomModal_${bookingId} .info-section > h6.bd-card-title, #dynamicRoomModal_${bookingId} .extra-services-section h6.bd-card-title, #dynamicRoomModal_${bookingId} .discount-section .section-header { background: #dde6f3; border-left: 3px solid #5b7fb5; border-bottom: 1px solid rgba(91,127,181,.2) !important; border-radius: 6px; padding: 6px 10px !important; color: #1b2336 !important; }
+    #dynamicRoomModal_${bookingId} .bd-icon { background: rgba(255,255,255,.6); color: #2f4f7a; box-shadow: inset 0 0 0 1px rgba(91,127,181,.3); }
+    #dynamicRoomModal_${bookingId} .bd-card-title .bd-icon i { color: #2f4f7a !important; }
+    #dynamicRoomModal_${bookingId} .info-item label, #dynamicRoomModal_${bookingId} .bd-messages-label { color: #9096a2 !important; }
+    #dynamicRoomModal_${bookingId} .info-value, #dynamicRoomModal_${bookingId} .bd-grid .info-value { color: #1b2336 !important; }
+    #dynamicRoomModal_${bookingId} .info-value-guest-name, #dynamicRoomModal_${bookingId} .bd-grid .info-value-guest-name { color: #7a5a12 !important; }
+
+    /* ===== DARK THEME: the booking details window follows the dark mode, in the KGrand colours (neutral near-blacks, gold #d4af5a) ===== */
+    html[data-theme="dark"] #dynamicRoomModal_${bookingId} .modal-content { background: #151515 !important; border: 1px solid color-mix(in srgb, #d4af5a 30%, #2a2a2a) !important; border-image: none !important; color: #f5f5f5 !important; }
+    html[data-theme="dark"] #dynamicRoomModal_${bookingId} .modal-header, html[data-theme="dark"] #dynamicRoomModal_${bookingId} .room-modal-top-header { background: transparent !important; border-bottom: 1px solid #2a2a2a !important; }
+    html[data-theme="dark"] #dynamicRoomModal_${bookingId} .modal-body { background: #151515 !important; color: #f5f5f5 !important; scrollbar-color: #3a3a3a transparent; }
+    html[data-theme="dark"] #dynamicRoomModal_${bookingId} .room-modal-title, html[data-theme="dark"] #dynamicRoomModal_${bookingId} .room-modal-title-label, html[data-theme="dark"] #dynamicRoomModal_${bookingId} .room-modal-title-number { color: #f5f5f5 !important; }
+    html[data-theme="dark"] #dynamicRoomModal_${bookingId} .bd-dot { color: #6b6b6b !important; }
+    html[data-theme="dark"] #dynamicRoomModal_${bookingId} .bd-close { background: transparent !important; color: #c9c9c9 !important; border: 1px solid #3a3a3a !important; }
+    html[data-theme="dark"] #dynamicRoomModal_${bookingId} .bd-close:hover { background: #232323 !important; }
     html[data-theme="dark"] #dynamicRoomModal_${bookingId} .bd-card, html[data-theme="dark"] #dynamicRoomModal_${bookingId} .info-section.bd-card, html[data-theme="dark"] #dynamicRoomModal_${bookingId} .guest-bill-section.bd-card, html[data-theme="dark"] #dynamicRoomModal_${bookingId} .extra-services-section.bd-card, html[data-theme="dark"] #dynamicRoomModal_${bookingId} .stay-summary-section.bd-card, html[data-theme="dark"] #dynamicRoomModal_${bookingId} .discount-section, html[data-theme="dark"] #dynamicRoomModal_${bookingId} .remarks-section {
-        background: linear-gradient(135deg, color-mix(in srgb, var(--property-accent, #e8590c) 10%, #181c28) 0%, #141824 62%) !important;
-        border: 1px solid color-mix(in srgb, var(--property-accent, #e8590c) 26%, #2a3042) !important; color: #e8ecf5 !important; }
+        background: linear-gradient(135deg, color-mix(in srgb, #d4af5a 10%, #1b1b1b) 0%, #151515 62%) !important;
+        border: 1px solid color-mix(in srgb, #d4af5a 26%, #2e2e2e) !important; color: #f5f5f5 !important; }
     html[data-theme="dark"] #dynamicRoomModal_${bookingId} .bd-card-title, html[data-theme="dark"] #dynamicRoomModal_${bookingId} .info-section-heading, html[data-theme="dark"] #dynamicRoomModal_${bookingId} .extra-services-section h6, html[data-theme="dark"] #dynamicRoomModal_${bookingId} .info-section > h6, html[data-theme="dark"] #dynamicRoomModal_${bookingId} .discount-section .section-header {
-        color: color-mix(in srgb, var(--property-accent, #e8590c) 78%, #ffffff) !important; border-bottom-color: color-mix(in srgb, var(--property-accent, #e8590c) 34%, transparent) !important; }
+        /* the card titles in near-white (the property colour on a dark card was hard to read); the colour stays on the icon and the underline */
+        color: #f3f5fa !important; border-bottom-color: color-mix(in srgb, #d4af5a 34%, transparent) !important; }
     /* Transfer History (the timeline of the rooms the guest moved through): dark like the other cards, readable text */
-    html[data-theme="dark"] #dynamicRoomModal_${bookingId} #timeline { background: linear-gradient(135deg, color-mix(in srgb, var(--property-accent, #e8590c) 10%, #181c28) 0%, #141824 62%) !important; border: 1px solid color-mix(in srgb, var(--property-accent, #e8590c) 26%, #2a3042) !important; }
-    html[data-theme="dark"] #dynamicRoomModal_${bookingId} #timeline h6 { color: #e8ecf5 !important; }
-    html[data-theme="dark"] #dynamicRoomModal_${bookingId} #timeline ol { background: #4a5269 !important; }
-    html[data-theme="dark"] #dynamicRoomModal_${bookingId} #timeline li .transfer-date { color: #a8b0c4 !important; }
-    html[data-theme="dark"] #dynamicRoomModal_${bookingId} .bd-icon { background: color-mix(in srgb, var(--property-accent, #e8590c) 20%, transparent) !important; color: color-mix(in srgb, var(--property-accent, #e8590c) 75%, #ffffff) !important; }
-    html[data-theme="dark"] #dynamicRoomModal_${bookingId} .info-item label, html[data-theme="dark"] #dynamicRoomModal_${bookingId} .bd-messages-label, html[data-theme="dark"] #dynamicRoomModal_${bookingId} .text-muted, html[data-theme="dark"] #dynamicRoomModal_${bookingId} small.text-muted { color: #8b93a7 !important; }
-    html[data-theme="dark"] #dynamicRoomModal_${bookingId} .info-value, html[data-theme="dark"] #dynamicRoomModal_${bookingId} .bd-grid .info-value { color: #eef1f8 !important; }
-    html[data-theme="dark"] #dynamicRoomModal_${bookingId} .info-value-guest-name, html[data-theme="dark"] #dynamicRoomModal_${bookingId} .bd-grid .info-value-guest-name { color: color-mix(in srgb, var(--property-accent, #e8590c) 78%, #ffffff) !important; }
-    html[data-theme="dark"] #dynamicRoomModal_${bookingId} .bd-chip { background: #222838 !important; color: #dfe5f2 !important; }
-    html[data-theme="dark"] #dynamicRoomModal_${bookingId} .bd-messages { border-top-color: #262b3a !important; }
-    html[data-theme="dark"] #dynamicRoomModal_${bookingId} .bd-actions .room-toolbar-btn, html[data-theme="dark"] #dynamicRoomModal_${bookingId} .bd-messages-btns .room-toolbar-btn.btn-outline-secondary { background: #1a1f2d !important; border-color: #323a50 !important; color: #dfe5f2 !important; }
-    html[data-theme="dark"] #dynamicRoomModal_${bookingId} .bd-actions .room-toolbar-btn:hover:not(:disabled) { background: #232a3c !important; }
+    html[data-theme="dark"] #dynamicRoomModal_${bookingId} #timeline { background: linear-gradient(135deg, color-mix(in srgb, #d4af5a 10%, #1b1b1b) 0%, #151515 62%) !important; border: 1px solid color-mix(in srgb, #d4af5a 26%, #2e2e2e) !important; }
+    html[data-theme="dark"] #dynamicRoomModal_${bookingId} #timeline h6 { color: #f5f5f5 !important; }
+    html[data-theme="dark"] #dynamicRoomModal_${bookingId} .bd-tl-line { background: #3a3a3a; }
+    html[data-theme="dark"] #dynamicRoomModal_${bookingId} .bd-tl-track::before { background: #3a3a3a; }
+    html[data-theme="dark"] #dynamicRoomModal_${bookingId} .bd-tl-track::after { border-left-color: #3a3a3a; }
+    html[data-theme="dark"] #dynamicRoomModal_${bookingId} .bd-tl-text, html[data-theme="dark"] #dynamicRoomModal_${bookingId} .bd-tl-range { color: #b3b4b5; }
+    html[data-theme="dark"] #dynamicRoomModal_${bookingId} .bd-tl-by { color: #e5e5e5; }
+    html[data-theme="dark"] #dynamicRoomModal_${bookingId} .bd-tl-btn { background: transparent; color: #e5e5e5; border-color: #3a3a3a; }
+    html[data-theme="dark"] #dynamicRoomModal_${bookingId} .bd-tl-btn:hover:not(:disabled) { background: #232323; }
+    html[data-theme="dark"] #dynamicRoomModal_${bookingId} .bd-icon { background: color-mix(in srgb, #d4af5a 20%, transparent) !important; color: color-mix(in srgb, #d4af5a 75%, #ffffff) !important; }
+    html[data-theme="dark"] #dynamicRoomModal_${bookingId} .info-item label, html[data-theme="dark"] #dynamicRoomModal_${bookingId} .bd-messages-label, html[data-theme="dark"] #dynamicRoomModal_${bookingId} .text-muted, html[data-theme="dark"] #dynamicRoomModal_${bookingId} small.text-muted { color: #85868a !important; }
+    html[data-theme="dark"] #dynamicRoomModal_${bookingId} .info-value, html[data-theme="dark"] #dynamicRoomModal_${bookingId} .bd-grid .info-value { color: #f5f5f5 !important; }
+    html[data-theme="dark"] #dynamicRoomModal_${bookingId} .info-value-guest-name, html[data-theme="dark"] #dynamicRoomModal_${bookingId} .bd-grid .info-value-guest-name { color: color-mix(in srgb, #d4af5a 78%, #ffffff) !important; }
+    html[data-theme="dark"] #dynamicRoomModal_${bookingId} .bd-chip { background: #232323 !important; color: #e5e5e5 !important; }
+    html[data-theme="dark"] #dynamicRoomModal_${bookingId} .bd-messages { border-top-color: #2a2a2a !important; }
+    html[data-theme="dark"] #dynamicRoomModal_${bookingId} .bd-actions .room-toolbar-btn, html[data-theme="dark"] #dynamicRoomModal_${bookingId} .bd-messages-btns .room-toolbar-btn.btn-outline-secondary { background: #151515 !important; border-color: #3a3a3a !important; color: #e5e5e5 !important; }
+    html[data-theme="dark"] #dynamicRoomModal_${bookingId} .bd-actions .room-toolbar-btn:hover:not(:disabled) { background: #262626 !important; }
     html[data-theme="dark"] #dynamicRoomModal_${bookingId} .bd-actions .room-cancel-btn { background: transparent !important; border-color: #ef4444 !important; color: #ff7b7b !important; }
     html[data-theme="dark"] #dynamicRoomModal_${bookingId} .bd-actions .room-cancel-btn:hover { background: rgba(239,68,68,.14) !important; }
-    html[data-theme="dark"] #dynamicRoomModal_${bookingId} .form-control, html[data-theme="dark"] #dynamicRoomModal_${bookingId} .form-select, html[data-theme="dark"] #dynamicRoomModal_${bookingId} select, html[data-theme="dark"] #dynamicRoomModal_${bookingId} textarea { background-color: #151a27 !important; color: #e8ecf5 !important; border-color: #323a50 !important; }
-    html[data-theme="dark"] #dynamicRoomModal_${bookingId} .form-control::placeholder { color: #7f889c !important; }
-    html[data-theme="dark"] #dynamicRoomModal_${bookingId} .form-control:focus, html[data-theme="dark"] #dynamicRoomModal_${bookingId} .form-select:focus { border-color: var(--property-accent, #e8590c) !important; box-shadow: 0 0 0 .15rem color-mix(in srgb, var(--property-accent, #e8590c) 25%, transparent) !important; }
-    html[data-theme="dark"] #dynamicRoomModal_${bookingId} .form-check-label { color: #c9d0e0 !important; }
-    html[data-theme="dark"] #dynamicRoomModal_${bookingId} .extra-services-section .badge, html[data-theme="dark"] #dynamicRoomModal_${bookingId} .extra-services-section h6 .badge { background: #222838 !important; color: #dfe5f2 !important; }
-    html[data-theme="dark"] #dynamicRoomModal_${bookingId} .discount-remarks-box { background: #151a27 !important; color: #c9d0e0 !important; border-color: #323a50 !important; }
-    html[data-theme="dark"] #dynamicRoomModal_${bookingId} .guest-bill-section .gb-line { border-top-color: #232838 !important; }
-    html[data-theme="dark"] #dynamicRoomModal_${bookingId} .guest-bill-section .gb-line .gb-label { color: #b4bccd !important; }
-    html[data-theme="dark"] #dynamicRoomModal_${bookingId} .guest-bill-section .gb-line .gb-label small { color: #7f889c !important; }
-    html[data-theme="dark"] #dynamicRoomModal_${bookingId} .guest-bill-section .gb-line .gb-amt { color: #f1f4fb !important; }
-    html[data-theme="dark"] #dynamicRoomModal_${bookingId} .guest-bill-section .gb-note { color: #8b93a7 !important; }
-    html[data-theme="dark"] #dynamicRoomModal_${bookingId} .guest-bill-section .gb-child { border-top-color: #232838 !important; }
-    html[data-theme="dark"] #dynamicRoomModal_${bookingId} .guest-bill-section .gb-roomhead { background: #1a2030 !important; border-top-color: #262b3a !important; }
+    html[data-theme="dark"] #dynamicRoomModal_${bookingId} .form-control, html[data-theme="dark"] #dynamicRoomModal_${bookingId} .form-select, html[data-theme="dark"] #dynamicRoomModal_${bookingId} select, html[data-theme="dark"] #dynamicRoomModal_${bookingId} textarea { background-color: #1b1b1b !important; color: #f5f5f5 !important; border-color: #3a3a3a !important; }
+    html[data-theme="dark"] #dynamicRoomModal_${bookingId} .form-control::placeholder { color: #85868a !important; }
+    html[data-theme="dark"] #dynamicRoomModal_${bookingId} .form-control:focus, html[data-theme="dark"] #dynamicRoomModal_${bookingId} .form-select:focus { border-color: #d4af5a !important; box-shadow: 0 0 0 .15rem color-mix(in srgb, #d4af5a 25%, transparent) !important; }
+    html[data-theme="dark"] #dynamicRoomModal_${bookingId} .form-check-label { color: #c9c9c9 !important; }
+    html[data-theme="dark"] #dynamicRoomModal_${bookingId} .extra-services-section .badge, html[data-theme="dark"] #dynamicRoomModal_${bookingId} .extra-services-section h6 .badge { background: #232323 !important; color: #e5e5e5 !important; }
+    html[data-theme="dark"] #dynamicRoomModal_${bookingId} .discount-remarks-box { background: #1b1b1b !important; color: #c9c9c9 !important; border-color: #3a3a3a !important; }
+    html[data-theme="dark"] #dynamicRoomModal_${bookingId} .guest-bill-section .gb-line { border-top-color: #2a2a2a !important; }
+    html[data-theme="dark"] #dynamicRoomModal_${bookingId} .guest-bill-section .gb-line .gb-label { color: #b3b4b5 !important; }
+    html[data-theme="dark"] #dynamicRoomModal_${bookingId} .guest-bill-section .gb-line .gb-label small { color: #85868a !important; }
+    html[data-theme="dark"] #dynamicRoomModal_${bookingId} .guest-bill-section .gb-line .gb-amt { color: #f5f5f5 !important; }
+    html[data-theme="dark"] #dynamicRoomModal_${bookingId} .guest-bill-section .gb-note { color: #85868a !important; }
+    html[data-theme="dark"] #dynamicRoomModal_${bookingId} .guest-bill-section .gb-child { border-top-color: #2a2a2a !important; }
+    html[data-theme="dark"] #dynamicRoomModal_${bookingId} .guest-bill-section .gb-roomhead { background: #1b1b1b !important; border-top-color: #2a2a2a !important; }
     html[data-theme="dark"] #dynamicRoomModal_${bookingId} .guest-bill-section .gb-roomhead.gb-room-main { background: rgba(59,130,246,.14) !important; border-left-color: #3b82f6 !important; }
     html[data-theme="dark"] #dynamicRoomModal_${bookingId} .guest-bill-section .gb-roomhead.gb-room-main .gb-amt { color: #7fb2ff !important; }
     html[data-theme="dark"] #dynamicRoomModal_${bookingId} .guest-bill-section .gb-roomhead.gb-room-mate { background: rgba(34,197,94,.12) !important; border-left-color: #22c55e !important; }
     html[data-theme="dark"] #dynamicRoomModal_${bookingId} .guest-bill-section .gb-roomhead.gb-room-mate .gb-amt { color: #6ee7a0 !important; }
-    html[data-theme="dark"] #dynamicRoomModal_${bookingId} .guest-bill-section .gb-line.gb-grand { background: color-mix(in srgb, var(--property-accent, #e8590c) 30%, #0e111a) !important; border: 1px solid color-mix(in srgb, var(--property-accent, #e8590c) 55%, transparent); }
+    html[data-theme="dark"] #dynamicRoomModal_${bookingId} .guest-bill-section .gb-line.gb-grand { background: color-mix(in srgb, #d4af5a 30%, #151515) !important; border: 1px solid color-mix(in srgb, #d4af5a 55%, transparent); }
     html[data-theme="dark"] #dynamicRoomModal_${bookingId} .guest-bill-section .gb-line.gb-grand .gb-label small { color: #f3d9c9 !important; }
-    html[data-theme="dark"] #dynamicRoomModal_${bookingId} .guest-bill-section .gb-total { color: color-mix(in srgb, var(--property-accent, #e8590c) 78%, #ffffff) !important; }
-    html[data-theme="dark"] #dynamicRoomModal_${bookingId} .guest-bill-section .gb-btn { background: #1a1f2d !important; border-color: #323a50 !important; color: #dfe5f2 !important; }
+    html[data-theme="dark"] #dynamicRoomModal_${bookingId} .guest-bill-section .gb-total { color: color-mix(in srgb, #d4af5a 78%, #ffffff) !important; }
+    html[data-theme="dark"] #dynamicRoomModal_${bookingId} .guest-bill-section .gb-btn { background: #151515 !important; border-color: #3a3a3a !important; color: #e5e5e5 !important; }
     html[data-theme="dark"] #dynamicRoomModal_${bookingId} .guest-bill-section .gb-btn.gb-btn-pay { background: #3c8a3e !important; border-color: #3c8a3e !important; color: #fff !important; }
     html[data-theme="dark"] #dynamicRoomModal_${bookingId} .guest-bill-section .gb-st-paid { background: rgba(34,197,94,.18) !important; color: #6ee7a0 !important; }
     html[data-theme="dark"] #dynamicRoomModal_${bookingId} .guest-bill-section .gb-st-unpaid { background: rgba(251,146,60,.18) !important; color: #ffb072 !important; }
-    html[data-theme="dark"] #dynamicRoomModal_${bookingId} .guest-bill-section .gb-st.gb-st-void { background: #222838 !important; color: #8b93a7 !important; }
+    html[data-theme="dark"] #dynamicRoomModal_${bookingId} .guest-bill-section .gb-st.gb-st-void { background: #232323 !important; color: #85868a !important; }
     html[data-theme="dark"] #dynamicRoomModal_${bookingId} .guest-bill-section .gb-state.owed, html[data-theme="dark"] #dynamicRoomModal_${bookingId} .guest-bill-section .gb-neg { color: #ff7b7b !important; }
     html[data-theme="dark"] #dynamicRoomModal_${bookingId} .guest-bill-section .gb-state.paid, html[data-theme="dark"] #dynamicRoomModal_${bookingId} .guest-bill-section .gb-pay .gb-label, html[data-theme="dark"] #dynamicRoomModal_${bookingId} .guest-bill-section .gb-pay .gb-amt { color: #6ee7a0 !important; }
     html[data-theme="dark"] #dynamicRoomModal_${bookingId} .guest-bill-section .gb-state.refund { color: #f4c363 !important; }
     html[data-theme="dark"] #dynamicRoomModal_${bookingId} .guest-bill-section .gb-line.gb-penalty .gb-label, html[data-theme="dark"] #dynamicRoomModal_${bookingId} .guest-bill-section .gb-line.gb-penalty .gb-amt { color: #fbbf6a !important; }
-    html[data-theme="dark"] #dynamicRoomModal_${bookingId} .guest-bill-section .gb-line.gb-void .gb-label, html[data-theme="dark"] #dynamicRoomModal_${bookingId} .guest-bill-section .gb-line.gb-void .gb-amt { color: #7f889c !important; }
-    html[data-theme="dark"] #dynamicRoomModal_${bookingId} .summary-section.bd-sum-fixed { background: #0d1018 !important; border-top: 1px solid color-mix(in srgb, var(--property-accent, #e8590c) 35%, #262b3a) !important; box-shadow: 0 -8px 18px rgba(0,0,0,.35) !important; }
-    html[data-theme="dark"] #dynamicRoomModal_${bookingId} .summary-section .summary-item label { color: #8b93a7 !important; }
-    html[data-theme="dark"] #dynamicRoomModal_${bookingId} #grand-total-${bookingId} { color: color-mix(in srgb, var(--property-accent, #e8590c) 78%, #ffffff) !important; }
+    html[data-theme="dark"] #dynamicRoomModal_${bookingId} .guest-bill-section .gb-line.gb-void .gb-label, html[data-theme="dark"] #dynamicRoomModal_${bookingId} .guest-bill-section .gb-line.gb-void .gb-amt { color: #85868a !important; }
+    html[data-theme="dark"] #dynamicRoomModal_${bookingId} .summary-section.bd-sum-fixed { background: #151515 !important; border-top: 1px solid color-mix(in srgb, #d4af5a 35%, #2a2a2a) !important; box-shadow: 0 -8px 18px rgba(0,0,0,.35) !important; }
+    html[data-theme="dark"] #dynamicRoomModal_${bookingId} .summary-section .summary-item label { color: #85868a !important; }
+    html[data-theme="dark"] #dynamicRoomModal_${bookingId} #grand-total-${bookingId} { color: color-mix(in srgb, #d4af5a 78%, #ffffff) !important; }
     html[data-theme="dark"] #dynamicRoomModal_${bookingId} #Paid-${bookingId} { color: #6ee7a0 !important; }
     html[data-theme="dark"] #dynamicRoomModal_${bookingId} #Balance-${bookingId} { color: #ff7b7b !important; }
-    html[data-theme="dark"] #dynamicRoomModal_${bookingId} .bd-footer { background: #0d1018 !important; border-top: 1px solid #262b3a !important; }
-    html[data-theme="dark"] #dynamicRoomModal_${bookingId} .bd-footer-note { color: #b4bccd !important; }
+    html[data-theme="dark"] #dynamicRoomModal_${bookingId} .bd-footer { background: #151515 !important; border-top: 1px solid #2a2a2a !important; }
+    html[data-theme="dark"] #dynamicRoomModal_${bookingId} .bd-footer-note { color: #b3b4b5 !important; }
     html[data-theme="dark"] #dynamicRoomModal_${bookingId} .bd-checkin-alt { background: transparent !important; color: #6ee7a0 !important; border-color: #2f7d32 !important; }
     html[data-theme="dark"] #dynamicRoomModal_${bookingId} .bd-checkin-alt:hover:not(:disabled) { background: rgba(34,197,94,.14) !important; }
-    html[data-theme="dark"] #dynamicRoomModal_${bookingId} .remarks-section .section-header { color: color-mix(in srgb, var(--property-accent, #e8590c) 78%, #ffffff) !important; }
-    html[data-theme="dark"] #dynamicRoomModal_${bookingId} .remarks-section .section-body, html[data-theme="dark"] #dynamicRoomModal_${bookingId} .remarks-box { background: #151a27 !important; color: #e8ecf5 !important; border-color: #323a50 !important; }
+    html[data-theme="dark"] #dynamicRoomModal_${bookingId} .remarks-section .section-header { color: #f3f5fa !important; }
+    html[data-theme="dark"] #dynamicRoomModal_${bookingId} .remarks-section .section-body, html[data-theme="dark"] #dynamicRoomModal_${bookingId} .remarks-box { background: #1b1b1b !important; color: #f5f5f5 !important; border-color: #3a3a3a !important; }
+
+    /* ===== KGrand colours, dark (see the light ones above): #151515 window, near-black cards, gold #d4af5a title bands ===== */
+    html[data-theme="dark"] #dynamicRoomModal_${bookingId} .modal-content { background: #151515 !important; border: 2px solid rgba(255,255,255,.55) !important; box-shadow: 0 20px 60px rgba(0,0,0,.45), 0 0 22px rgba(255,255,255,.07) !important; color: #f5f5f5 !important; }
+    html[data-theme="dark"] #dynamicRoomModal_${bookingId} .modal-header, html[data-theme="dark"] #dynamicRoomModal_${bookingId} .room-modal-top-header { border-bottom-color: #2a2a2a !important; }
+    html[data-theme="dark"] #dynamicRoomModal_${bookingId} .modal-body { background: #151515 !important; color: #f5f5f5 !important; scrollbar-color: #3a3a3a transparent; }
+    html[data-theme="dark"] #dynamicRoomModal_${bookingId} .bd-close { color: #b3b4b5 !important; border-color: #2a2a2a !important; }
+    html[data-theme="dark"] #dynamicRoomModal_${bookingId} .bd-close:hover { background: #232323 !important; }
+    html[data-theme="dark"] #dynamicRoomModal_${bookingId} .bd-card, html[data-theme="dark"] #dynamicRoomModal_${bookingId} .info-section.bd-card, html[data-theme="dark"] #dynamicRoomModal_${bookingId} .guest-bill-section.bd-card, html[data-theme="dark"] #dynamicRoomModal_${bookingId} .extra-services-section.bd-card, html[data-theme="dark"] #dynamicRoomModal_${bookingId} .stay-summary-section.bd-card, html[data-theme="dark"] #dynamicRoomModal_${bookingId} .discount-section, html[data-theme="dark"] #dynamicRoomModal_${bookingId} #timeline { background: rgba(0,0,0,.25) !important; border: 1px solid rgba(255,255,255,.3) !important; box-shadow: 0 4px 18px rgba(0,0,0,.3), inset 0 1px 0 rgba(255,255,255,.12), 0 0 0 1px rgba(255,255,255,.04) !important; color: #f5f5f5 !important; }
+    html[data-theme="dark"] #dynamicRoomModal_${bookingId} .bd-card-title, html[data-theme="dark"] #dynamicRoomModal_${bookingId} .info-section > h6.bd-card-title, html[data-theme="dark"] #dynamicRoomModal_${bookingId} .extra-services-section h6.bd-card-title, html[data-theme="dark"] #dynamicRoomModal_${bookingId} .discount-section .section-header { background: linear-gradient(90deg, rgba(212,175,90,.2), rgba(212,175,90,.08), transparent) !important; border-left: 3px solid #d4af5a !important; border-bottom: 1px solid rgba(212,175,90,.25) !important; color: #e8cf8f !important; }
+    html[data-theme="dark"] #dynamicRoomModal_${bookingId} .bd-icon { background: rgba(212,175,90,.2) !important; color: #dcbc6e !important; box-shadow: inset 0 0 0 1px rgba(212,175,90,.3); }
+    html[data-theme="dark"] #dynamicRoomModal_${bookingId} .bd-card-title .bd-icon i { color: #dcbc6e !important; }
+    html[data-theme="dark"] #dynamicRoomModal_${bookingId} .info-item label, html[data-theme="dark"] #dynamicRoomModal_${bookingId} .bd-messages-label, html[data-theme="dark"] #dynamicRoomModal_${bookingId} .text-muted, html[data-theme="dark"] #dynamicRoomModal_${bookingId} small.text-muted { color: #85868a !important; }
+    html[data-theme="dark"] #dynamicRoomModal_${bookingId} .info-value, html[data-theme="dark"] #dynamicRoomModal_${bookingId} .bd-grid .info-value { color: #f5f5f5 !important; }
+    html[data-theme="dark"] #dynamicRoomModal_${bookingId} .info-value-guest-name, html[data-theme="dark"] #dynamicRoomModal_${bookingId} .bd-grid .info-value-guest-name { color: #e8cf8f !important; }
+    html[data-theme="dark"] #dynamicRoomModal_${bookingId} .bd-chip, html[data-theme="dark"] #dynamicRoomModal_${bookingId} .extra-services-section .badge, html[data-theme="dark"] #dynamicRoomModal_${bookingId} .extra-services-section h6 .badge { background: #232323 !important; color: #f5f5f5 !important; }
+    html[data-theme="dark"] #dynamicRoomModal_${bookingId} .bd-messages { border-top-color: #2a2a2a !important; }
+    html[data-theme="dark"] #dynamicRoomModal_${bookingId} .bd-actions .room-toolbar-btn, html[data-theme="dark"] #dynamicRoomModal_${bookingId} .bd-messages-btns .room-toolbar-btn.btn-outline-secondary { background: #151515 !important; border-color: #3a3a3a !important; color: #f5f5f5 !important; }
+    html[data-theme="dark"] #dynamicRoomModal_${bookingId} .bd-actions .room-toolbar-btn:hover:not(:disabled) { background: #232323 !important; }
+    html[data-theme="dark"] #dynamicRoomModal_${bookingId} .form-control, html[data-theme="dark"] #dynamicRoomModal_${bookingId} .form-select, html[data-theme="dark"] #dynamicRoomModal_${bookingId} select, html[data-theme="dark"] #dynamicRoomModal_${bookingId} textarea { background-color: #1b1b1b !important; border-color: #2a2a2a !important; color: #f5f5f5 !important; }
+    html[data-theme="dark"] #dynamicRoomModal_${bookingId} .form-control:focus, html[data-theme="dark"] #dynamicRoomModal_${bookingId} .form-select:focus { border-color: #d4af5a !important; box-shadow: 0 0 0 .15rem rgba(212,175,90,.25) !important; }
+    html[data-theme="dark"] #dynamicRoomModal_${bookingId} .guest-bill-section .gb-line, html[data-theme="dark"] #dynamicRoomModal_${bookingId} .guest-bill-section .gb-child { border-top-color: #2a2a2a !important; }
+    html[data-theme="dark"] #dynamicRoomModal_${bookingId} .guest-bill-section .gb-line .gb-label { color: #b3b4b5 !important; }
+    html[data-theme="dark"] #dynamicRoomModal_${bookingId} .guest-bill-section .gb-line .gb-amt { color: #f5f5f5 !important; }
+    html[data-theme="dark"] #dynamicRoomModal_${bookingId} .guest-bill-section .gb-roomhead { background: #1b1b1b !important; border-top-color: #2a2a2a !important; }
+    html[data-theme="dark"] #dynamicRoomModal_${bookingId} .guest-bill-section .gb-line.gb-grand { background: rgba(212,175,90,.16) !important; border: 1px solid rgba(212,175,90,.45) !important; }
+    html[data-theme="dark"] #dynamicRoomModal_${bookingId} .guest-bill-section .gb-line.gb-grand .gb-label, html[data-theme="dark"] #dynamicRoomModal_${bookingId} .guest-bill-section .gb-line.gb-grand .gb-amt { color: #f3e3b8 !important; }
+    html[data-theme="dark"] #dynamicRoomModal_${bookingId} .guest-bill-section .gb-line.gb-grand .gb-label small { color: #b3b4b5 !important; }
+    html[data-theme="dark"] #dynamicRoomModal_${bookingId} .guest-bill-section .gb-total { color: #e8cf8f !important; }
+    html[data-theme="dark"] #dynamicRoomModal_${bookingId} .guest-bill-section .gb-btn { background: #151515 !important; border-color: #3a3a3a !important; color: #f5f5f5 !important; }
+    html[data-theme="dark"] #dynamicRoomModal_${bookingId} .summary-section.bd-sum-fixed, html[data-theme="dark"] #dynamicRoomModal_${bookingId} .bd-footer { background: #151515 !important; border-top: 1px solid #2a2a2a !important; }
+    html[data-theme="dark"] #dynamicRoomModal_${bookingId} .summary-section .summary-item { background: #1b1b1b !important; }
+    html[data-theme="dark"] #dynamicRoomModal_${bookingId} .summary-section .summary-item label { color: #85868a !important; }
+    html[data-theme="dark"] #dynamicRoomModal_${bookingId} #grand-total-${bookingId}, html[data-theme="dark"] #dynamicRoomModal_${bookingId} #grand-total-${bookingId} .text-primary { color: #e8cf8f !important; }
+    html[data-theme="dark"] #dynamicRoomModal_${bookingId} .bd-tl-line, html[data-theme="dark"] #dynamicRoomModal_${bookingId} .bd-tl-track::before { background: #3a3a3a; }
+    html[data-theme="dark"] #dynamicRoomModal_${bookingId} .bd-tl-track::after { border-left-color: #3a3a3a; }
+    html[data-theme="dark"] #dynamicRoomModal_${bookingId} .bd-tl-text, html[data-theme="dark"] #dynamicRoomModal_${bookingId} .bd-tl-range { color: #b3b4b5; }
+    html[data-theme="dark"] #dynamicRoomModal_${bookingId} .bd-tl-by { color: #f5f5f5; }
+    html[data-theme="dark"] #dynamicRoomModal_${bookingId} #timeline .bd-tl-head h6 { color: #e8cf8f !important; }
+    html[data-theme="dark"] #dynamicRoomModal_${bookingId} .bd-tl-btn { background: #151515; color: #f5f5f5; border-color: #3a3a3a; }
+    html[data-theme="dark"] #dynamicRoomModal_${bookingId} .bd-tl-btn:hover:not(:disabled) { background: #232323; }
     /* the service picker and its open list (the browser's own dropdown list is dark too), the service rows under it */
-    html[data-theme="dark"] #dynamicRoomModal_${bookingId} select, html[data-theme="dark"] #dynamicRoomModal_${bookingId} .form-select, html[data-theme="dark"] #dynamicRoomModal_${bookingId} #extra-service-select-${bookingId}, html[data-theme="dark"] #dynamicRoomModal_${bookingId} #service-quantity-${bookingId}, html[data-theme="dark"] #dynamicRoomModal_${bookingId} #service-cost-${bookingId}, html[data-theme="dark"] #dynamicRoomModal_${bookingId} #custom-service-name-${bookingId} { background-color: #151a27 !important; color: #e8ecf5 !important; border-color: #323a50 !important; color-scheme: dark; }
-    html[data-theme="dark"] #dynamicRoomModal_${bookingId} select option, html[data-theme="dark"] #dynamicRoomModal_${bookingId} .form-select option, html[data-theme="dark"] #dynamicRoomModal_${bookingId} #extra-service-select-${bookingId} option { background: #151a27 !important; color: #e8ecf5 !important; }
-    html[data-theme="dark"] #dynamicRoomModal_${bookingId} #extra-service-select-${bookingId}:focus, html[data-theme="dark"] #dynamicRoomModal_${bookingId} #service-quantity-${bookingId}:focus { border-color: var(--property-accent, #e8590c) !important; }
-    html[data-theme="dark"] #dynamicRoomModal_${bookingId} .service-item { background: linear-gradient(135deg, color-mix(in srgb, var(--property-accent, #e8590c) 7%, #181d2b) 0%, #151a27 70%) !important; color: #e8ecf5 !important; border: 1px solid #2a3042 !important; box-shadow: none !important; }
-    html[data-theme="dark"] #dynamicRoomModal_${bookingId} .service-item span[style*="#495057"], html[data-theme="dark"] #dynamicRoomModal_${bookingId} .service-item span[style*="#333333"], html[data-theme="dark"] #dynamicRoomModal_${bookingId} .service-item span[style*="#333"] { color: #e8ecf5 !important; }
+    html[data-theme="dark"] #dynamicRoomModal_${bookingId} select, html[data-theme="dark"] #dynamicRoomModal_${bookingId} .form-select, html[data-theme="dark"] #dynamicRoomModal_${bookingId} #extra-service-select-${bookingId}, html[data-theme="dark"] #dynamicRoomModal_${bookingId} #service-quantity-${bookingId}, html[data-theme="dark"] #dynamicRoomModal_${bookingId} #service-cost-${bookingId}, html[data-theme="dark"] #dynamicRoomModal_${bookingId} #custom-service-name-${bookingId} { background-color: #1b1b1b !important; color: #f5f5f5 !important; border-color: #3a3a3a !important; color-scheme: dark; }
+    html[data-theme="dark"] #dynamicRoomModal_${bookingId} select option, html[data-theme="dark"] #dynamicRoomModal_${bookingId} .form-select option, html[data-theme="dark"] #dynamicRoomModal_${bookingId} #extra-service-select-${bookingId} option { background: #1b1b1b !important; color: #f5f5f5 !important; }
+    html[data-theme="dark"] #dynamicRoomModal_${bookingId} #extra-service-select-${bookingId}:focus, html[data-theme="dark"] #dynamicRoomModal_${bookingId} #service-quantity-${bookingId}:focus { border-color: #d4af5a !important; }
+    html[data-theme="dark"] #dynamicRoomModal_${bookingId} .service-item { background: linear-gradient(135deg, color-mix(in srgb, #d4af5a 7%, #1b1b1b) 0%, #1b1b1b 70%) !important; color: #f5f5f5 !important; border: 1px solid #2e2e2e !important; box-shadow: none !important; }
+    html[data-theme="dark"] #dynamicRoomModal_${bookingId} .service-item span[style*="#495057"], html[data-theme="dark"] #dynamicRoomModal_${bookingId} .service-item span[style*="#333333"], html[data-theme="dark"] #dynamicRoomModal_${bookingId} .service-item span[style*="#333"] { color: #f5f5f5 !important; }
     html[data-theme="dark"] #dynamicRoomModal_${bookingId} .service-item span[style*="#28a745"] { color: #6ee7a0 !important; }
-    html[data-theme="dark"] #dynamicRoomModal_${bookingId} .service-item .badge { border: 1px solid #3a4156; }
+    html[data-theme="dark"] #dynamicRoomModal_${bookingId} .service-item .badge { border: 1px solid #3a3a3a; }
     html[data-theme="dark"] #dynamicRoomModal_${bookingId} .service-item .badge.bg-success { background: rgba(34,197,94,.18) !important; color: #6ee7a0 !important; border-color: rgba(34,197,94,.4); }
     html[data-theme="dark"] #dynamicRoomModal_${bookingId} .service-item .badge.bg-warning { background: rgba(251,146,60,.18) !important; color: #ffb072 !important; border-color: rgba(251,146,60,.4); }
-    html[data-theme="dark"] #dynamicRoomModal_${bookingId} .service-item .badge.bg-secondary, html[data-theme="dark"] #dynamicRoomModal_${bookingId} .service-item .badge.bg-dark { background: #222838 !important; color: #b4bccd !important; }
-    html[data-theme="dark"] #dynamicRoomModal_${bookingId} #added-services-list-${bookingId}, html[data-theme="dark"] #dynamicRoomModal_${bookingId} #added-services-list-${bookingId} .text-muted, html[data-theme="dark"] #dynamicRoomModal_${bookingId} #added-services-list-${bookingId} .no-services { color: #8b93a7 !important; }
+    html[data-theme="dark"] #dynamicRoomModal_${bookingId} .service-item .badge.bg-secondary, html[data-theme="dark"] #dynamicRoomModal_${bookingId} .service-item .badge.bg-dark { background: #232323 !important; color: #b3b4b5 !important; }
+    html[data-theme="dark"] #dynamicRoomModal_${bookingId} #added-services-list-${bookingId}, html[data-theme="dark"] #dynamicRoomModal_${bookingId} #added-services-list-${bookingId} .text-muted, html[data-theme="dark"] #dynamicRoomModal_${bookingId} #added-services-list-${bookingId} .no-services { color: #85868a !important; }
+    /* Extra Services in the KGrand colours: plain dark rows, the Add button in gold, a red outline for "remove" */
+    html[data-theme="dark"] #dynamicRoomModal_${bookingId} .service-item { background: #1b1b1b !important; border: 1px solid #2a2a2a !important; }
+    html[data-theme="dark"] #dynamicRoomModal_${bookingId} .service-item button[onclick^="removeService"], html[data-theme="dark"] #dynamicRoomModal_${bookingId} .service-item button[onclick^="openExtraBfRemove"] { background: transparent !important; border: 1px solid rgba(239,68,68,.55) !important; color: #ff8a8a !important; box-shadow: none !important; }
+    html[data-theme="dark"] #dynamicRoomModal_${bookingId} .service-item button[onclick^="removeService"]:hover { background: rgba(239,68,68,.14) !important; }
+    html[data-theme="dark"] #dynamicRoomModal_${bookingId} .service-item button[disabled] { background: #232323 !important; border: 1px solid #3a3a3a !important; color: #85868a !important; }
+    html[data-theme="dark"] #dynamicRoomModal_${bookingId} .extra-services-section .btn-success { background: #d4af5a !important; border-color: #d4af5a !important; color: #1a1408 !important; font-weight: 600; }
+    html[data-theme="dark"] #dynamicRoomModal_${bookingId} .extra-services-section .btn-success:hover:not(:disabled) { background: #dcbc6e !important; }
+    html[data-theme="dark"] #dynamicRoomModal_${bookingId} .form-check-input { background-color: #1b1b1b !important; border-color: #3a3a3a !important; }
+    html[data-theme="dark"] #dynamicRoomModal_${bookingId} .form-check-input:checked { background-color: #d4af5a !important; border-color: #d4af5a !important; }
+    /* the group notes (light boxes in the light theme): the one under the totals and the group tag above the cards, in the KGrand dark */
+    html[data-theme="dark"] #dynamicRoomModal_${bookingId} #group-note-${bookingId} { background: rgba(212,175,90,.08) !important; color: #e5e5e5 !important; border: 1px solid rgba(212,175,90,.28); }
+    html[data-theme="dark"] #dynamicRoomModal_${bookingId} #group-note-${bookingId} b { color: #f5f5f5; }
+    html[data-theme="dark"] #dynamicRoomModal_${bookingId} #group-note-${bookingId} a { color: #e8cf8f !important; }
+    html[data-theme="dark"] #dynamicRoomModal_${bookingId} .bd-grouptag { background: rgba(95,209,168,.1) !important; border-color: rgba(95,209,168,.25) !important; color: #f5f5f5 !important; }
+    /* the status beside the title and the badges in the cards (PAID, LATE CHECK-IN / OUT) in the KGrand dark badge colours */
+    html[data-theme="dark"] #dynamicRoomModal_${bookingId} .bd-status { background: #1a2433 !important; color: #9dbbe6 !important; }
+    html[data-theme="dark"] #dynamicRoomModal_${bookingId} .bd-status--checkedin { background: #1e2e17 !important; color: #b5dc8d !important; }
+    html[data-theme="dark"] #dynamicRoomModal_${bookingId} .bd-status--checkedout { background: #232323 !important; color: #b3b4b5 !important; }
+    html[data-theme="dark"] #dynamicRoomModal_${bookingId} .bd-status--outpending, html[data-theme="dark"] #dynamicRoomModal_${bookingId} .bd-status--maintenance { background: #2e2412 !important; color: #f0c36b !important; }
+    html[data-theme="dark"] #dynamicRoomModal_${bookingId} .bd-status--cancelled { background: #361717 !important; color: #f59b9b !important; }
+    html[data-theme="dark"] #dynamicRoomModal_${bookingId} .info-value .badge.bg-success { background: #1e2e17 !important; color: #b5dc8d !important; }
+    html[data-theme="dark"] #dynamicRoomModal_${bookingId} .info-value .badge.bg-warning { background: #2e2412 !important; color: #f0c36b !important; }
+    html[data-theme="dark"] #dynamicRoomModal_${bookingId} .info-value .badge.bg-danger { background: #361717 !important; color: #f59b9b !important; }
+    html[data-theme="dark"] #dynamicRoomModal_${bookingId} .info-value .badge.bg-info { background: #1a2433 !important; color: #9dbbe6 !important; }
+    /* the discount modes: dark outline buttons (KGrand), the open one gold. (Remarks / Complaint-Request keep their solid colours:
+       blue Remarks, red when the booking has remarks; orange Complaint/Request) */
+    html[data-theme="dark"] #dynamicRoomModal_${bookingId} .discount-section .discount-mode-btn { background: #151515 !important; border: 1px solid #3a3a3a !important; color: #e5e5e5 !important; opacity: 1; }
+    html[data-theme="dark"] #dynamicRoomModal_${bookingId} .discount-section .discount-mode-btn:hover { background: #232323 !important; }
+    html[data-theme="dark"] #dynamicRoomModal_${bookingId} .discount-section .discount-mode-btn.discount-mode-active { background: rgba(212,175,90,.16) !important; border-color: #d4af5a !important; color: #e8cf8f !important; box-shadow: none; }
 `;
 
 document.head.appendChild(modalStyle);
@@ -3611,9 +3775,6 @@ function loadTransferHistory(bookingId, currentBookingId) {
                 // Show transfer history section
                 transferHistoryContainer.style.display = 'block';
                 
-                // Clear existing timeline
-                timelineList.innerHTML = '';
-                
                 // Build a proper room progression timeline
                 const roomProgression = [];
                 
@@ -3642,38 +3803,8 @@ function loadTransferHistory(bookingId, currentBookingId) {
                 });
                 
                 
-                // Render the timeline with proper room progression
-                roomProgression.forEach((room, index) => {
-                    const li = document.createElement('li');
-                    li.className = room.isCurrent ? 'current' : 'past';
-                    
-                    li.innerHTML = `
-                        <span class="point">${room.roomNumber}</span>
-                        <p class="transfer-date">
-                            ${room.description}<br>
-                            ${new Date(room.date).toLocaleString('en-US', {
-                                year: 'numeric',
-                                month: '2-digit',
-                                day: '2-digit',
-                                hour: '2-digit',
-                                minute: '2-digit',
-                                hour12: true
-                            })}
-                        </p>
-                    `;
-                    
-                    // which account made this move (transfers saved before this was recorded have no name)
-                    if (room.movedBy) {
-                        const by = document.createElement('span');
-                        by.className = 'transfer-by';
-                        by.style.display = 'block';
-                        by.style.fontWeight = '600';
-                        by.textContent = `Moved by: ${room.movedBy}`;
-                        li.querySelector('.transfer-date').appendChild(by);
-                    }
-                    
-                    timelineList.appendChild(li);
-                });
+                // Render the timeline with proper room progression: the latest rooms first, Prev / Next past 5 rooms
+                renderTransferTimeline(bookingId, roomProgression, timelineList);
             } else {
         
                 // Hide transfer history section if no transfers
@@ -3688,6 +3819,72 @@ function loadTransferHistory(bookingId, currentBookingId) {
                 transferHistoryContainer.style.display = 'none';
             }
     });
+}
+
+// The Transfer History line: at most TL_PAGE rooms at a time (3 on a phone, where 5 would not fit). With more, Prev / Next move along the stay; it opens on the latest
+// rooms (the room the guest is in now). The line draws itself, then the rooms appear one by one; a page change slides the rooms in
+// from the side it came from.
+const TL_PAGE = 5;
+function renderTransferTimeline(bookingId, stops, list) {
+    if (!list) return;
+    const nav = document.getElementById(`timeline-nav-${bookingId}`);
+    const track = list.parentElement;
+    const fmt = (d) => new Date(d).toLocaleString('en-US', { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: true });
+    const size = (window.matchMedia && window.matchMedia('(max-width: 600px)').matches) ? 3 : TL_PAGE;
+    const last = Math.max(0, stops.length - size);
+    let from = last;   // first room shown
+
+    const draw = (dir) => {
+        list.innerHTML = '';
+        list.classList.remove('bd-tl-from-left', 'bd-tl-from-right');
+        if (dir) list.classList.add(dir < 0 ? 'bd-tl-from-left' : 'bd-tl-from-right');
+        stops.slice(from, from + size).forEach((room, i) => {
+            const stop = document.createElement('div');
+            stop.className = 'bd-tl-stop ' + (room.isCurrent ? 'current' : 'past');
+            stop.style.setProperty('--i', i);
+            const point = document.createElement('span');
+            point.className = 'bd-tl-point';
+            point.textContent = room.roomNumber;
+            const text = document.createElement('p');
+            text.className = 'bd-tl-text';
+            text.append(room.description, document.createElement('br'), fmt(room.date));
+            // which account made this move (transfers saved before this was recorded have no name)
+            if (room.movedBy) {
+                const by = document.createElement('span');
+                by.className = 'bd-tl-by';
+                by.textContent = `Moved by: ${room.movedBy}`;
+                text.appendChild(by);
+            }
+            stop.append(point, text);
+            list.appendChild(stop);
+        });
+        // more rooms before / after the ones shown: the line runs on past the edge
+        track.classList.toggle('bd-tl-more-before', from > 0);
+        track.classList.toggle('bd-tl-more-after', from < last);
+        if (nav) {
+            nav.hidden = stops.length <= size;
+            nav.querySelector('.bd-tl-range').textContent = `${from + 1}–${Math.min(from + size, stops.length)} of ${stops.length} rooms`;
+            nav.querySelector('[data-tl-step="-1"]').disabled = from === 0;
+            nav.querySelector('[data-tl-step="1"]').disabled = from === last;
+        }
+    };
+
+    if (nav) {
+        nav.onclick = (e) => {
+            const btn = e.target.closest('[data-tl-step]');
+            if (!btn || btn.disabled) return;
+            const step = Number(btn.getAttribute('data-tl-step'));
+            const next = Math.min(last, Math.max(0, from + step * size));
+            if (next === from) return;
+            from = next;
+            draw(step);
+        };
+    }
+    // replay the opening animation (line, then the rooms) each time the history is shown
+    track.classList.remove('bd-tl-play');
+    void track.offsetWidth;
+    track.classList.add('bd-tl-play');
+    draw(0);
 }
 
 // Update the added services list
