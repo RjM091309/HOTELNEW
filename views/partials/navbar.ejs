@@ -2999,13 +2999,13 @@ function missedItemHtml(m) {
 // A window that says these guests have to be checked out. It comes back every OVERDUE_REMINDER_MINUTES minutes (and at once when a new guest
 // becomes overdue) until they are checked out. Not while another window is open or the tab is in the background, and only one tab at a time
 // shows it (the time of the last warning is shared between the tabs).
-const OVERDUE_REMINDER_MINUTES = 30;   // comes back every 30 minutes until every guest has an answer
+const OVERDUE_REMINDER_MINUTES = 10;   // comes back every 10 minutes until every guest has an answer
 // ON. Set to false to switch the pop-up off (the bell still lists them); it comes back every OVERDUE_REMINDER_MINUTES minutes.
 const OVERDUE_POPUP_ENABLED = true;
 function warnAboutOverdue(overdue, missed, decisions) {
     if (!OVERDUE_POPUP_ENABLED) return;
     try {
-        missed = [];   // the pop-up of the reservations that were never checked in is switched off for now (the bell still lists them)
+        missed = missed || [];   // reservations whose arrival day passed and were never checked in (shown after the check-out questions)
         decisions = decisions || [];   // guests 12 hours past their own check-out time
         if ((!decisions.length && !missed.length) || !window.Swal) return;
         if (document.visibilityState && document.visibilityState !== 'visible') return;
@@ -3094,7 +3094,7 @@ function warnAboutOverdue(overdue, missed, decisions) {
 }
 
 // A click on the bar of a guest who is 12+ hours past the check-out time asks the same question AT ONCE (Check out / Extend / Pending) instead of waiting
-// for the 30-minute notice. Here the X closes it (the person asked for it): the caller then opens the booking window as usual.
+// for the 10-minute notice. Here the X closes it (the person asked for it): the caller then opens the booking window as usual.
 // d = { bookingId, roomNumber, guest, dueAt, hoursOver }. Resolves 'done' (answered) or 'closed'.
 window.openPastCheckoutDecision = function (d) {
     return new Promise(function (resolve) {
@@ -3340,7 +3340,7 @@ function fetchNavbarNotifications() {
 fetchNavbarNotifications();
 setInterval(fetchNavbarNotifications, 60000);
 // A booking window just closed (the Check out / Extend of the notice was done): look again soon, so the next guest of the list comes up at once
-// instead of after the next minute (the popup itself still keeps its own rules: new guests at once, the same ones every 30 minutes).
+// instead of after the next minute (the popup itself still keeps its own rules: new guests at once, the same ones every 10 minutes).
 document.addEventListener('hidden.bs.modal', function () { setTimeout(fetchNavbarNotifications, 2000); });
 
 //logout
