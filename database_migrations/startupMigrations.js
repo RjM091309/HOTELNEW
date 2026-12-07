@@ -1272,6 +1272,32 @@ async function runBookingNotificationReadDefault() {
   console.log('✅ booking.NOTIFICATION_READ: default 0');
 }
 
+// remarks.EDITDED_BY is NOT NULL with no default on some databases: every INSERT that leaves it out (Out of order /
+// Maintenance and several others) fails with "Field 'EDITDED_BY' doesn't have a default value". A new remark is not edited yet: ''.
+async function runRemarksEditedByDefault() {
+  const [col] = await queryDatabasePromise(
+    `SELECT COLUMN_DEFAULT AS d, IS_NULLABLE AS n FROM information_schema.COLUMNS
+      WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'remarks' AND COLUMN_NAME = 'EDITDED_BY'`);
+  if (!col || col.d != null || col.n === 'YES') return;   // no such column, or it already has a default / may be empty
+  await queryDatabasePromise("ALTER TABLE remarks ALTER COLUMN EDITDED_BY SET DEFAULT ''");
+  console.log("✅ remarks.EDITDED_BY: default ''");
+}
+
+// room.ROOM_MAINTENANCE_STATUS is enum('Dirty','Clean','Occupied') on some databases, but Out of order (setBookingMaintenance)
+// saves 'Under Maintenance': strict mode stops it with "Data truncated for column 'ROOM_MAINTENANCE_STATUS'". Add the value.
+async function runRoomMaintenanceStatusEnum() {
+  const [col] = await queryDatabasePromise(
+    `SELECT COLUMN_TYPE AS t, IS_NULLABLE AS n, COLUMN_DEFAULT AS d FROM information_schema.COLUMNS
+      WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'room' AND COLUMN_NAME = 'ROOM_MAINTENANCE_STATUS'`);
+  if (!col || !/^enum\(/i.test(col.t) || /'Under Maintenance'/i.test(col.t)) return;   // not an enum, or it has it already
+  const values = col.t.slice(5, -1) + ",'Under Maintenance'";
+  const def = col.d == null || col.d === 'NULL' ? (col.n === 'YES' ? ' DEFAULT NULL' : '') : ` DEFAULT ${col.d}`;
+  // '' is the enum's "invalid value" left by an earlier non-strict save: strict mode would refuse to copy it over
+  if (col.n === 'YES') await queryDatabasePromise("UPDATE room SET ROOM_MAINTENANCE_STATUS = NULL WHERE ROOM_MAINTENANCE_STATUS = ''");
+  await queryDatabasePromise(`ALTER TABLE room MODIFY COLUMN ROOM_MAINTENANCE_STATUS ENUM(${values}) ${col.n === 'YES' ? 'NULL' : 'NOT NULL'}${def}`);
+  console.log("✅ room.ROOM_MAINTENANCE_STATUS: 'Under Maintenance' added");
+}
+
 async function runPropertyMigrations() {
   const created = await ensureTable('property', `
     CREATE TABLE property (
@@ -1545,6 +1571,8 @@ async function runStartupMigrations() {
   }
   await runRoomStatusTenantMigration();
   await runBookingNotificationReadDefault();
+  await runRemarksEditedByDefault();
+  await runRoomMaintenanceStatusEnum();
   // Main Stay: its room list brought in line with the floor plan (tenant units / numbers that don't exist) and its 3D building turned on.
   // One time only (startup_once); never stops the app from starting.
   try {

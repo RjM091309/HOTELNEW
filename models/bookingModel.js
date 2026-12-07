@@ -6013,6 +6013,7 @@ class BookingModel {
           bill.RESERVATION_FEE,
           bill.DISCOUNT_AMOUNT,
           bill.ROOM_CHARGE,
+          bill.ROOM_PRICE,
           bill.QTY
         FROM booking b
         JOIN customer c ON b.CUSTOMER_ID = c.IDNo
@@ -6083,6 +6084,8 @@ class BookingModel {
       // Get selected rooms and prices
       const selectedRooms = bookingsResult.map(b => b.ROOM_ID).join(',');
       const selectedRoomPrices = bookingsResult.map(b => b.ROOM_CHARGE).join('|');   // '|' like the Add form (the update reads it with '|')
+      // each room's own price per night (ROOM_PRICE, never 0 under Master Billing unlike ROOM_CHARGE) - Edit Group keeps these
+      const selectedRoomOwnPrices = bookingsResult.map(b => b.ROOM_PRICE).join('|');
 
       // Calculate bed requirements from selected rooms
       const bedRequirements = { bed1: 0, bed2: 0 };
@@ -6196,6 +6199,7 @@ class BookingModel {
         channelBookingId: groupBooking.CHANNEL_BOOKING_ID || '',
         selectedRooms,
         selectedRoomPrice: selectedRoomPrices,
+        selectedRoomOwnPrices,
         qty: diffInDays,
         daterange,
         guestType: bookingsResult[0]?.guestType, // Default guest type
@@ -6564,9 +6568,9 @@ class BookingModel {
       // propertyId (when supplied) keeps this edit from ever touching another
       // property's group - everything below reuses these already-validated
       // booking rows (same pattern as paymentsModel.bookingBreakdown).
-      const existingBookingsQuery = `SELECT IDNo, ROOM_ID, CHECK_IN_DATE, CHECK_OUT_DATE FROM booking WHERE GROUP_BOOKING_ID = ? ${propertyId ? 'AND PROPERTY_ID = ?' : ''} ORDER BY IDNo ASC`;
+      const existingBookingsQuery = `SELECT IDNo, ROOM_ID, CHECK_IN_DATE, CHECK_OUT_DATE, BOOKING_STATUS, CONFIRMATION_NUMBER FROM booking WHERE GROUP_BOOKING_ID = ? ${propertyId ? 'AND PROPERTY_ID = ?' : ''} ORDER BY IDNo ASC`;
       const [existingBookings] = await connection.promise().query(existingBookingsQuery, propertyId ? [groupBookingId, propertyId] : [groupBookingId]);
-      const existingRoomIds = existingBookings.map(b => b.ROOM_ID);
+      let existingRoomIds = existingBookings.map(b => b.ROOM_ID);
       // IMPORTANT: Use the ORIGINAL first booking (lowest ID) as the main booking for consolidated entries
       // This ensures that joined bookings don't become the main booking
       const firstBookingId = existingBookings && existingBookings.length > 0 ? existingBookings[0].IDNo : null;
@@ -6574,14 +6578,48 @@ class BookingModel {
       // Parse new selected rooms - ensure consistent data types
       const newRoomIds = (selectedRooms || '').split(',').filter(Boolean).map(id => parseInt(id.trim()));
       const newRoomPrices = (selectedRoomPrice || '').split('|').filter(p => p.trim() !== '').map(p => parseFloat(p.replace(/,/g, '')) || 0);
+      // every room has its own price per night (see the billing update of the rooms below)
+      const roomPricesAreOwn = newRoomPrices.length === newRoomIds.length && newRoomPrices.every((p) => p > 0);
       const perRoomDiscountsArray = Array.isArray(perRoomDiscounts)
         ? perRoomDiscounts
         : (typeof perRoomDiscounts === 'string' ? perRoomDiscounts.split(',').map(d => parseFloat(d) || 0) : []);
 
       // Handle room additions/removals - now comparing integers with integers
-      const roomsToAdd = newRoomIds.filter(id => !existingRoomIds.includes(id));
-      const roomsToRemove = existingRoomIds.filter(id => !newRoomIds.includes(id));
+      let roomsToAdd = newRoomIds.filter(id => !existingRoomIds.includes(id));
+      let roomsToRemove = existingRoomIds.filter(id => !newRoomIds.includes(id));
+
+      // A room swapped for another (one ticked off, another ticked on) is a MOVE of that booking, as in Edit Booking: the
+      // booking, its payments and confirmation number stay, it goes in the Transfer History, and a checked-in guest's room
+      // statuses follow after the save. The new room must be free for the stay (checked in the update loop below).
+      const movedBookingIds = new Set();
+      const swapCount = Math.min(roomsToRemove.length, roomsToAdd.length);
+      for (let i = 0; i < swapCount; i++) {
+        const fromRoom = roomsToRemove[i];
+        const toRoom = roomsToAdd[i];
+        const moving = existingBookings.find((b) => b.ROOM_ID === fromRoom);
+        if (!moving) continue;
+        await connection.promise().query('UPDATE booking SET ROOM_ID = ?, TRANSFER = 1, TRANSFER_FROM = ? WHERE IDNo = ?', [toRoom, fromRoom, moving.IDNo]);
+        await connection.promise().query(
+          'INSERT INTO room_transfer_logs (BOOKING_ID, OLD_ROOM_ID, NEW_ROOM_ID, TRANSFER_DATE, TRANSFERRED_BY) VALUES (?, ?, ?, NOW(), ?)',
+          [moving.IDNo, fromRoom, toRoom, encodedBy]);
+        moving.ROOM_ID = toRoom;
+        moving.MOVED_FROM_ROOM = fromRoom;
+        movedBookingIds.add(moving.IDNo);
+      }
+      if (movedBookingIds.size) {
+        existingRoomIds = existingBookings.map((b) => b.ROOM_ID);
+        roomsToAdd = newRoomIds.filter((id) => !existingRoomIds.includes(id));
+        roomsToRemove = existingRoomIds.filter((id) => !newRoomIds.includes(id));
+      }
       const roomsToUpdate = newRoomIds.filter(id => existingRoomIds.includes(id));
+
+      // A room whose guest is already checked in can never be taken out of the group here: that would delete the guest's
+      // booking and payments for good. They leave by Check-out (or Cancel), not by unticking the room.
+      const checkedInRemoved = existingBookings.filter((b) => roomsToRemove.includes(b.ROOM_ID) && b.BOOKING_STATUS === 'check-In');
+      if (checkedInRemoved.length) {
+        const [numRows] = await connection.promise().query('SELECT ROOM_NUMBER FROM room WHERE IDNo IN (?)', [checkedInRemoved.map((b) => b.ROOM_ID)]);
+        throw new Error(`Room ${numRows.map((r) => r.ROOM_NUMBER).join(', ')} cannot be removed from the group: the guest is already checked in. Check them out instead.`);
+      }
 
       // Remove bookings for rooms no longer in the group
       if (roomsToRemove.length > 0) {
@@ -6590,9 +6628,21 @@ class BookingModel {
           .map(b => b.IDNo);
 
         if (removeBookingIds.length > 0) {
-          // Delete payments first
-          const paymentPlaceholders = removeBookingIds.map(() => '?').join(',');
-          await connection.promise().query(`DELETE FROM payments WHERE BOOKING_ID IN (${paymentPlaceholders})`, removeBookingIds);
+          // The main room carries the group (Master billing, discount, remarks): it can be swapped for another room (a
+          // move, above) but not just taken out
+          if (removeBookingIds.includes(firstBookingId)) {
+            const [[mainRoom]] = await connection.promise().query(
+              'SELECT r.ROOM_NUMBER FROM booking b JOIN room r ON r.IDNo = b.ROOM_ID WHERE b.IDNo = ?', [firstBookingId]);
+            throw new Error(`Room ${mainRoom ? mainRoom.ROOM_NUMBER : ''} is the main room of the group, so it cannot be removed. Swap it for another room instead.`);
+          }
+          // The money already paid on a removed room stays the group's: its payments move to the main room (with their own
+          // date, method and who took them) instead of being deleted, so the group's Paid stays right
+          const [[mainBill]] = await connection.promise().query('SELECT IDNo FROM billing WHERE BOOKING_ID = ? ORDER BY IDNo LIMIT 1', [firstBookingId]);
+          await connection.promise().query(
+            `UPDATE payments SET BOOKING_ID = ?, BILLING_ID = IF(BILLING_ID IS NULL, NULL, ?), BOOKING_SERVICE_ID = NULL,
+                    BOOKING_EXTENSION_ID = NULL, ROOM_BOOKING_ID = IF(ROOM_BOOKING_ID IN (?), NULL, ROOM_BOOKING_ID)
+              WHERE BOOKING_ID IN (?)`,
+            [firstBookingId, mainBill ? mainBill.IDNo : null, removeBookingIds, removeBookingIds]);
           // Delete booking services
           const servicePlaceholders = removeBookingIds.map(() => '?').join(',');
           await connection.promise().query(`DELETE FROM booking_service WHERE BOOKING_ID IN (${servicePlaceholders})`, removeBookingIds);
@@ -6671,14 +6721,38 @@ class BookingModel {
             const finalCheckInWithTime = preserveTimeFromExisting(finalCheckInDate, existingBooking.CHECK_IN_DATE);
             const finalCheckOutWithTime = preserveTimeFromExisting(finalCheckOutDate, existingBooking.CHECK_OUT_DATE);
 
-            // Generate new confirmation number for updated booking (use final check-in date)
             const roomQuery = 'SELECT ROOM_NUMBER FROM room WHERE IDNo = ?';
             const [roomResult] = await connection.promise().query(roomQuery, [roomId]);
             const roomNumber = roomResult[0]?.ROOM_NUMBER || '';
 
-            // Generate confirmation number in format: YYYYMMDD0ROOMNUMBER
-            const datePart = moment(finalCheckInWithTime).format('YYYYMMDD');
-            const confirmationNumber = `${datePart}0${roomNumber}`;
+            // A checked-in guest keeps the check-in day (only the check-out day moves), is never put on hold, and the stay
+            // must still fit in the room by the rules of Move room (no booking in the way, Early Check-In / Late Check-Out next to it).
+            const isCheckedIn = existingBooking.BOOKING_STATUS === 'check-In';
+            if (isCheckedIn) {
+              if (holdPendingFlag) throw new Error(`Room ${roomNumber}: the guest is already checked in, so the group cannot be put on Hold Pending.`);
+              const inDay = moment(existingBooking.CHECK_IN_DATE).format('YYYY-MM-DD');
+              if (moment(finalCheckInWithTime).format('YYYY-MM-DD') !== inDay) {
+                throw new Error(`Room ${roomNumber}: the guest is already checked in, so the check-in date (${moment(inDay).format('MMM D, YYYY')}) cannot change. Only the check-out date can be moved.`);
+              }
+              const problems = await require('./roomMoveModel').checkEditedStay({
+                bookingId: existingBooking.IDNo, roomId, inDay, outDay: moment(finalCheckOutWithTime).format('YYYY-MM-DD'),
+                checkInStatus, lateCheckout: checkOutStatus, propertyId
+              });
+              if (problems.length) throw new Error(problems[0]);
+            } else if (movedBookingIds.has(existingBooking.IDNo)) {
+              // a reservation moved to another room: nothing may be in the way there for its days
+              const problems = await require('./roomMoveModel').checkEditedStay({
+                bookingId: existingBooking.IDNo, roomId,
+                inDay: moment(finalCheckInWithTime).format('YYYY-MM-DD'), outDay: moment(finalCheckOutWithTime).format('YYYY-MM-DD'),
+                checkInStatus, lateCheckout: checkOutStatus, propertyId
+              });
+              if (problems.length) throw new Error(problems[0]);
+            }
+
+            // The confirmation number a booking already has stays (the guest's voucher carries it); only a booking without one
+            // gets the YYYYMMDD0ROOMNUMBER number.
+            const confirmationNumber = String(existingBooking.CONFIRMATION_NUMBER || '').trim()
+              || `${moment(finalCheckInWithTime).format('YYYYMMDD')}0${roomNumber}`;
 
             // IMPORTANT: Only main booking (lowest ID) should have remarks
             // (isMainBooking already declared above)
@@ -6930,6 +7004,16 @@ class BookingModel {
             `, [
               finalQty, paymentStatus, reservationFeeForBilling, discountForBilling, encodedBy, date, existingBooking.IDNo
             ]);
+            // The room's price per night from the form (a price typed in Edit Group, or the new rate's): ROOM_PRICE always;
+            // ROOM_CHARGE is that price under Individual billing, while under Master billing the main room's charge is set
+            // after the save by syncMasterRoomCharge (the group's price x nights), the other rooms staying at 0.
+            // Only when every room came with its own price - an older form sent the bill's charges ("14700|0|0"), which are
+            // not prices per room, and then the prices are left as they were.
+            if (roomPricesAreOwn) {
+              await connection.promise().query(
+                `UPDATE billing SET ROOM_PRICE = ?${consolidatedBilling ? '' : ', ROOM_CHARGE = ?'} WHERE BOOKING_ID = ?`,
+                consolidatedBilling ? [roomPrice, existingBooking.IDNo] : [roomPrice, roomPrice, existingBooking.IDNo]);
+            }
             await syncPerNightServices([existingBooking.IDNo], connection);
 
             // Update customer info for all bookings in the group
@@ -7329,16 +7413,44 @@ class BookingModel {
         }
       }
 
-      // Payment Distribution Logic - Separate room and service payments
-      if (paymentStatus === 'paid' || paymentStatus === 'partial') {
+      // Payments: one already on record is never deleted or rewritten by an edit - it keeps its own date, method and who took
+      // it (the day's cash reports depend on them). The edit only ADDS what the Paid Amount is above what is recorded (the
+      // same total the form showed, see getEditGroupBookingDetails), on the main room's bill. A bill that went down below
+      // what was paid is left as it is (settled separately). Before, every save deleted the group's room / service /
+      // extended payments and wrote them back as cash dated today.
+      if ((paymentStatus === 'paid' || paymentStatus === 'partial') && firstBookingId) {
         const paidAmount = parseFloat(data.paidAmount) || 0;
-        
+        const [[{ recorded }]] = await connection.promise().query(
+          `SELECT COALESCE(SUM(p.AMOUNT_PAID), 0) AS recorded
+             FROM payments p JOIN booking b ON p.BOOKING_ID = b.IDNo
+            WHERE b.GROUP_BOOKING_ID = ?
+              AND p.PAYMENT_TYPE IN ('room','service','extended','cancellation_fee','refund')
+              AND NOT (p.PAYMENT_METHOD IN ('credit', 'marker') AND p.SETTLED_DATE IS NULL)`,
+          [groupBookingId]
+        );
+        const toAdd = Math.round((paidAmount - parseFloat(recorded)) * 100) / 100;
+        if (toAdd > 0) {
+          const [[mainBill]] = await connection.promise().query(
+            'SELECT IDNo FROM billing WHERE BOOKING_ID = ? ORDER BY IDNo LIMIT 1', [firstBookingId]);
+          await connection.promise().query(
+            `INSERT INTO payments (BOOKING_ID, BILLING_ID, AMOUNT_PAID, PAYMENT_METHOD, PAYMENT_TYPE, PAYMENT_DATE, ENCODED_BY)
+             VALUES (?, ?, ?, 'cash', 'room', ?, ?)`,
+            [firstBookingId, mainBill ? mainBill.IDNo : null, toAdd, date, encodedBy]
+          );
+        }
+      }
+
+      // (the old redistribution is kept below but never runs - LEGACY_GROUP_PAYMENT_REWRITE is false)
+      const LEGACY_GROUP_PAYMENT_REWRITE = false;
+      if (LEGACY_GROUP_PAYMENT_REWRITE && (paymentStatus === 'paid' || paymentStatus === 'partial')) {
+        const paidAmount = parseFloat(data.paidAmount) || 0;
+
         if (paidAmount > 0 && firstBookingId) {
           // Get all booking IDs for this group
           const allBookingIdsQuery = `SELECT IDNo FROM booking WHERE GROUP_BOOKING_ID = ? ${propertyId ? 'AND PROPERTY_ID = ?' : ''} ORDER BY IDNo`;
           const [allBookingsResult] = await connection.promise().query(allBookingIdsQuery, propertyId ? [groupBookingId, propertyId] : [groupBookingId]);
           const allBookingIds = allBookingsResult.map(b => b.IDNo);
-          
+
           if (allBookingIds.length > 0) {
             // Delete existing room, service, and extension payments for all bookings in the group to avoid duplicates
             const paymentPlaceholders = allBookingIds.map(() => '?').join(',');
@@ -7346,7 +7458,7 @@ class BookingModel {
               `DELETE FROM payments WHERE BOOKING_ID IN (${paymentPlaceholders}) AND PAYMENT_TYPE IN (?, ?, ?)`,
               [...allBookingIds, 'room', 'service', 'extended']
             );
-            
+
             // Get all billing records for this group
             const billingPlaceholders = allBookingIds.map(() => '?').join(',');
             const [allBillings] = await connection.promise().query(
@@ -7889,6 +8001,16 @@ class BookingModel {
       // Commit transaction
       await new Promise((resolve, reject) => connection.commit(err => (err ? reject(err) : resolve())));
       connection.release();
+
+      // Master billing: the main room's charge follows the rooms' own prices x nights (rooms whose price changed above)
+      if (consolidatedBilling && roomPricesAreOwn && firstBookingId) {
+        await syncMasterRoomCharge(firstBookingId).catch((error) => console.error('Group room charge not updated:', error.message));
+      }
+      // a checked-in guest moved to another room takes the status along (new room Occupied, the one left Cleaning)
+      for (const moved of existingBookings.filter((b) => movedBookingIds.has(b.IDNo))) {
+        await require('../helpers/roomOccupancy').followGuest({ bookingId: moved.IDNo, fromRoomId: moved.MOVED_FROM_ROOM, toRoomId: moved.ROOM_ID, userId: encodedBy, via: 'Edit Group Booking' })
+          .catch((error) => console.error('Room status not updated after the group move:', error.message));
+      }
 
       console.log('✅ Group Booking Updated Successfully!');
 
@@ -8858,6 +8980,9 @@ class BookingModel {
       }
       if (status === 'cancelled' || status === 'check-out') {
         throw new Error('This booking cannot be set to Maintenance.');
+      }
+      if (status === 'check-in') {
+        throw new Error('This guest is checked in, so the booking cannot be set to Maintenance. Check the guest out (or move them to another room) first.');
       }
 
       const restoreSnapshot = JSON.stringify({
@@ -10914,15 +11039,17 @@ class BookingModel {
               );
             }
 
-            // 3. Update billing information
+            // 3. Update billing information. ROOM_PRICE (the room's own rate per night: "Rate per Night", vouchers, reports,
+            // group totals - ROOM_PRICE x QTY) follows the price too; before, only ROOM_CHARGE did, so after a price change the
+            // booking showed two different rates.
             const billingUpdateQuery = `
               UPDATE billing
-              SET ROOM_CHARGE = ?, QTY = ?, PAYMENT_STATUS = ?,
+              SET ROOM_CHARGE = ?, ROOM_PRICE = ?, QTY = ?, PAYMENT_STATUS = ?,
                   DISCOUNT_AMOUNT = ?, SENIOR_PWD_DISCOUNT_PERCENT = ?, EDITED_BY = ?, EDITED_DT = ?
               WHERE BOOKING_ID = ?
             `;
             await connection.promise().query(billingUpdateQuery, [
-              numericRoomPrice, diffindays, paymentStatus,
+              numericRoomPrice, numericRoomPrice, diffindays, paymentStatus,
               parseFloat(discount) || 0.00,
               parseFloat(seniorPwdDiscountPercent) || 0.00,
               editedBy, editDate, bookingId
@@ -11103,25 +11230,13 @@ class BookingModel {
 
             // 6. Update payments based on paid amount
             if (paymentStatus === 'paid' || paymentStatus === 'partial') {
-              // Only remove the generic cash/room placeholder row(s) this same block
-              // creates below (BILLING_ID/BOOKING_SERVICE_ID/etc all NULL, never settled).
-              // Real transactions - credit/marker entries, settled payments, and
-              // payments tied to a specific bill/service/extension/pickdrop - must never
-              // be touched here, or booking edits silently destroy the credit ledger.
-              await connection.promise().query(
-                `DELETE FROM payments
-                 WHERE BOOKING_ID = ? AND PAYMENT_METHOD = 'cash' AND PAYMENT_TYPE = 'room'
-                   AND BILLING_ID IS NULL AND BOOKING_SERVICE_ID IS NULL
-                   AND BOOKING_EXTENSION_ID IS NULL AND BOOKING_PICKDROP_ID IS NULL
-                   AND SETTLED_DATE IS NULL`,
-                [bookingId]
-              );
-
+              // A payment already on record is never deleted or rewritten by an edit: it keeps its own date, method and who took
+              // it (the day's cash reports depend on them). The edit only ADDS what the Paid Amount is above them; taking money
+              // back is a refund, done in the Payment window.
               // The submitted paidAmount is the FULL total (it's pre-filled server-side as
               // SUM of every payment already on this booking - see getEditBookingDetails).
-              // Only insert the portion not already covered by payments still on record
-              // after the placeholder cleanup above, so re-saving an unchanged amount
-              // doesn't keep stacking duplicate cash rows on top of the real ones.
+              // Only insert the portion not already covered by payments on record,
+              // so re-saving an unchanged amount doesn't stack duplicate cash rows.
               const paidAmountNum = parseFloat(paidAmount) || 0;
               const [[{ alreadyRecorded }]] = await connection.promise().query(
                 'SELECT COALESCE(SUM(AMOUNT_PAID), 0) AS alreadyRecorded FROM payments WHERE BOOKING_ID = ?',
@@ -11900,6 +12015,7 @@ class BookingModel {
         SELECT r.IDNo, r.ROOM_NUMBER, r.ROOM_FLOOR, r.ROOM_BED, r.ROOM_VIEW,
                NULL AS FINAL_PRICE,
                r.ROOM_TYPE_ID,
+               rt.NAME AS ROOM_TYPE_NAME,
                (
                  SELECT b.GROUP_BOOKING_ID
                  FROM booking b

@@ -1091,13 +1091,19 @@ class BookingController {
 
 
       if (isMaintenanceBooking && result.bookingId) {
-        await BookingModel.setBookingMaintenance({
-          bookingId: result.bookingId,
-          reason: bookingRemarks || '',
-          guestName: fullname || 'Maintenance',
-          encodedBy,
-          propertyId: req.propertyId
-        });
+        try {
+          await BookingModel.setBookingMaintenance({
+            bookingId: result.bookingId,
+            reason: bookingRemarks || '',
+            guestName: fullname || 'Maintenance',
+            encodedBy,
+            propertyId: req.propertyId
+          });
+        } catch (err) {
+          // the block could not be made: the booking just saved for it must not stay behind as a plain (red) reservation
+          await queryDb('UPDATE booking SET ACTIVE = 0 WHERE IDNo = ?', [result.bookingId]);
+          throw err;
+        }
       }
 
       // Check if check-in date is today and emit socket event
@@ -4045,6 +4051,36 @@ class BookingController {
         }
       }
 
+      // A guest who is already checked in: only the details change. The check-in day stays (only the check-out day moves, longer or
+      // shorter - the price follows the nights), it cannot go on hold, and a new room or new days must fit by the rules of Move room.
+      let checkedInFromRoom = null;
+      let movedFromRoom = null;   // the room the booking leaves when Edit gives it another one (written to the Transfer History)
+      {
+        const cur = (await queryDb(
+          `SELECT ROOM_ID, BOOKING_STATUS, DATE_FORMAT(CHECK_IN_DATE, '%Y-%m-%d') AS inDay FROM booking WHERE IDNo = ? AND ACTIVE = 1 LIMIT 1`,
+          [bookingId]))[0];
+        if (cur && cur.ROOM_ID && room_id && String(room_id) !== String(cur.ROOM_ID)) movedFromRoom = cur.ROOM_ID;
+        if (cur && cur.BOOKING_STATUS === 'check-In') {
+          if (holdPending === true || holdPending === 1 || holdPending === '1' || String(holdPending).toLowerCase() === 'true') {
+            return res.status(409).json({ success: false, message: 'This guest is already checked in, so the booking cannot be put on Hold Pending.' });
+          }
+          const parts = String(daterange || '').split(' to ').map((p) => moment(p.split('(')[0].trim(), 'MMM DD, YYYY'));
+          if (parts.length !== 2 || !parts[0].isValid() || !parts[1].isValid()) {
+            return res.status(400).json({ success: false, message: 'The dates of the stay could not be read.' });
+          }
+          if (parts[0].format('YYYY-MM-DD') !== cur.inDay) {
+            return res.status(409).json({ success: false, message: `This guest is already checked in, so the check-in date (${moment(cur.inDay).format('MMM D, YYYY')}) cannot change. Only the check-out date can be moved.` });
+          }
+          const newRoomId = room_id || cur.ROOM_ID;
+          const problems = await require('../models/roomMoveModel').checkEditedStay({
+            bookingId, roomId: newRoomId, inDay: cur.inDay, outDay: parts[1].format('YYYY-MM-DD'),
+            checkInStatus, lateCheckout: checkOutStatus, propertyId: req.propertyId
+          });
+          if (problems.length) return res.status(409).json({ success: false, message: problems[0] });
+          if (String(newRoomId) !== String(cur.ROOM_ID)) checkedInFromRoom = cur.ROOM_ID;
+        }
+      }
+
       // Block if this stay's check-out day already has an Early Check-In in the
       // same room (see addBooking). Exclude this booking itself.
       if (room_id && daterange) {
@@ -4117,8 +4153,24 @@ class BookingController {
         propertyId: req.propertyId
       });
 
-      res.json({ 
-        success: true, 
+      // a checked-in guest given another room takes the status along, as with Move room: new room Occupied, the one left Cleaning
+      if (checkedInFromRoom) {
+        await require('../helpers/roomOccupancy').followGuest({ bookingId, fromRoomId: checkedInFromRoom, toRoomId: room_id, userId: editedBy, via: 'Edit Booking' });
+      }
+      // a room changed in Edit is a transfer like Move room: it goes in the booking's Transfer History
+      if (movedFromRoom) {
+        try {
+          await queryDb('UPDATE booking SET TRANSFER = 1, TRANSFER_FROM = ? WHERE IDNo = ?', [movedFromRoom, bookingId]);
+          await queryDb(
+            'INSERT INTO room_transfer_logs (BOOKING_ID, OLD_ROOM_ID, NEW_ROOM_ID, TRANSFER_DATE, TRANSFERRED_BY) VALUES (?, ?, ?, NOW(), ?)',
+            [bookingId, movedFromRoom, room_id, editedBy]);
+        } catch (logError) {
+          console.error('Edit Booking: transfer log not written:', logError.message);   // (the booking itself is saved)
+        }
+      }
+
+      res.json({
+        success: true,
         message: result.message,
         bookingId: bookingId
       });

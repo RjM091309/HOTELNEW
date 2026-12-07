@@ -1905,7 +1905,16 @@
   let groupUnassignedConflicts = [];
   let groupManualRates = {}; // Store manual weekday rates for each room
   let groupManualWeekendRates = {}; // Store manual weekend rates for each room
-  let groupBedBasedRates = {}; // Store bed-based weekday rates {1: price, 2: price}
+  // "Bed-Based Pricing" gives one price per ROOM TYPE (King, Queen, 1 Queen VIP, 2 King VIP...), not per bed count: a VIP room
+  // has the same number of beds as a plain one but its own rate. Key: 't<ROOM_TYPE_ID>' ('b<ROOM_BED>' for a room without a type).
+  function groupRateGroupOf(room) {
+    return room && room.ROOM_TYPE_ID ? 't' + room.ROOM_TYPE_ID : 'b' + parseInt(room && room.ROOM_BED, 10);
+  }
+  function groupRateGroupLabel(room) {
+    const bed = parseInt(room && room.ROOM_BED, 10) || 0;
+    return (room && room.ROOM_TYPE_NAME) || (bed + ' Bed Room' + (bed > 1 ? 's' : ''));
+  }
+  let groupBedBasedRates = {}; // Store per-room-type weekday rates {'t20': price, 't22': price}
   let groupBedBasedWeekendRates = {}; // Store bed-based weekend rates
 
   function normalizeRoomId(id) {
@@ -2631,7 +2640,7 @@
 
   function resolveGroupManualWeekdayRate(room, dates) {
     const typed = $('input[name="rateType"]:checked').val() === 'bed-based'
-      ? groupBedBasedRates[parseInt(room.ROOM_BED, 10)]
+      ? groupBedBasedRates[groupRateGroupOf(room)]
       : getManualRateForRoom(room.IDNo);
     if (typed !== undefined) return typed;
     if (isGroupWeekendPricingEnabled()) return groupDefaultRate(room, dates, 'weekday');
@@ -2640,7 +2649,7 @@
 
   function resolveGroupManualWeekendRate(room, dates, weekdayRate) {
     const typed = $('input[name="rateType"]:checked').val() === 'bed-based'
-      ? groupBedBasedWeekendRates[parseInt(room.ROOM_BED, 10)]
+      ? groupBedBasedWeekendRates[groupRateGroupOf(room)]
       : getWeekendRateForRoom(room.IDNo);
     if (typed !== undefined) return typed;
     return groupDefaultRate(room, dates, 'weekend') || weekdayRate;
@@ -2717,7 +2726,7 @@
   function seedRatesOnRateTypeSwitch(newRateType, selectedRooms) {
     selectedRooms.forEach(room => {
       const roomId = normalizeRoomId(room.IDNo);
-      const bedCount = parseInt(room.ROOM_BED, 10);
+      const bedCount = groupRateGroupOf(room);   // (the room type's key)
 
       if (newRateType === 'bed-based') {
         if (groupBedBasedRates[bedCount] === undefined && getManualRateForRoom(roomId) !== undefined) {
@@ -3035,15 +3044,6 @@
     return `₱${Number(value || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
   }
 
-  function formatPaidAmount(input) {
-    const value = Math.max(0, groupPaidNum(input.value));
-    input.value = groupPaidFmt(value);
-    // Sync with hidden field
-    $('#groupPaidAmountHidden').val(value.toFixed(2));
-  }
-
-  function getSelectedDateRange() {
-    const raw = $('#groupDaterange').val();
   // Paid Amount is a text box so it can show thousands separators (11,700.00);
   // read it with groupPaidNum (commas ignored), #groupPaidAmountHidden keeps the plain number.
   function groupPaidNum(v) {
@@ -3053,12 +3053,12 @@
   function groupPaidFmt(n) {
     return (Number(n) || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   }
-    if (!raw) return null;
-    const parts = raw.split(' to ');
-    if (parts.length < 2) return null;
-    const start = parts[0].trim();
-    const end = parts[1].split('(')[0].trim();
-    return { start, end };
+  function formatPaidAmount(input) {
+    const value = Math.max(0, groupPaidNum(input.value));
+    input.value = groupPaidFmt(value);
+    // Sync with hidden field
+    $('#groupPaidAmountHidden').val(value.toFixed(2));
+  }
   // while typing: digits and one dot only (max 2 decimals), commas added, caret kept in place
   function groupPaidLiveFormat(input) {
     const raw = String(input.value || '');
@@ -3076,6 +3076,15 @@
     while (pos < formatted.length && seen < keptBeforeCaret) { if (/[\d.]/.test(formatted[pos])) seen++; pos++; }
     try { input.setSelectionRange(pos, pos); } catch (e) { /* not focused */ }
   }
+
+  function getSelectedDateRange() {
+    const raw = $('#groupDaterange').val();
+    if (!raw) return null;
+    const parts = raw.split(' to ');
+    if (parts.length < 2) return null;
+    const start = parts[0].trim();
+    const end = parts[1].split('(')[0].trim();
+    return { start, end };
   }
 
   function getSeasonIdForDate(checkInDate, seasonalPrices) {
@@ -3680,9 +3689,9 @@
     }
 
     const weekendEnabled = isGroupWeekendPricingEnabled();
-    const roomsByBed = {};
+    const roomsByBed = {};   // room type key -> its rooms
     selectedRooms.forEach(room => {
-      const bedCount = parseInt(room.ROOM_BED, 10);
+      const bedCount = groupRateGroupOf(room);
       if (!roomsByBed[bedCount]) {
         roomsByBed[bedCount] = [];
       }
@@ -3690,10 +3699,12 @@
     });
 
     container.empty();
-    
-    Object.keys(roomsByBed).sort().forEach(bedCount => {
+
+    // by beds, then the plain type before its VIP
+    Object.keys(roomsByBed).sort((a, b) => (parseInt(roomsByBed[a][0].ROOM_BED, 10) - parseInt(roomsByBed[b][0].ROOM_BED, 10)) || a.localeCompare(b)).forEach(bedCount => {
       const rooms = roomsByBed[bedCount];
       const firstRoom = rooms[0];
+      const beds = parseInt(firstRoom.ROOM_BED, 10) || 0;
       const dates = getSelectedDateRange();
       const defaultRate = weekendEnabled ? groupDefaultRate(firstRoom, dates, 'weekday') : (dates ? resolveGroupRoomPrice(firstRoom, dates.start) : 0);
       const bedBasedRate = groupBedBasedRates[bedCount] !== undefined
@@ -3735,8 +3746,8 @@
        const bedItem = `
          <div class="bed-based-rate-item" data-bed-count="${bedCount}">
            <div class="bed-info">
-             <span class="bed-label">${bedCount} Bed Room${bedCount > 1 ? 's' : ''}</span>
-             <span class="bed-badge">${bedCount}<i class="fa fa-bed"></i></span>
+             <span class="bed-label">${groupRateGroupLabel(firstRoom)} <small class="text-muted">(${rooms.length})</small></span>
+             <span class="bed-badge">${beds}<i class="fa fa-bed"></i></span>
            </div>
            <div class="rate-input-group">
              ${rateFields}
@@ -3875,7 +3886,7 @@
 
     $(document).off('input.groupBedRate', '.bed-based-rate-input, .bed-based-weekend-rate-input');
     $(document).on('input.groupBedRate', '.bed-based-rate-input, .bed-based-weekend-rate-input', function() {
-      const bedCount = parseInt($(this).data('bed-count'), 10);
+      const bedCount = String($(this).data('bed-count'));   // the room type key
       const newRate = parseFloat($(this).val());
       dropStaleGroupRateOverrides();
       const store = $(this).hasClass('bed-based-weekend-rate-input') ? groupBedBasedWeekendRates : groupBedBasedRates;
@@ -4885,9 +4896,9 @@
       if ($input.length && $input[0] !== document.activeElement && $input.val() !== String(value)) $input.val(value);
     };
     selectedRooms.forEach(room => {
-      const bedCount = parseInt(room.ROOM_BED, 10);
+      const bedCount = groupRateGroupOf(room);
       if (rateType === 'bed-based') {
-        if (seenBeds[bedCount]) return;   // the box of a bed type follows its first room
+        if (seenBeds[bedCount]) return;   // the box of a room type follows its first room
         seenBeds[bedCount] = true;
       }
       const weekday = resolveGroupManualWeekdayRate(room, dates);
@@ -5104,6 +5115,10 @@
       formatPaidAmount(this);
       computeGroupTotal();
     });
+    // 5000 -> 5,000 as it is typed (real key presses only)
+    $('#groupPaidAmount').on('input', function(e) {
+      if (e.originalEvent) groupPaidLiveFormat(this);
+    });
 
     $('#modal-add-group-booking').on('shown.bs.modal', function() {
       resetGroupForm();
@@ -5115,10 +5130,6 @@
       // calendar (resetGroupForm() runs first and clears everything, so this must
       // come after it)
       if (pendingCalendarRoomIds.length && pendingCalendarStart && pendingCalendarEnd) {
-    // 5000 -> 5,000 as it is typed (real key presses only)
-    $('#groupPaidAmount').on('input', function(e) {
-      if (e.originalEvent) groupPaidLiveFormat(this);
-    });
         isCalendarDirectSelection = true;
 
         const nights = Math.max(1, Math.round(

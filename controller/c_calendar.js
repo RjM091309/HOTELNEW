@@ -66,8 +66,9 @@ class CalendarController {
       // Make start and end parameters optional to match original behavior
       const { start, end } = req.query;
 
-      // Using optimized booking endpoint
-      
+      // Maintenance blocks past their check-out end by themselves (a failure here must not stop the calendar)
+      try { await CalendarModel.finishPastMaintenance(req.propertyId); } catch (e) { console.error('finishPastMaintenance:', e.message); }
+
       // unpaid=1: every booking of all time that is not fully paid (the legend's unpaid counts)
       if (req.query.unpaid === '1') {
         const all = await CalendarModel.getOptimizedBookingsForCalendar(null, null, req.propertyId, { allTime: true });

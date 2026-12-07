@@ -1910,6 +1910,33 @@ class CalendarModel {
     }
   }
 
+  // A Maintenance (Out of order) block whose check-out has passed finishes by itself, the same as "Complete Maintenance":
+  // it leaves the calendar, and its room is no longer Out of order unless another maintenance of that room is still on
+  // (a guest checked in keeps the room Occupied). Returns how many were finished.
+  static async finishPastMaintenance(propertyId) {
+    const rows = await queryDatabasePromise(`
+      SELECT IDNo, ROOM_ID FROM booking
+      WHERE ACTIVE = 1 AND PROPERTY_ID = ? AND BOOKING_STATUS = 'maintenance' AND CHECK_OUT_DATE < NOW()
+    `, [propertyId]);
+    if (!rows.length) return 0;
+    const ids = rows.map((r) => r.IDNo);
+    const roomIds = [...new Set(rows.map((r) => r.ROOM_ID).filter(Boolean))];
+    await queryDatabasePromise('UPDATE booking SET ACTIVE = 0, EDITED_BY = 0, EDITED_DT = NOW() WHERE IDNo IN (?)', [ids]);
+    await queryDatabasePromise(`
+      UPDATE remarks SET ACTIVE = 0
+      WHERE BOOKING_ID IN (?) AND CATEGORY IN ('Maintenance', 'MaintenanceRestore') AND ACTIVE = 1
+    `, [ids]);
+    if (roomIds.length) {
+      await queryDatabasePromise(`
+        UPDATE room r SET r.ROOM_STATUS = 1, r.ROOM_MAINTENANCE_STATUS = NULL
+        WHERE r.IDNo IN (?) AND r.ROOM_STATUS = 3
+          AND NOT EXISTS (SELECT 1 FROM booking b WHERE b.ROOM_ID = r.IDNo AND b.ACTIVE = 1 AND b.BOOKING_STATUS = 'maintenance')
+      `, [roomIds]);
+      for (const roomId of roomIds) await CalendarModel.syncRoomOccupancy(roomId);
+    }
+    return ids.length;
+  }
+
   // The status of one room from its bookings: someone checked in -> 2 (Occupied); else 3 (Out of order), 4 (Cleaning) and 5 (Tenant) stay; else 1 (Available).
   static async syncRoomOccupancy(roomId) {
     await queryDatabasePromise(`

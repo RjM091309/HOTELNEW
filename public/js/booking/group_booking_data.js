@@ -1228,11 +1228,8 @@ function computeEditGroupTotal() {
     // Get paid amount and validate it doesn't exceed total
     let paidAmount = parseFloat($('#editGroupPaidAmount').val()) || 0;
     
-    // Prevent paid amount from exceeding total and ensure it's not negative
-    if (paidAmount > finalBalance) {
-        paidAmount = finalBalance;
-        $('#editGroupPaidAmount').val(paidAmount.toFixed(2));
-    }
+    // The paid amount is what the group has paid: it is NOT lowered when the total goes down (a lower rate, a room taken out,
+    // or while a price is being typed). Paid above the total is refunded or kept as credit on save (overpay_refund.js).
     // Ensure paid amount is not negative
     if (paidAmount < 0) {
         paidAmount = 0;
@@ -1267,6 +1264,8 @@ function computeEditGroupTotal() {
 
     // Update paid amount display (format without currency symbol)
     $('#editGroupComputedPaidAmount').html('<b>' + paidAmount.toLocaleString(undefined, { minimumFractionDigits: 2 }) + '</b>');
+    // (read on save: paid above this total is refunded or kept as credit - see public/js/booking/overpay_refund.js)
+    $('#modal-edit-group-booking').data('editGroupTotals', { total: finalBalance, paid: paidAmount });
     
     // Update balance display (format without currency symbol)
     $('#editGroupComputedBalance').html('<b>' + balance.toLocaleString(undefined, { minimumFractionDigits: 2 }) + '</b>');
@@ -1392,6 +1391,19 @@ function populateEditGroupForm(booking) {
     $('#editGroupSelectedRooms').val(booking.selectedRooms);
     $('#editGroupSelectedRoomPrices').val(booking.selectedRoomPrice);
     $('#editGroupNights').val(booking.qty);
+
+    // Each room keeps the price per night it was saved with until staff picks another Room Rate / payer / breakfast
+    // (same as public/js/booking/edit_group_popup.js; see resolveEditGroupRoomPrice in edit_group_booking.ejs)
+    window.editGroupTypedPrices = {};
+    const ownIds = String(booking.selectedRooms || '').split(',').map((s) => s.trim()).filter(Boolean);
+    const ownPrices = String(booking.selectedRoomOwnPrices || '').split('|').map((p) => parseFloat(String(p).replace(/,/g, '')));
+    if (ownIds.length && ownIds.length === ownPrices.length) {
+        ownIds.forEach((id, i) => { if (ownPrices[i] > 0) window.editGroupTypedPrices[id] = ownPrices[i]; });
+        // the form carries each room's own price per night (not the bill's charges, 0 for every non-main room under Master billing)
+        if (ownPrices.every((p) => p > 0)) $('#editGroupSelectedRoomPrices').val(ownPrices.join('|'));
+    }
+    // an older server sends no own prices: take them from the group's bill (see edit_group_booking.ejs)
+    if (typeof window.seedEditGroupPricesFromBill === 'function') window.seedEditGroupPricesFromBill(booking);
 
     // Populate selected rooms for pre-selection in room search results
     if (booking.selectedRooms) {

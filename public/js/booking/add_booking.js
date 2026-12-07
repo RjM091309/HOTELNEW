@@ -1488,6 +1488,40 @@ document.addEventListener('change', (e) => {
     input.style.display = custom ? '' : 'none';
     if (custom) input.focus();
 });
+// A new booking starts from the defaults: the Room Rate (Walk-in) and its price, the nationality, the guest and the remarks of
+// the booking saved before do not carry into the next one. 'show' runs before the calendar fills in the room and the dates
+// (on 'shown'), so those still arrive. (Check-in / check-out status keep their own remembered choice.)
+document.addEventListener('show.bs.modal', (e) => {
+    if (!e.target || e.target.id !== 'modal-addbooking') return;
+    singlePriceOverride = null;
+    nightPriceOverride = null;
+    const $route = $('#bookingRoute');
+    if ($route.val() !== 'walk-in' && $route.find('option[value="walk-in"]').length) $route.val('walk-in').trigger('change');
+    // every add-on / option off - their own change handlers hide and clear what belongs to them
+    ['#includeBreakfast', '#includePickup', '#includeDropoff', '#includeExtraBed', '#includeDiscount', '#includeSeniorPwdDiscount',
+        '#includeContractedRate', '#holdPendingCheckbox', '#includeLongTermStay'].forEach((sel) => {
+        const $box = $(sel);
+        if ($box.length && $box.is(':checked')) $box.prop('checked', false).trigger('change');
+    });
+    $('#breakfastAdultQty, #breakfastKidQty, #extraBfSingleAdultQty, #extraBfSingleKidQty, #extraBedQty, #passengerCount').val('');
+    $('#flightNumber, #dropoffFlightNumber, #channelBookingId, #agencySelect, #discountAmount, #discountRemarks').val('');
+    $('#txtAddress, #guestID').val('');
+    $('#price, #baseprice').val('');   // the room's Room Rates price fills in again once the room is known
+    showNationality('');
+    clearFields();
+    $('#bookingRemarks').val('');
+    $('#paidAmount').removeData('userEdited'); // back to "full amount" for the new booking
+    $('#paymentMethod').val('cash'); // Mode of Payment starts as Cash
+});
+
+// staff typed in Paid Amount themselves (a real key press, not a script) - keep their amount
+$(document).on('input', '#paidAmount', function (e) {
+    if (e.originalEvent) {
+        $(this).data('userEdited', true);
+        liveFormatPaidAmount(this); // 5000 -> 5,000 as it is typed
+    }
+});
+
 // the list always matches what is in the box when the window opens
 document.addEventListener('shown.bs.modal', (e) => {
     if (e.target && e.target.id === 'modal-addbooking') {

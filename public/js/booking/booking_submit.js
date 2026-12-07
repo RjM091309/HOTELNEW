@@ -472,8 +472,9 @@ $(document).ready(function () {
             timerProgressBar: true,
           });
         },
-        error: function () {
-          Swal.fire('Error', 'An error occurred while setting maintenance.', 'error');
+        error: function (xhr) {
+          const msg = xhr && xhr.responseJSON && xhr.responseJSON.message;
+          Swal.fire('Error', msg ? 'The room could not be set to Out of order: ' + msg : 'An error occurred while setting maintenance.', 'error');
         },
       });
     });

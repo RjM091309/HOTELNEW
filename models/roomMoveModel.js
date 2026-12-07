@@ -195,5 +195,31 @@ class RoomMoveModel {
   }
 }
 
+// Edit Booking of a checked-in guest: the stay as it will be saved (room, days, check-in / late check-out) must fit in its room by the
+// same rules as Move room - no other booking in the way, Early Check-In / Late Check-Out next to it, Out of order / Tenant, blocked rooms.
+// Returns the messages of what is in the way ([] = fine).
+RoomMoveModel.checkEditedStay = async function ({ bookingId, roomId, inDay, outDay, checkInStatus, lateCheckout, propertyId }) {
+  const q = (sql, params) => pool.promise().query(sql, params).then(([rows]) => rows);
+  const [me] = await q(
+    `SELECT ${BOOKING_COLUMNS} FROM booking b
+       LEFT JOIN customer c ON c.IDNo = b.CUSTOMER_ID
+       LEFT JOIN room r ON r.IDNo = b.ROOM_ID
+      WHERE b.IDNo = ? AND b.ACTIVE = 1`, [bookingId]);
+  if (!me) return ['This booking no longer exists.'];
+  const stay = { ...me, newRoomId: Number(roomId), inDay, outDay, checkInStatus: Number(checkInStatus), lateCheckout: Number(lateCheckout) || 0 };
+  const roomRows = await q('SELECT IDNo, ROOM_NUMBER, ROOM_STATUS, PROPERTY_ID, ACTIVE FROM room WHERE IDNo = ?', [roomId]);
+  const staying = await q(
+    `SELECT ${BOOKING_COLUMNS} FROM booking b
+       LEFT JOIN customer c ON c.IDNo = b.CUSTOMER_ID
+       LEFT JOIN room r ON r.IDNo = b.ROOM_ID
+      WHERE b.ROOM_ID = ? AND b.IDNo <> ? AND b.ACTIVE = 1 AND COALESCE(b.IS_CANCELLED, 0) = 0
+        AND LOWER(COALESCE(b.BOOKING_STATUS, '')) NOT IN ('cancelled', 'canceled', 'void', 'no-show')`,
+    [roomId, bookingId]);
+  // a room the guest stays in is not "Out of order" for them (a room set Out of order while they are in it)
+  const rooms = new Map(roomRows.map((r) => [Number(r.IDNo), Number(r.IDNo) === Number(me.roomId) ? { ...r, ROOM_STATUS: '2' } : r]));
+  const problems = findProblems([stay], staying, rooms, propertyId, await notifiesProperty(propertyId));
+  return problems.map((p) => p.message);
+};
+
 module.exports = RoomMoveModel;
 module.exports.findProblems = findProblems;

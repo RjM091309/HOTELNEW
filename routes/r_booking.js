@@ -2,6 +2,7 @@ const express = require('express');
 const router = express.Router();
 const BookingController = require('../controller/c_booking');
 const FlightController = require('../controller/c_flight');
+const OverpayController = require('../controller/c_overpay');
 
 // Route to render the main booking page
 router.get('/', BookingController.renderBookingPage);
@@ -130,6 +131,9 @@ router.post('/group_payment', BookingController.groupPayment);
 // Group booking edit
 router.get('/edit_group_booking/:groupBookingId', BookingController.getEditGroupBooking);
 router.post('/update_group_booking', BookingController.updateGroupBooking);
+// paid above the bill after an edit: how much, and its refund (see controller/c_overpay.js)
+router.get('/overpay/:bookingId', OverpayController.show);
+router.post('/overpay-refund', OverpayController.refund);
 router.get('/bookings', BookingController.getBookings);
 router.get('/rooms', BookingController.getRooms);
 router.post('/cancel', BookingController.cancelBooking);

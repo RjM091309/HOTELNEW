@@ -1675,7 +1675,7 @@ async function createDynamicRoomModal(bookingId, event, options) {
                             <i class="fas fa-trash"></i> Remove
                         </button>
                         ` : `
-                        ${String(bookingStatus || "").toLowerCase() === "pending" ? `<button type="button" class="btn btn-sm room-toolbar-btn" onclick="window.bdEditBooking('${bookingId}')" title="Edit the reservation details">
+                        ${["pending", "check-in"].includes(String(bookingStatus || "").toLowerCase()) ? `<button type="button" class="btn btn-sm room-toolbar-btn" onclick="window.bdEditBooking('${bookingId}')" title="Edit the booking details">
                             <i class="fas fa-pen"></i> Edit
                         </button>` : ''}
                         <button type="button" class="btn btn-sm room-toolbar-btn" ${actionButtonAttributes} onclick="triggerTransferFromMenu('${roomId}')" style="${actionButtonStyle}" title="Move this booking to another room">
@@ -1790,10 +1790,6 @@ async function createDynamicRoomModal(bookingId, event, options) {
                                     <div class="info-item mb-1">
                                         <label class="text-muted small mb-0">Room Rate</label>
                                         <div class="info-value" id="room-rate-${bookingId}">₱3,500.00</div>
-                                    </div>
-                                    <div class="info-item mb-1">
-                                        <label class="text-muted small mb-0">Rate per Night</label>
-                                        <div class="info-value" id="room-night-rate-${bookingId}">-</div>
                                     </div>
                                     <div class="info-item mb-1">
                                         <label class="text-muted small mb-0">No. of Nights</label>
@@ -3559,11 +3555,13 @@ fetch(`/booking/booking_details/${bookingIdValue}`)
         if (ownRoom && roomRateElement && Number(group.details && group.details.ROOM_NIGHT_RATE) > 0) {
             roomRateElement.textContent = `₱${Number(group.details.ROOM_NIGHT_RATE).toLocaleString('en-US', { minimumFractionDigits: 2 })}`;
         }
-        appendStayTimeBadge(`room-rate-${bookingId}`, contractedRateBadge(data.IS_CONTRACTED_RATE));
-        // Rate per night of THIS room (the Room Rate above is the room charge on the bill, which for a group's main room covers every room).
+        // One rate only: THIS room's own rate per night (billing ROOM_PRICE). The room charge on the bill is the same for a
+        // single booking, but for a group's main room it covers every room - so the room's own rate is the one shown.
         const nightRate = parseFloat(data.ROOM_NIGHT_RATE);
-        const nightRateElement = document.getElementById(`room-night-rate-${bookingId}`);
-        if (nightRateElement) nightRateElement.textContent = Number.isFinite(nightRate) && nightRate > 0 ? `₱${nightRate.toLocaleString('en-US', { minimumFractionDigits: 2 })}` : '-';
+        if (roomRateElement && Number.isFinite(nightRate) && nightRate > 0) {
+            roomRateElement.textContent = `₱${nightRate.toLocaleString('en-US', { minimumFractionDigits: 2 })}`;
+        }
+        appendStayTimeBadge(`room-rate-${bookingId}`, contractedRateBadge(data.IS_CONTRACTED_RATE));
 
         // Total Days: original + extended
         let totalDays = parseInt(data.TOTAL_DAYS, 10) || 0;

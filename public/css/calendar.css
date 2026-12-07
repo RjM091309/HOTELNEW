@@ -2596,6 +2596,10 @@ body.move-rooms-dragging #calendar .fc-timeline-event.move-picked:not(.fc-event-
 }
 #calendar .fc-event.neon-bar .event-title-chip > span { display: block !important; width: 100% !important; text-align: center !important; line-height: 1.1 !important; overflow: hidden; text-overflow: ellipsis; }
 #calendar .fc-timeline-event-harness > .event-name-overlay { left: 0 !important; right: 0 !important; top: 50% !important; padding: 0 6px; line-height: 1.1; box-sizing: border-box; text-align: center !important; }
+/* a bar with the pick-up plane: the same room on both sides, so the name stays centered but a long one is cut ("...") before the plane */
+#calendar .fc-event.neon-bar.has-pickup-service .event-title-chip { padding: 0 22px !important; }
+#calendar .fc-event.neon-bar.has-pickup-service.has-late-checkin-start .event-title-chip,
+#calendar .fc-event.neon-bar.has-pickup-service.has-reservation-fee-start .event-title-chip { padding: 0 30px !important; }
 
 /* ========================================
    SLIM END CAPS (late check-in orange, late check-out blue, reservation fee fuchsia)

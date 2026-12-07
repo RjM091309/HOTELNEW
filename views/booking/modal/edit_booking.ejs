@@ -92,6 +92,8 @@
                                         <% if (!isPoolVillaBooking) { %>
                                         <% if (!(typeof hideRate === 'function' && hideRate('booking-channel'))) { %><option value="booking-channel">OTA / Channel</option><% } %>
                                         <% } %>
+                                        <!-- same as Add Booking: the price per night is typed in -->
+                                        <option value="manual_rate">Manual Price</option>
                                     </select>
                                 </div>
                             </div>
@@ -159,7 +161,7 @@
                         <div id="edit_divprice" class="col-lg-3">
                             <div class="form-group">
                                 <label class="form-label">Rate / Per Night</label>
-                                <input class="form-control" type="text" id="edit_price" name="price" readonly>
+                                <input class="form-control" type="text" id="edit_price" name="price" title="Filled from Room Rates - type another price to use it instead">
                                 <!-- Manual price toggle removed - kept hidden for JS compatibility -->
                                 <input type="checkbox" id="edit_manualPriceToggle" style="display:none;">
                             </div>
@@ -288,7 +290,7 @@
                          <div id="edit_divpaidAmount" class="col-lg-3">
                              <div class="form-group">
                                  <label class="form-label">Paid Amount</label>
-                                 <input class="form-control" type="number" id="edit_paidAmount" name="paidAmount" placeholder="Enter paid amount" step="1" min="0" max="999999" onblur="formatEditPaidAmount(this)">
+                                 <input class="form-control" type="text" inputmode="decimal" autocomplete="off" maxlength="13" id="edit_paidAmount" name="paidAmount" placeholder="Enter paid amount" onblur="formatEditPaidAmount(this)">
                              </div>
                          </div>
                         
@@ -643,6 +645,10 @@
     font-weight: bold;
 }
 
+/* Paid Amount: no up/down arrows */
+#modal-editbooking #edit_paidAmount::-webkit-outer-spin-button,
+#modal-editbooking #edit_paidAmount::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+#modal-editbooking #edit_paidAmount { -moz-appearance: textfield; appearance: textfield; }
 #modal-editbooking #edit_computedPaidAmount {
     color: #28a745 !important; /* Green color */
     font-weight: bold;
@@ -655,6 +661,7 @@
 <script src="/js/booking/contact_channel.js?v=2"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/moment.js/2.29.4/moment.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+<script src="/js/booking/overpay_refund.js?v=1"></script>
 <script>
 // Maintenance API helpers (shared with booking_submit.js when loaded)
 (function () {
@@ -712,14 +719,16 @@ let EDIT_POOL_VILLA_RATES = {};
 let editPoolVillaDataLoaded = false;
 
 function loadEditPoolVillaData() {
-    if (editPoolVillaDataLoaded || !editIsPoolVillaActive()) return;
+    if (editPoolVillaDataLoaded) return;
     editPoolVillaDataLoaded = true;
+    // the season of each night: Room Rates (every property) and Pool Villa rates both need it
     fetch('/room-rates/season-months')
         .then((r) => r.json())
         .then((json) => {
             if (json && json.success && json.seasonMonths) Object.assign(EDIT_SEASON_MONTH_MAP, json.seasonMonths);
         })
         .catch(() => {});
+    if (!editIsPoolVillaActive()) return;
     fetch('/room-rates/pool-villa-rates')
         .then((r) => r.json())
         .then((json) => {
@@ -767,8 +776,45 @@ function computeEditPoolVillaPrice() {
     return { price: rate === null ? 0 : rate, matched: rate !== null };
 }
 
+// The Room Rate dropdown -> the room_rates category (OTA / Channel is priced as Walk-in, same as Add Booking)
+const EDIT_RATE_CATEGORY = {
+    'walk-in': 'walk_in', 'agency': 'agency', 'contracted': 'contracted', 'tenant': 'tenant', 'vip': 'vip',
+    'employee': 'employee', 'senior': 'senior_special', 'senior_special': 'senior_special', 'booking-channel': 'walk_in'
+};
+
+// The price per night from Room Rates (room.ROOM_RATES[season][category][weekday|weekend][breakfast]), as Add Booking prices it:
+// each night by its own season and weekday / weekend; a stay with different nights gets their average per night.
+// null when Room Rates do not apply (Manual Price, no rates for the room) - the older logic below then decides.
+function computeEditRoomRatesPrice(room) {
+    const rates = room && room.ROOM_RATES;
+    if (!rates || !Object.keys(rates).length) return null;
+    const type = String(getEditPriceBookingType() || '');
+    const cat = /^custom_\d+$/.test(type) ? type : EDIT_RATE_CATEGORY[type];
+    if (!cat) return null;
+    const parts = ($('#edit_daterange').val() || '').split(' to ');
+    const checkIn = new Date(parts[0]);
+    const checkOut = new Date((parts[1] || '').split('(')[0].trim());
+    if (isNaN(checkIn) || isNaN(checkOut) || checkOut <= checkIn) return null;
+    const persons = $('#edit_includeBreakfast').is(':checked')
+        ? (parseInt($('#edit_breakfastAdultQty').val(), 10) || 0) + (parseInt($('#edit_breakfastKidQty').val(), 10) || 0) : 0;
+    const bf = persons >= 2 ? 'two' : (persons === 1 ? 'one' : 'no');
+    let sum = 0, nights = 0;
+    for (const d = new Date(checkIn); d < checkOut; d.setDate(d.getDate() + 1)) {
+        const day = d.getDay();
+        const range = (day === 5 || day === 6 || day === 0) ? 'weekend' : 'weekday';   // Fri, Sat, Sun nights
+        const se = rates[editSeasonForNight(d)];
+        const v = se && se[cat] && se[cat][range] ? se[cat][range][bf] : undefined;
+        if (v === undefined || !Number.isFinite(Number(v))) return { price: 0, matched: false };   // that rate is not set up
+        sum += Number(v);
+        nights += 1;
+    }
+    return nights ? { price: Math.round((sum / nights) * 100) / 100, matched: true } : null;
+}
+
 function computeEditSeasonalPrice(room) {
     if (!room) return null;
+    const fromRoomRates = computeEditRoomRatesPrice(room);
+    if (fromRoomRates) return fromRoomRates;
     const seasonalPrices = room.SEASONAL_PRICES || [];
     const daterange = $('#edit_daterange').val() || '';
     const [startDate] = daterange.split(' to ');
@@ -879,7 +925,29 @@ $(document).ready(function() {
             showMonths: 2, // Display two months side by side
             // minDate removed to allow past dates in edit booking modal
             onClose: function(selectedDates, dateStr, instance) {
+                // a checked-in guest keeps the check-in day: only the check-out day can move (longer or shorter)
+                const checkedInDay = $('#edit_daterange').data('checkedInDay');
+                if (checkedInDay && selectedDates.length) {
+                    const keepStart = moment(checkedInDay, 'YYYY-MM-DD').toDate();
+                    const pickedEnd = selectedDates[selectedDates.length - 1];
+                    if (moment(selectedDates[0]).format('YYYY-MM-DD') !== checkedInDay) {
+                        // a single click picked only a day: take it as the new check-out day
+                        const newEnd = moment(pickedEnd).isAfter(keepStart, 'day') ? pickedEnd : null;
+                        Swal.fire({ icon: 'info', title: 'Check-in date stays', text: 'This guest is already checked in, so only the check-out date can be changed.', heightAuto: false });
+                        if (!newEnd) {   // nothing usable picked: back to the dates the form had
+                            const back = $('#edit_daterange').data('lastValid') || [keepStart, moment($('#edit_daterange').data('checkedOutDay'), 'YYYY-MM-DD').toDate()];
+                            instance.setDate(back, false);
+                            instance.input.value = instance.formatDate(back[0], 'M d, Y') + ' to ' + instance.formatDate(back[1], 'M d, Y')
+                                + ' (' + Math.round((back[1] - back[0]) / 86400000) + ' night/s)';
+                            return;
+                        }
+                        instance.setDate([keepStart, newEnd], false);
+                        selectedDates = [keepStart, newEnd];
+                        dateStr = instance.formatDate(keepStart, 'M d, Y') + ' to ' + instance.formatDate(newEnd, 'M d, Y');
+                    }
+                }
                 if (selectedDates.length === 2) {
+                    $('#edit_daterange').data('lastValid', selectedDates.slice());
                     var startDate = selectedDates[0];
                     var endDate = selectedDates[1];
                     var diffInTime = endDate.getTime() - startDate.getTime();
@@ -1271,6 +1339,7 @@ $(document).ready(function() {
             updateEditAgencyPayerHint();
         }
 
+        setEditManualPrice(this.value === 'manual_rate' || isBookingChannel);
         refreshEditRoomRate(true);
     });
 
@@ -1278,10 +1347,7 @@ $(document).ready(function() {
 
     // Manual price toggle
     $('#edit_manualPriceToggle').change(function () {
-        if ($(this).is(':checked')) {
-            $('#edit_price').prop('readonly', false);
-        } else {
-            $('#edit_price').prop('readonly', true);
+        if (!$(this).is(':checked')) {
             // Restore calculated price
             const basePrice = parseFloat(String($('#edit_baseprice').val() || '').replace(/,/g, '')) || 0;
             $('#edit_price').val(basePrice.toFixed(2));
@@ -1289,12 +1355,13 @@ $(document).ready(function() {
         computeEditTotal();
     });
 
+    // Whatever rate is picked, a price typed here is the price: it is kept (and saved) until another Room Rate is picked,
+    // which fills the box from Room Rates again
     $('#edit_price').on('input', function () {
-        if ($('#edit_manualPriceToggle').is(':checked')) {
-            const manualPrice = parseFloat(String($(this).val() || '').replace(/,/g, '')) || 0;
-            $('#edit_baseprice').val(manualPrice);
-            computeEditTotal();
-        }
+        $('#edit_manualPriceToggle').prop('checked', true);
+        const manualPrice = parseFloat(String($(this).val() || '').replace(/,/g, '')) || 0;
+        $('#edit_baseprice').val(manualPrice);
+        computeEditTotal();
     });
 
     // Input event listeners for total computation
@@ -1335,11 +1402,11 @@ $(document).ready(function() {
             $('#edit_added-services-list').empty().hide();
         }
         
-        // Check if this is an unassigned room (no room number)
-        const roomId = $('#edit_addroom').val();
+        // Check if this is an unassigned room (no room number): only the title says so (set when the form opened for a booking
+        // with no room). The room <select> is not a sign - it can be momentarily empty while its list loads, and then just
+        // closing the form reloaded the whole page (the calendar redrew from nothing).
         const modalTitle = $('#modal-editbooking').find('.modal-title');
-        const isUnassignedRoom = !roomId || roomId === '' || roomId === '0' || 
-                                 (modalTitle.length && modalTitle.text().includes('No Room Assigned'));
+        const isUnassignedRoom = !!(modalTitle.length && modalTitle.text().includes('No Room Assigned'));
         
         // Reset modal title
         if (modalTitle.length) {
@@ -1405,8 +1472,8 @@ $(document).ready(function() {
     });
     
     // Additional specific event listener for paid amount to ensure it triggers
-    $('#edit_paidAmount').on('input change keyup', function() {
-        console.log('Paid amount changed:', $(this).val());
+    $('#edit_paidAmount').on('input change keyup', function(e) {
+        if (e.type === 'input' && e.originalEvent) editPaidLiveFormat(this); // 5000 -> 5,000 as it is typed
         computeEditTotal();
     });
 
@@ -1523,7 +1590,7 @@ $(document).ready(function() {
                 : $('#edit_txtNumber').val()),
             daterange: $('#edit_daterange').val(),
             maxOccupants: $('#edit_maxOccupants').val(),
-            paidAmount: $('#edit_paidAmount').val(),
+            paidAmount: String($('#edit_paidAmount').val() || '0').replace(/,/g, ''), // the box shows 7,100.00
             paymentStatus: $('#edit_paymentStatus').val(),
             price: $('#edit_baseprice').val(),
             diffindays: $('#edit_diffindays').val(),
@@ -1568,6 +1635,11 @@ $(document).ready(function() {
         const isMaintenanceChecked = $('#edit_maintenanceCheckbox').is(':checked');
         const wasMaintenance = $('#edit_bookingId').data('wasMaintenance') === true;
 
+        // Paid above the new bill (a lower rate...): refund it, keep it as credit, or do not save
+        const editTotals = $('#modal-editbooking').data('editTotals') || {};
+        const askOverpay = window.OverpayRefund ? window.OverpayRefund.ask(editTotals.total, editTotals.paid) : Promise.resolve({ action: 'none' });
+        askOverpay.then((overpay) => {
+        if (!overpay) return;   // "Don't save"
         $.ajax({
             url: `/booking/edit_booking/${bookingId}`,
             type: 'POST',
@@ -1630,7 +1702,8 @@ $(document).ready(function() {
                 };
 
                 if (response.success) {
-                    handleMaintenanceToggle();
+                    const settleOverpay = window.OverpayRefund ? window.OverpayRefund.settle(bookingId, overpay) : Promise.resolve();
+                    settleOverpay.then(handleMaintenanceToggle);
                 } else {
                     Swal.fire({
                         title: 'Error!',
@@ -1649,6 +1722,7 @@ $(document).ready(function() {
                     confirmButtonText: 'OK'
                 });
             }
+        });
         });
     });
 
@@ -2143,9 +2217,34 @@ function loadEditExistingServices(bookingId) {
 })();
 
 // Function to format paid amount to 2 decimal places
+// Paid Amount is a text box so it can show thousands separators (7,100.00);
+// read it with editPaidNum (commas ignored).
+function editPaidNum(v) {
+    const n = parseFloat(String(v == null ? '' : v).replace(/,/g, '').replace(/[^\d.-]/g, ''));
+    return Number.isFinite(n) ? n : 0;
+}
+function editPaidFmt(n) {
+    return (Number(n) || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
 function formatEditPaidAmount(input) {
-    const value = parseFloat(input.value) || 0;
-    input.value = value.toFixed(2);
+    input.value = editPaidFmt(Math.max(0, editPaidNum(input.value)));
+}
+// while typing: digits and one dot only (max 2 decimals), commas added, caret kept in place
+function editPaidLiveFormat(input) {
+    const raw = String(input.value || '');
+    const caret = input.selectionStart == null ? raw.length : input.selectionStart;
+    const keptBeforeCaret = raw.slice(0, caret).replace(/[^\d.]/g, '').length;
+    let clean = raw.replace(/[^\d.]/g, '');
+    const dot = clean.indexOf('.');
+    if (dot !== -1) clean = clean.slice(0, dot + 1) + clean.slice(dot + 1).replace(/\./g, '').slice(0, 2);
+    let [intPart, decPart] = clean.split('.');
+    intPart = intPart.replace(/^0+(?=\d)/, '').replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+    const formatted = decPart !== undefined ? intPart + '.' + decPart : intPart;
+    if (formatted === raw) return;
+    input.value = formatted;
+    let pos = 0, seen = 0;
+    while (pos < formatted.length && seen < keptBeforeCaret) { if (/[\d.]/.test(formatted[pos])) seen++; pos++; }
+    try { input.setSelectionRange(pos, pos); } catch (e) { /* not focused */ }
 }
 
 // Function to calculate late check-out fee for edit form
@@ -2162,6 +2261,12 @@ function calculateEditLateCheckoutFee() {
 
     $('#edit_lateCheckoutFeeDisplay').show();
     computeEditTotal();
+}
+
+// on = the price in the Rate / Per Night box is kept as it is (Manual Price, OTA / Channel, or a price typed in);
+// off = it is filled from Room Rates. The box can always be typed in.
+function setEditManualPrice(on) {
+    $('#edit_manualPriceToggle').prop('checked', !!on);
 }
 
 // Function to compute total for edit form
@@ -2286,7 +2391,7 @@ function computeEditTotal() {
     }
     
     // Get paid amount and validate it doesn't exceed total
-    let paidAmount = parseFloat($('#edit_paidAmount').val()) || 0;
+    let paidAmount = editPaidNum($('#edit_paidAmount').val());
     
     console.log('Paid Amount:', paidAmount, 'Final Balance:', finalBalance);
     
@@ -2305,13 +2410,11 @@ function computeEditTotal() {
         isDirectReservation = true;
     }
     
-    // Prevent paid amount from exceeding total and ensure it's not negative
+    // The paid amount is what the guest has paid: it is NOT lowered when the total goes down (a lower rate, fewer extras,
+    // or simply while a new rate is being typed - "5000" passes through 5, 50, 500 and used to pull the paid amount down
+    // to that total for good). Paid above the total is kept, and on save the staff refunds it or keeps it as credit
+    // (public/js/booking/overpay_refund.js). Only a negative amount is corrected.
     if (!isDirectReservation) {
-        if (paidAmount > finalBalance) {
-            paidAmount = finalBalance;
-            $('#edit_paidAmount').val(paidAmount.toFixed(2));
-        }
-        // Ensure paid amount is not negative
         if (paidAmount < 0) {
             paidAmount = 0;
             $('#edit_paidAmount').val('0.00');
@@ -2320,6 +2423,8 @@ function computeEditTotal() {
     
     // Calculate balance (total - paid amount)
     const balance = finalBalance - paidAmount;
+    // (read on save: paid above this total is refunded or kept as credit - see public/js/booking/overpay_refund.js)
+    $('#modal-editbooking').data('editTotals', { total: finalBalance, paid: paidAmount });
     
     // Determine payment status
     let paymentStatus;
@@ -2356,9 +2461,15 @@ function computeEditTotal() {
         $('#edit_computedPaidAmount').html('<b>' + paidAmount.toLocaleString(undefined, { minimumFractionDigits: 2 }) + '</b>');
     } else {
         $('#edit_computedTotal').html('<b>' + finalBalance.toLocaleString(undefined, { minimumFractionDigits: 2 }) + '</b>');
-        $('#edit_creditDisplay').hide();
+        // paid above the total: no negative balance - it shows as the guest's credit (refunded or kept on save)
+        if (balance < 0) {
+            $('#edit_creditAmount').html(Math.abs(balance).toLocaleString(undefined, { minimumFractionDigits: 2 }));
+            $('#edit_creditDisplay').show();
+        } else {
+            $('#edit_creditDisplay').hide();
+        }
         // Show balance (total - paid amount)
-        $('#edit_computedBalance').html('<b>' + balance.toLocaleString(undefined, { minimumFractionDigits: 2 }) + '</b>');
+        $('#edit_computedBalance').html('<b>' + Math.max(0, balance).toLocaleString(undefined, { minimumFractionDigits: 2 }) + '</b>');
         // Update paid amount display
         $('#edit_computedPaidAmount').html('<b>' + paidAmount.toLocaleString(undefined, { minimumFractionDigits: 2 }) + '</b>');
     }
@@ -2413,7 +2524,7 @@ function populateEditForm(booking) {
         if ($g.is('select') && g && !$g.find('option[value="' + g + '"]').length) $g.append('<option value="' + g + '">' + g + ' guests (old booking)</option>');
         $g.val(g);
     })();
-    $('#edit_paidAmount').val(booking.paidAmount || '');
+    $('#edit_paidAmount').val(booking.paidAmount != null && booking.paidAmount !== '' ? editPaidFmt(editPaidNum(booking.paidAmount)) : '');
     $('#edit_paymentStatus').val(booking.PAYMENT_STATUS || 'UNPAID');
     $('#edit_price').val(booking.price);
     $('#edit_baseprice').val(booking.price);
@@ -2421,6 +2532,8 @@ function populateEditForm(booking) {
     $('#edit_guestType').val(booking.guestType);
     $('#edit_guestLevel').val(booking.guestLevel);
     $('#edit_bookingRoute').val(booking.BOOKING_CHANNEL);
+    // every booking opens with the price it was saved with (a price typed in before stays); picking another Room Rate refills it
+    setEditManualPrice(true);
     $('#edit_checkInStatus').val(booking.CHECK_IN_STATUS);
     
     // Set check-out status - handle null/undefined values
@@ -2442,6 +2555,20 @@ function populateEditForm(booking) {
     const isMaintenance = String(booking.BOOKING_STATUS || '').toLowerCase() === 'maintenance';
     $('#edit_maintenanceCheckbox').prop('checked', isMaintenance);
     $('#edit_bookingId').data('wasMaintenance', isMaintenance);
+
+    // A guest who is already checked in: only the details change - no Hold Pending, no Maintenance, and the check-in day stays
+    // (the server refuses these too; see BookingController.updateBooking)
+    const isCheckedIn = String(booking.BOOKING_STATUS || '') === 'check-In';
+    const lockNote = isCheckedIn ? 'The guest is already checked in' : '';
+    $('#edit_holdPendingCheckbox, #edit_maintenanceCheckbox').prop('disabled', isCheckedIn).attr('title', lockNote);
+    $('#edit_holdPendingCheckbox, #edit_maintenanceCheckbox').closest('.form-check').css('opacity', isCheckedIn ? 0.5 : '');
+    const checkedInDay = isCheckedIn && booking.CHECK_IN_DATE ? moment(booking.CHECK_IN_DATE).format('YYYY-MM-DD') : null;
+    if (checkedInDay) {
+        $('#edit_daterange').data('checkedInDay', checkedInDay).data('checkedOutDay', moment(booking.CHECK_OUT_DATE).format('YYYY-MM-DD'));
+    } else {
+        $('#edit_daterange').removeData('checkedInDay').removeData('checkedOutDay');
+    }
+    $('#edit_daterange').removeData('lastValid');   // (the dates of the booking opened before do not count)
     
     // Set late checkout fee if it exists (0 = FREE)
     const lateFee = parseFloat(booking.lateCheckoutFee) || 0;

@@ -824,7 +824,7 @@ function applyEarlyCheckInStartMarker(event, el) {
 
     const existing = harness.querySelector(':scope > .early-checkin-start-marker');
 
-    if (!isEarly || status === 'cancelled' || status === 'maintenance') {
+    if (!isEarly || status === 'check-out' || status === 'cancelled' || status === 'maintenance') {   // a checked-out bar stays plain
       if (existing) existing.remove();
       el.classList.remove('has-early-checkin-start');
       el.style.removeProperty('--early-ci-cap-w');
