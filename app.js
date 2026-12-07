@@ -1,5 +1,17 @@
 // Load environment variables FIRST, before any other imports
 require('dotenv').config();
+
+// Every log line starts with Philippine time (Asia/Manila). The server and its database run on UTC on purpose (the browser
+// turns stored times into Manila time), so don't set TZ for the app: this changes only the log lines. PM2's own timestamp
+// is off for that reason (ecosystem.server.config.cjs has no `time`).
+{
+  const util = require('util');
+  const stamp = () => new Date().toLocaleString('sv-SE', { timeZone: 'Asia/Manila', hour12: false }).replace(' ', 'T');
+  for (const level of ['log', 'info', 'warn', 'error', 'debug']) {
+    const write = console[level].bind(console);
+    console[level] = (...args) => write(`${stamp()}: ${util.format(...args)}`);
+  }
+}
 require('./utils/moneyRound');   // whole-peso amounts in every receipt / voucher / PDF rendered by the server
 
 const express = require('express');
@@ -233,8 +245,10 @@ async function startServer() {
     process.exit(1);
   }
 
-  server.listen(PORT, () => {
-    console.log(`🚀 Server is running on http://localhost:${PORT}`);
+  // HOST=127.0.0.1 (server .env): only nginx on this machine reaches the app, so http://<IP>:PORT does not open it.
+  // Unset: every address (local development).
+  server.listen(PORT, process.env.HOST || undefined, () => {
+    console.log(`🚀 Server is running on http://${process.env.HOST || 'localhost'}:${PORT}`);
     console.log(`🌍 Environment: ${process.env.NODE_ENV || 'development'}`);
     console.log(`📁 Static files served from: ${path.join(__dirname, 'public')}`);
     console.log(`📊 Database: ${process.env.DATABASE_NAME || 'Not configured'}`);
