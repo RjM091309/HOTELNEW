@@ -21,6 +21,34 @@ function parseMoney(value) {
     const numeric = parseFloat(String(value).replace(/,/g, '').replace(/[^\d.-]/g, ''));
     return Number.isFinite(numeric) ? numeric : 0;
 }
+
+// Paid Amount is a text box so it can show thousands separators (7,100.00).
+// Its value is read with parseMoney (commas ignored); #paidAmountHidden keeps the plain number.
+function fmtMoneyInput(n) {
+    return (Number(n) || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+function formatPaidAmountInput(input) {
+    const value = Math.max(0, parseMoney(input.value));
+    input.value = fmtMoneyInput(value);
+    $('#paidAmountHidden').val(value.toFixed(2));
+}
+// while typing: keep only digits and one dot (max 2 decimals) and add the commas, caret kept in place
+function liveFormatPaidAmount(input) {
+    const raw = String(input.value || '');
+    const caret = input.selectionStart == null ? raw.length : input.selectionStart;
+    const keptBeforeCaret = raw.slice(0, caret).replace(/[^\d.]/g, '').length;
+    let clean = raw.replace(/[^\d.]/g, '');
+    const dot = clean.indexOf('.');
+    if (dot !== -1) clean = clean.slice(0, dot + 1) + clean.slice(dot + 1).replace(/\./g, '').slice(0, 2);
+    let [intPart, decPart] = clean.split('.');
+    intPart = intPart.replace(/^0+(?=\d)/, '').replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+    const formatted = decPart !== undefined ? intPart + '.' + decPart : intPart;
+    if (formatted === raw) return;
+    input.value = formatted;
+    let pos = 0, seen = 0;
+    while (pos < formatted.length && seen < keptBeforeCaret) { if (/[\d.]/.test(formatted[pos])) seen++; pos++; }
+    try { input.setSelectionRange(pos, pos); } catch (e) { /* not focused */ }
+}
 window.parseMoney = parseMoney;
 
 // Count nights using calendar dates only (ignore check-in/out times).
@@ -1193,11 +1221,19 @@ function computeTotal() {
       finalBalance = 0;
   }
   
+  // Paid Amount starts as the full amount to pay; once staff type their own
+  // amount (partial payment) it is kept and no longer follows the total.
+  if (!isDirectReservation && !$('#paidAmount').data('userEdited')) {
+      paidAmount = finalBalance;
+      $('#paidAmount').val(fmtMoneyInput(finalBalance));
+      $('#paidAmountHidden').val(finalBalance.toFixed(2));
+  }
+  
   // Prevent paid amount from exceeding total and ensure it's not negative
   if (!isDirectReservation) {
       if (paidAmount > finalBalance) {
           paidAmount = finalBalance;
-          $('#paidAmount').val(paidAmount.toFixed(2));
+          $('#paidAmount').val(fmtMoneyInput(paidAmount));
           $('#paidAmountHidden').val(paidAmount.toFixed(2));
       }
       // Ensure paid amount is not negative
@@ -1320,7 +1356,7 @@ function computeGroupTotal() {
     let finalBalance = subtotal - reservationFeeAmount - discountAmount;
     
     // Get paid amount
-    const paidAmount = parseFloat($('#paidAmount').val()) || 0;
+    const paidAmount = parseMoney($('#paidAmount').val());
     
     // Calculate balance (total - paid amount)
     const balance = finalBalance - paidAmount;
@@ -1707,7 +1743,7 @@ $(document).ready(function () {
         computeTotal();
         // Sync hidden field when paid amount changes
         if ($(this).attr('id') === 'paidAmount') {
-            const value = parseFloat($(this).val()) || 0;
+            const value = parseMoney($(this).val());
             $('#paidAmountHidden').val(value.toFixed(2));
         }
     });
@@ -1751,7 +1787,7 @@ $(document).ready(function () {
             $('#groupBookingFields').slideDown(); // Show group booking fields
 
             // Hide individual room selection fields
-            $('#divaddFloor, #divaddroom, #divroom_type, #divprice, #divmaxOccupants, #divbedCount, #divtxtFullNameAdd, #divtxtNumber, #divtxtNationality').hide();
+            $('#divaddFloor, #divaddroom, #divroom_type, #divprice, #divmaxOccupants, #divbedCount, #divtxtFullNameAdd, #divtxtNumber, #divtxtNationality, #divpaymentMethod').hide(); // group save does not send the Mode of Payment yet
             $('#txtFullNameAdd, #txtNumber, #nationality').prop('required', false);
             // Adjust layout of remaining fields for better alignment
             $('#divpaymentStatus, #divtxtCheckInStatus, #divselectBookingRoute, #divtxtNationality')
@@ -1762,7 +1798,7 @@ $(document).ready(function () {
             $('#consecutiveResultsContainer').hide(); // Hide consecutive results
 
             // Show individual booking fields again
-            $('#divaddFloor, #divaddroom, #divroom_type, #divprice, #divbedCount, #divtxtFullNameAdd, #divtxtNumber, #divtxtNationality').show();
+            $('#divaddFloor, #divaddroom, #divroom_type, #divprice, #divbedCount, #divtxtFullNameAdd, #divtxtNumber, #divtxtNationality, #divpaymentMethod').show();
             $('#txtFullNameAdd').prop('required', true);
 
             $('#divpaymentStatus, #divtxtCheckInStatus, #divselectBookingRoute, #divtxtNationality')

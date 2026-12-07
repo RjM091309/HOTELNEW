@@ -142,7 +142,7 @@ $(document).ready(function () {
 
     const discount = parseFloat(state.discount) || 0;
     const discountRemarks = state.discountRemarks || '';
-    const paidAmount = parseFloat($('#groupPaidAmount').val()) || 0;
+    const paidAmount = parseFloat(String($('#groupPaidAmount').val() || '0').replace(/,/g, '')) || 0; // the box shows 11,700.00
 
     // Get individual billing flag (inverted logic - checked = individual, unchecked = consolidated)
     const individualBilling = $('#groupIndividualBilling').is(':checked');

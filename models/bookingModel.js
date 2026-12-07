@@ -7,6 +7,8 @@ const { isPerNightService, isUnpricedBed, syncPerNightServices, addPerNightServi
 const { nightRatesToSave } = require('../utils/bookedNightRates');
 const { countedRoom, syncMasterRoomCharge } = require('../utils/cancelledRooms');
 const { occupyRoom } = require('../helpers/roomOccupancy');
+// payment methods the Add Booking form can record for the first payment
+const BOOKING_PAY_METHODS = ['cash', 'bank_transfer', 'credit_card', 'korean_bank', 'agoda', 'expedia'];
 
 class BookingModel {
 
@@ -1831,6 +1833,9 @@ class BookingModel {
     } = bookingData;
 
     const holdPendingFlag = (holdPending === true || holdPending === 1 || holdPending === '1' || holdPending === 'true') ? 1 : 0;
+    // how the guest paid (Mode of Payment on the Add Booking form); anything unknown falls back to cash
+    const payMethod = BOOKING_PAY_METHODS.includes(String(bookingData.paymentMethod || '').toLowerCase())
+      ? String(bookingData.paymentMethod).toLowerCase() : 'cash';
 
     try {
       // Get connection from pool for transaction
@@ -1987,7 +1992,7 @@ class BookingModel {
           0.00, // EARLY_CHECK_IN_CHARGE (fee now tracked as booking_service 70)
           diffindays,
           paymentStatus,
-          'cash',
+          payMethod,
           processedDiscountRemarks,
           encodedBy,
           date,
@@ -2024,7 +2029,7 @@ class BookingModel {
             bookingId,
             null, // No specific service ID for reservation fee
             parseFloat(reservationFee),
-            'cash',
+            payMethod,
             'reservation_fee', // New payment type
             date,
             encodedBy
@@ -2095,7 +2100,7 @@ class BookingModel {
             bookingId,
             null, // No specific service ID for room payment
             paidAmount,
-            'cash',
+            payMethod,
             'room', // Payment type for room charges
             date,
             encodedBy,
@@ -2169,7 +2174,7 @@ class BookingModel {
                 bookingId,
                 serviceResult.insertId, // booking_service.IDNo
                 parseFloat(s[3]),
-                'cash',
+                payMethod,
                 'service',
                 date,
                 encodedBy
@@ -2242,7 +2247,7 @@ class BookingModel {
                 bookingId,
                 pickDropResult.insertId, // booking_service.IDNo
                 parseFloat(s[3]),
-                'cash',
+                payMethod,
                 'service',
                 date,
                 encodedBy
@@ -2290,8 +2295,8 @@ class BookingModel {
                 await new Promise((resolve, reject) => {
                   connection.query(
                     `INSERT INTO payments (BOOKING_ID, BOOKING_SERVICE_ID, AMOUNT_PAID, PAYMENT_METHOD, PAYMENT_TYPE, PAYMENT_DATE, ENCODED_BY)
-                     VALUES (?, ?, ?, 'cash', 'service', ?, ?)`,
-                    [bookingId, bfResult.insertId, bfCost, date, encodedBy],
+                     VALUES (?, ?, ?, ?, 'service', ?, ?)`,
+                    [bookingId, bfResult.insertId, bfCost, payMethod, date, encodedBy],
                     (err) => (err ? reject(err) : resolve())
                   );
                 });
@@ -2319,8 +2324,8 @@ class BookingModel {
             await new Promise((resolve, reject) => {
               connection.query(
                 `INSERT INTO payments (BOOKING_ID, BOOKING_SERVICE_ID, AMOUNT_PAID, PAYMENT_METHOD, PAYMENT_TYPE, PAYMENT_DATE, ENCODED_BY)
-                 VALUES (?, ?, ?, 'cash', 'service', ?, ?)`,
-                [bookingId, bedResult.insertId, bedCost, date, encodedBy],
+                 VALUES (?, ?, ?, ?, 'service', ?, ?)`,
+                [bookingId, bedResult.insertId, bedCost, payMethod, date, encodedBy],
                 (err) => (err ? reject(err) : resolve())
               );
             });
@@ -2352,7 +2357,7 @@ class BookingModel {
               VALUES (?, ?, ?, ?, 'service', NOW(), ?)
             `;
             await new Promise((resolve, reject) => {
-              connection.query(lateCheckoutPaymentQuery, [bookingId, lateCheckoutResult.insertId, lateCheckoutFeeNum, 'cash', encodedBy], (err) => {
+              connection.query(lateCheckoutPaymentQuery, [bookingId, lateCheckoutResult.insertId, lateCheckoutFeeNum, payMethod, encodedBy], (err) => {
                 if (err) reject(err);
                 else resolve();
               });
@@ -2408,7 +2413,7 @@ class BookingModel {
             VALUES (?, ?, ?, ?, 'room', NOW(), ?)
           `;
           await new Promise((resolve, reject) => {
-            connection.query(insertPaymentQuery, [bookingId, billing.IDNo, amountPaid, 'cash', encodedBy], (err) => {
+            connection.query(insertPaymentQuery, [bookingId, billing.IDNo, amountPaid, payMethod, encodedBy], (err) => {
               if (err) reject(err);
               else resolve();
             });

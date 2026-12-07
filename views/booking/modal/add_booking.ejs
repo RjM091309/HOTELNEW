@@ -422,7 +422,21 @@
                             <div id="divpaidAmount" class="col-lg-3">
                                 <div class="form-group">
                                     <label class="form-label">Paid Amount</label>
-                                    <input class="form-control" type="number" id="paidAmount" name="paidAmount" placeholder="Enter paid amount" step="1" min="0" max="999999" value="0" onblur="formatPaidAmount(this)">
+                                    <input class="form-control" type="text" inputmode="decimal" autocomplete="off" maxlength="13" id="paidAmount" name="paidAmount" placeholder="Enter paid amount" value="0.00" onblur="formatPaidAmountInput(this)">
+                                </div>
+                            </div>
+
+                            <div id="divpaymentMethod" class="col-lg-3">
+                                <div class="form-group">
+                                    <label class="form-label">Mode of Payment</label>
+                                    <select class="form-select" id="paymentMethod" name="paymentMethod">
+                                        <option value="cash" selected>Cash</option>
+                                        <option value="bank_transfer">Bank transfer</option>
+                                        <option value="credit_card">Credit card</option>
+                                        <option value="korean_bank">Korean bank</option>
+                                        <option value="agoda">Agoda</option>
+                                        <option value="expedia">Expedia</option>
+                                    </select>
                                 </div>
                             </div>
                             
@@ -635,7 +649,7 @@
 		document.body.appendChild(bookingScript);
 		bookingScript.onload = function() {
 			var bookingBillingScript = document.createElement('script');
-			bookingBillingScript.src = '/js/booking/add_booking.js?v=filters-2';
+			bookingBillingScript.src = '/js/booking/add_booking.js?v=pay-mode-1';
 			document.body.appendChild(bookingBillingScript);
 		};
 
@@ -645,7 +659,7 @@
 		document.body.appendChild(maintenanceScript);
 		maintenanceScript.onload = function() {
 			var submitScript = document.createElement('script');
-			submitScript.src = '/js/booking/booking_submit.js?v=list-add-1';
+			submitScript.src = '/js/booking/booking_submit.js?v=pay-mode-1';
 			document.body.appendChild(submitScript);
 		};
 
@@ -1510,6 +1524,17 @@
 }
 .modal-backdrop {
     z-index: 1040 !important; /* Ensure the backdrop stays behind Swal */
+}
+
+/* Paid Amount: no up/down arrows (staff type the amount) */
+#modal-addbooking #paidAmount::-webkit-outer-spin-button,
+#modal-addbooking #paidAmount::-webkit-inner-spin-button {
+    -webkit-appearance: none;
+    margin: 0;
+}
+#modal-addbooking #paidAmount {
+    -moz-appearance: textfield;
+    appearance: textfield;
 }
 
 /* Payment Status field styling */

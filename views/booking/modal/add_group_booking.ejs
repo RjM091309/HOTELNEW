@@ -199,7 +199,7 @@
             <div class="col-lg-3">
               <div class="form-group">
                 <label class="form-label">Paid Amount</label>
-                <input class="form-control" type="number" id="groupPaidAmount" name="groupPaidAmount" placeholder="Enter paid amount" step="1" min="0" max="999999" value="0">
+                <input class="form-control" type="text" inputmode="decimal" autocomplete="off" maxlength="13" id="groupPaidAmount" name="groupPaidAmount" placeholder="Enter paid amount" value="0.00">
               </div>
             </div>
             
@@ -607,6 +607,10 @@
 </div>
 
 <style>
+/* Paid Amount: no up/down arrows (staff type the amount) */
+#modal-add-group-booking #groupPaidAmount::-webkit-outer-spin-button,
+#modal-add-group-booking #groupPaidAmount::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+#modal-add-group-booking #groupPaidAmount { -moz-appearance: textfield; appearance: textfield; }
 #modal-add-group-booking .modal-dialog {
   max-height: 99vh;
   margin: 1vh auto;
@@ -3032,20 +3036,46 @@
   }
 
   function formatPaidAmount(input) {
-    const value = parseFloat(input.value) || 0;
-    input.value = value.toFixed(2);
+    const value = Math.max(0, groupPaidNum(input.value));
+    input.value = groupPaidFmt(value);
     // Sync with hidden field
     $('#groupPaidAmountHidden').val(value.toFixed(2));
   }
 
   function getSelectedDateRange() {
     const raw = $('#groupDaterange').val();
+  // Paid Amount is a text box so it can show thousands separators (11,700.00);
+  // read it with groupPaidNum (commas ignored), #groupPaidAmountHidden keeps the plain number.
+  function groupPaidNum(v) {
+    const n = parseFloat(String(v == null ? '' : v).replace(/,/g, '').replace(/[^\d.-]/g, ''));
+    return Number.isFinite(n) ? n : 0;
+  }
+  function groupPaidFmt(n) {
+    return (Number(n) || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  }
     if (!raw) return null;
     const parts = raw.split(' to ');
     if (parts.length < 2) return null;
     const start = parts[0].trim();
     const end = parts[1].split('(')[0].trim();
     return { start, end };
+  // while typing: digits and one dot only (max 2 decimals), commas added, caret kept in place
+  function groupPaidLiveFormat(input) {
+    const raw = String(input.value || '');
+    const caret = input.selectionStart == null ? raw.length : input.selectionStart;
+    const keptBeforeCaret = raw.slice(0, caret).replace(/[^\d.]/g, '').length;
+    let clean = raw.replace(/[^\d.]/g, '');
+    const dot = clean.indexOf('.');
+    if (dot !== -1) clean = clean.slice(0, dot + 1) + clean.slice(dot + 1).replace(/\./g, '').slice(0, 2);
+    let [intPart, decPart] = clean.split('.');
+    intPart = intPart.replace(/^0+(?=\d)/, '').replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+    const formatted = decPart !== undefined ? intPart + '.' + decPart : intPart;
+    if (formatted === raw) return;
+    input.value = formatted;
+    let pos = 0, seen = 0;
+    while (pos < formatted.length && seen < keptBeforeCaret) { if (/[\d.]/.test(formatted[pos])) seen++; pos++; }
+    try { input.setSelectionRange(pos, pos); } catch (e) { /* not focused */ }
+  }
   }
 
   function getSeasonIdForDate(checkInDate, seasonalPrices) {
@@ -3430,12 +3460,12 @@
     }
 
     // Get paid amount and validate it doesn't exceed total
-    let paidAmount = parseFloat($('#groupPaidAmount').val()) || 0;
+    let paidAmount = groupPaidNum($('#groupPaidAmount').val());
     
     // Prevent paid amount from exceeding total and ensure it's not negative
     if (paidAmount > finalBalance) {
       paidAmount = finalBalance;
-      $('#groupPaidAmount').val(paidAmount.toFixed(2));
+      $('#groupPaidAmount').val(groupPaidFmt(paidAmount));
       $('#groupPaidAmountHidden').val(paidAmount.toFixed(2));
     }
     // Ensure paid amount is not negative
@@ -5085,6 +5115,10 @@
       // calendar (resetGroupForm() runs first and clears everything, so this must
       // come after it)
       if (pendingCalendarRoomIds.length && pendingCalendarStart && pendingCalendarEnd) {
+    // 5000 -> 5,000 as it is typed (real key presses only)
+    $('#groupPaidAmount').on('input', function(e) {
+      if (e.originalEvent) groupPaidLiveFormat(this);
+    });
         isCalendarDirectSelection = true;
 
         const nights = Math.max(1, Math.round(
@@ -5505,5 +5539,5 @@
   setup('groupDropoffFlightNumber', 'groupDropoffFlightNumberDropdown', 'DEPARTURE');
 })();
 </script>
-<script src="/js/booking/group_booking_submit.js?v=room-nights-2"></script>
+<script src="/js/booking/group_booking_submit.js?v=paid-comma-1"></script>
 

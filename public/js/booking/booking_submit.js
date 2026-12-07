@@ -129,8 +129,9 @@ $(document).ready(function () {
         : $('#txtNumber').val();
       const address = $('#txtAddress').val();
       const guestsCount = $('#maxOccupants').val();
-      const paidAmount = $('#paidAmount').val();
+      const paidAmount = String($('#paidAmount').val() || '0').replace(/,/g, ''); // the box shows 7,100.00
       const paymentStatus = $('#paymentStatus').val();
+      const paymentMethod = $('#paymentMethod').val() || 'cash';
       const roomPrice = $('#baseprice').val();
       const qty = $('#diffindays').val();
       // the price of each night (weekday / weekend), kept with the bill
@@ -239,7 +240,7 @@ $(document).ready(function () {
         type: 'POST',
         data: {
           room_id: roomId, fullname, number, address, daterange, maxOccupants: guestsCount,
-          paidAmount, paymentStatus, price: roomPrice, diffindays: qty, nationality, guestID: txtGuestID,
+          paidAmount, paymentMethod, paymentStatus, price: roomPrice, diffindays: qty, nationality, guestID: txtGuestID,
           bookingRoute, checkInStatus, checkOutStatus, holdPending, bookingRemarks, agencyID, agencyPayer, channelBookingId, voucherNo,
           breakfastAdultQty, breakfastAdultPrice, breakfastAdultId,
           breakfastKidQty, breakfastKidPrice, breakfastKidId,

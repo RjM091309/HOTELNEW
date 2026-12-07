@@ -813,6 +813,7 @@ class BookingController {
         daterange,
         maxOccupants,
         paidAmount, // New field for paid amount
+        paymentMethod, // Mode of Payment (cash, card, bank...) - checked in the model
         price,
         diffindays,
         guestType,
@@ -1036,6 +1037,7 @@ class BookingController {
         confirmationNumber,
         paymentStatus,
         paidAmount,
+        paymentMethod,
         diffindays,
         numericRoomPrice,
         encodedBy,
