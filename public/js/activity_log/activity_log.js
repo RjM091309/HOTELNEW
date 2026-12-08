@@ -23,7 +23,57 @@ const AL_ACTION_PHRASES = {
 	COMPLAINT_REQUEST_ADD: 'Request added', COMPLAINT_REQUEST_UPDATE: 'Request edited',
 	COMPLAINT_REQUEST_STATUS: 'Request status', COMPLAINT_REQUEST_DELETE: 'Request deleted',
 	VOUCHER_GENERATE: 'Voucher', CARD_REGISTER: 'Key card', RECEIPT_CREATE: 'Receipt created',
-	RECEIPT_UPDATE: 'Receipt edited', RECEIPT_DELETE: 'Receipt deleted'
+	RECEIPT_UPDATE: 'Receipt edited', RECEIPT_DELETE: 'Receipt deleted',
+	LOGIN: 'Signed in', LOGOUT: 'Signed out', LOGIN_FAILED: 'Failed sign-in',
+	// bookings / front desk
+	BOOKING_PENDING: 'Marked Pending', BOOKING_DELETE: 'Booking deleted', GROUP_BOOKING_CREATE: 'New group booking',
+	GROUP_BOOKING_UPDATE: 'Group booking edited', GROUP_BOOKING_CANCEL: 'Group booking cancelled', GROUP_REMARK_ADD: 'Group remark added',
+	DIRECT_RESERVATION_ASSIGN_ROOM: 'Room assigned', NOTIFICATIONS_MARK_READ: 'Notifications read', CHECK_IN_NOTIFY: 'Check-in notice',
+	ROOM_STATUS_BULK_UPDATE: 'Room status (bulk)', SERVICE_REDUCE: 'Service reduced', GROUP_SERVICE_ADD: 'Group service added',
+	GROUP_SERVICE_REMOVE: 'Group service removed', RECEIPT_PRINT: 'Receipt printed', RECEIPT_NO_UPDATE: 'Receipt no. changed',
+	OVERPAYMENT_REFUND: 'Overpayment refund', QUOTATION_GENERATE: 'Quotation', SHIFT_END: 'Shift ended',
+	GUEST_CREDIT_USED: 'Guest credit used', CLEANING_STARTED: 'Cleaning started', CARD_TOKEN_RENEW: 'Key card renewed',
+	CARD_WRITER_CONFIG_SAVE: 'Card writer settings', CARD_WRITER_CREDENTIALS_SAVE: 'Card writer login', INTEGRATION_ROOM_UPDATE: 'Integration room',
+	ROOM_REQUEST_CREATE: 'Room request added', ROOM_REQUEST_COMPLETE: 'Room request done', ROOM_REQUEST_CANCEL: 'Room request cancelled',
+	ROOM_REQUEST_ACCEPT: 'Room request accepted', ROOM_REQUEST_RELEASE: 'Room request released',
+	ROOM_CLEARANCE_ADD: 'Clearance added', ROOM_CLEARANCE_UPDATE: 'Clearance edited', ROOM_CLEARANCE_DELETE: 'Clearance deleted',
+	// accounts
+	USER_CREATE: 'Account created', USER_UPDATE: 'Account edited', USER_DELETE: 'Account deleted',
+	PROFILE_UPDATE: 'Own profile edited', PASSWORD_CHANGE: 'Password changed', PROFILE_PHOTO_UPDATE: 'Profile photo',
+	// guests / expenses / staff / lists
+	GUEST_CREATE: 'Guest added', GUEST_UPDATE: 'Guest edited', GUEST_DELETE: 'Guest deleted',
+	GUEST_TYPE_ADD: 'Guest type added', GUEST_TYPE_UPDATE: 'Guest type edited', GUEST_TYPE_TOGGLE: 'Guest type on/off', GUEST_TYPE_DELETE: 'Guest type deleted',
+	GUEST_LEVEL_ADD: 'Guest level added', GUEST_LEVEL_UPDATE: 'Guest level edited', GUEST_LEVEL_TOGGLE: 'Guest level on/off', GUEST_LEVEL_DELETE: 'Guest level deleted',
+	EXPENSE_ADD: 'Expense added', EXPENSE_UPDATE: 'Expense edited', EXPENSE_DELETE: 'Expense deleted',
+	EXPENSE_CATEGORY_ADD: 'Expense category added', EXPENSE_CATEGORY_RENAME: 'Expense category renamed', EXPENSE_CATEGORY_DELETE: 'Expense category deleted',
+	EMPLOYEE_CREATE: 'Employee added', EMPLOYEE_UPDATE: 'Employee edited', EMPLOYEE_DELETE: 'Employee deleted',
+	SERVICE_ITEM_CREATE: 'Service listed', SERVICE_ITEM_UPDATE: 'Service list edited', SERVICE_ITEM_DELETE: 'Service unlisted',
+	VEHICLE_CREATE: 'Vehicle added', VEHICLE_UPDATE: 'Vehicle edited', VEHICLE_DELETE: 'Vehicle deleted',
+	// rooms / rates
+	ROOM_TYPE_CREATE: 'Room type added', ROOM_TYPE_UPDATE: 'Room type edited', ROOM_TYPE_DELETE: 'Room type deleted',
+	AMENITY_CREATE: 'Amenity added', AMENITY_UPDATE: 'Amenity edited', AMENITY_DELETE: 'Amenity deleted',
+	SEASON_CREATE: 'Season added', SEASON_UPDATE: 'Season edited', ROOM_CONTROL_SETTINGS_SAVE: 'Room control settings', ROOM_CONTROL_EMERGENCY: 'Room control emergency',
+	ROOM_RATES_SAVE: 'Room rates saved', RATE_CATEGORY_ADD: 'Rate category added', RATE_CATEGORY_RENAME: 'Rate category renamed',
+	RATE_CATEGORY_DELETE: 'Rate category deleted', SEASON_MONTHS_SAVE: 'Season months', POOL_VILLA_RATES_SAVE: 'Pool villa rates',
+	// channels / agencies / credit
+	CHANNEL_CREATE: 'Channel added', CHANNEL_UPDATE: 'Channel edited', CHANNEL_TOGGLE: 'Channel on/off',
+	AGENCY_ADD: 'Agency added', AGENCY_UPDATE: 'Agency edited', AGENCY_DELETE: 'Agency deleted', AGENCY_BULK_PAYMENT: 'Agency bulk payment',
+	CREDIT_SETTLE: 'Credit settled', CREDIT_PAY: 'Credit paid',
+	// messaging
+	TELEGRAM_CONFIG_SAVE: 'Telegram settings', TELEGRAM_CONFIG_DELETE: 'Telegram removed', TELEGRAM_MESSAGE_SEND: 'Telegram message',
+	TELEGRAM_WEBHOOK_SET: 'Telegram webhook set', TELEGRAM_WEBHOOK_DELETE: 'Telegram webhook removed',
+	TELEGRAM_POLLING_START: 'Telegram bot started', TELEGRAM_POLLING_STOP: 'Telegram bot stopped',
+	SETTLEMENT_SEND: 'Settlement sent', KAKAO_CONFIG_SAVE: 'KakaoTalk settings', KAKAO_CONFIG_DELETE: 'KakaoTalk removed',
+	KAKAO_LOGIN: 'KakaoTalk sign-in', SETTLEMENT_SEND_KAKAO: 'Settlement sent (Kakao)',
+	// transport / system
+	FLIGHT_CREATE: 'Flight added', FLIGHT_UPDATE: 'Flight edited', FLIGHT_DELETE: 'Flight deleted',
+	PICKUP_DROP_UPDATE: 'Pickup/drop edited', PICKUP_DROP_DELETE: 'Pickup/drop deleted',
+	TEST_DATA_PURGE: 'Test data purged', CHANNEX_ROOM_TYPES_SYNC: 'Channex sync',
+	// codes written before the actions had names (older rows)
+	POST_OUT_PENDING: 'Marked Pending', POST_OVERPAY_REFUND: 'Overpayment refund', POST_RECEIPT_PDF: 'Receipt printed',
+	POST_UPDATE_RECEIPT_NO: 'Receipt no. changed', POST_GENERATE_QUOTATION: 'Quotation', POST_ADD_SERVICE_TO_GROUP_ROOMS: 'Group service added',
+	POST_REMOVE_GROUP_SERVICES: 'Group service removed', POST_REDUCE_SERVICE: 'Service reduced', POST_DELETE: 'Booking deleted',
+	PUT_UPDATESTATUSBULK: 'Room status (bulk)', POST_CANCEL_PREVIEW: 'Refund preview', POST_END_SHIFT: 'Shift ended'
 };
 
 // Source = the landing page / menu where the function lives.
@@ -34,6 +84,28 @@ const AL_CATEGORY = {
 	payments: 'Payment Management',
 	integration: 'Settings',
 	room: 'Rooms',
+	auth: 'Sign-in',
+	housekeeping: 'Housekeeping app',
+	payment: 'Payment Management',
+	user: 'User Accounts',
+	guest: 'Guests',
+	expenses: 'Expenses',
+	employee: 'Employees',
+	services: 'Services',
+	vehicle: 'Vehicles',
+	room_rates: 'Room Rates',
+	booking_channel: 'Booking Channels',
+	credit: 'Credit',
+	deposits: 'Deposits',
+	telegram: 'Telegram / Kakao',
+	agency: 'Agencies',
+	flight: 'Flights',
+	pickup_drop: 'Pickup / Drop',
+	delete_data: 'Delete Data',
+	channex: 'Channex',
+	property: 'Property',
+	room_request: 'Room Requests',
+	room_clearance: 'Room Clearance',
 	general: 'System'
 };
 
@@ -45,6 +117,21 @@ const AL_SOURCE_CLASS = {
 	payments: 'payments',
 	integration: 'settings',
 	room: 'rooms',
+	auth: 'auth',
+	housekeeping: 'rooms',
+	payment: 'payments',
+	credit: 'payments',
+	deposits: 'payments',
+	agency: 'payments',
+	user: 'auth',
+	room_rates: 'rooms',
+	room_request: 'rooms',
+	room_clearance: 'rooms',
+	booking_channel: 'settings',
+	telegram: 'settings',
+	channex: 'settings',
+	property: 'settings',
+	delete_data: 'danger',
 	general: 'system'
 };
 
@@ -61,30 +148,22 @@ const AL_FIELD_LABELS = {
 const AL_MONEY_HINT = /(rate|cost|amount|deposit|fee|discount|balance|total|charge|paid|price)/i;
 const AL_DATE_HINT = /(date|check ?-?in|check ?-?out)/i;
 
-let alRangeFrom = null;   // epoch ms, start of day
-let alRangeTo = null;     // epoch ms, end of day
+const AL_TZ = 'Asia/Manila';   // every time on this page is Manila time, wherever the admin's browser is
+
+let alRangeFrom = null;   // 'YYYY-MM-DD' (a Manila calendar day)
+let alRangeTo = null;
 let alFlatpickr = null;
+let alOptionsLoaded = false;
+
+// Table column -> the key the server sorts on (controller / model SORTABLE)
+const AL_SORT_KEYS = ['description', 'source', 'amount', 'action', 'user', 'ip', 'date'];
 
 function alInit() {
 	if (typeof $ === 'undefined' || typeof $.fn.DataTable === 'undefined') { setTimeout(alInit, 100); return; }
-	alInitRangeFilter();
 	alInitTable();
 	alInitDateRange();
-	alLoadData();
+	alLoadFilterOptions();
 	alBindEvents();
-}
-
-// DataTables custom filter: keep only rows whose Date & Time falls in the range.
-function alInitRangeFilter() {
-	if (!$.fn.dataTable || alInitRangeFilter._done) return;
-	alInitRangeFilter._done = true;
-	$.fn.dataTable.ext.search.push(function (settings, rowData) {
-		if (settings.nTable.id !== 'activity_log_tbl') return true;
-		if (alRangeFrom == null || alRangeTo == null) return true;
-		const m = /data-order="(\d+)"/.exec(rowData[5] || '');
-		const ts = m ? parseInt(m[1], 10) : 0;
-		return ts >= alRangeFrom && ts <= alRangeTo;
-	});
 }
 
 function alInitDateRange() {
@@ -98,81 +177,173 @@ function alInitDateRange() {
 		altFormat: 'M j, Y',
 		dateFormat: 'Y-m-d',
 		locale: { firstDayOfWeek: 1 },
-		onChange: function (dates) {
+		onChange: function (dates, str, inst) {
 			if (dates.length === 2) {
-				alRangeFrom = new Date(dates[0]).setHours(0, 0, 0, 0);
-				alRangeTo = new Date(dates[1]).setHours(23, 59, 59, 999);
-			} else {
+				// the calendar days as picked (sent as text, so the browser's own time zone plays no part)
+				alRangeFrom = inst.formatDate(dates[0], 'Y-m-d');
+				alRangeTo = inst.formatDate(dates[1], 'Y-m-d');
+				alReload();
+			} else if (dates.length === 0 && (alRangeFrom || alRangeTo)) {
 				alRangeFrom = alRangeTo = null;
+				alReload();
 			}
-			if (activityLogTable) activityLogTable.draw();
 		}
-	});
-
-	document.getElementById('al-date-clear').addEventListener('click', function () {
-		if (alFlatpickr) alFlatpickr.clear();
-		alRangeFrom = alRangeTo = null;
-		if (activityLogTable) activityLogTable.draw();
 	});
 }
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', alInit);
 else alInit();
 
+// The filters as the server reads them (controller readFilters)
+function alFilters() {
+	const v = (id) => { const el = document.getElementById(id); return el ? String(el.value || '').trim() : ''; };
+	const f = {
+		user: v('al-f-user'), action: v('al-f-action'), module: v('al-f-module'),
+		status: v('al-f-status'), country: v('al-f-country'), ip: v('al-f-ip')
+	};
+	if (alRangeFrom && alRangeTo) { f.dateFrom = alRangeFrom; f.dateTo = alRangeTo; }
+	Object.keys(f).forEach(k => { if (!f[k]) delete f[k]; });
+	return f;
+}
+
+function alReload() {
+	if (activityLogTable) activityLogTable.ajax.reload(null, true);
+	alSyncQuickButtons();
+}
+
 function alInitTable() {
 	activityLogTable = $('#activity_log_tbl').DataTable({
-		data: [],
+		serverSide: true,
+		processing: true,
+		searchDelay: 400,
 		responsive: true,
 		pageLength: 10,
 		lengthMenu: [10, 25, 50, 100],
-		order: [[5, 'desc']],
+		order: [[6, 'desc']],
 		autoWidth: false,
-		columnDefs: [
-			{ targets: 0, width: '40%' },                 // Description takes the slack
-			{ targets: [1, 2, 3, 4, 5], width: '12%' },   // the rest share the remainder evenly
+		ajax: function (dt, callback) {
+			const ord = (dt.order && dt.order[0]) || { column: 6, dir: 'desc' };
+			const params = Object.assign({
+				draw: dt.draw, start: dt.start, length: dt.length,
+				search: (dt.search && dt.search.value) || '',
+				orderBy: AL_SORT_KEYS[ord.column] || 'date', orderDir: ord.dir
+			}, alFilters());
+			$.ajax({
+				url: '/activity-log/data', type: 'GET', dataType: 'json', data: params,
+				success: function (res) {
+					if (!res || !res.success) { callback({ draw: dt.draw, recordsTotal: 0, recordsFiltered: 0, data: [] }); return; }
+					activityLogRows = res.data || [];
+					callback({ draw: res.draw, recordsTotal: res.recordsTotal, recordsFiltered: res.recordsFiltered, data: activityLogRows });
+				},
+				error: function (xhr) {
+					callback({ draw: dt.draw, recordsTotal: 0, recordsFiltered: 0, data: [] });
+					if (window.Swal) Swal.fire('Error', xhr && xhr.status === 403 ? 'Only an Admin can open the activity log.' : 'Could not load the activity log.', 'error');
+				}
+			});
+		},
+		columns: [
+			{ data: null, width: '30%', render: function (d, t, r) { return alDescription(r, alFailed(r)); } },
+			{ data: null, width: '10%', render: function (d, t, r) { return alSourceBadge(r.MODULE); } },
 			{
-				// Amount - sort by the numeric value tucked in data-order.
-				targets: [2],
-				className: 'text-end',
-				render: function (data, type) {
-					if (type === 'sort' || type === 'type') {
-						const m = /data-order="(-?[\d.]+)"/.exec(data || '');
-						return m ? parseFloat(m[1]) : -1;
-					}
-					return data;
+				data: null, width: '10%',
+				render: function (d, t, r) {
+					const amt = alRowAmount(r);
+					return amt != null ? '<span class="al-amt">' + alPeso(amt) + '</span>' : '<span class="al-muted">—</span>';
 				}
 			},
-			{
-				// Date & Time - sort chronologically via the epoch in data-order.
-				targets: [5],
-				render: function (data, type) {
-					if (type === 'sort' || type === 'type') {
-						const m = /data-order="(\d+)"/.exec(data || '');
-						return m ? parseInt(m[1], 10) : 0;
-					}
-					return data;
-				}
-			}
+			{ data: null, width: '12%', render: function (d, t, r) { const a = alHumanAction(r.ACTION); return '<span class="al-act al-2line" title="' + alEsc(a) + '">' + alEsc(a) + '</span>'; } },
+			{ data: null, width: '12%', render: function (d, t, r) { const u = r.PROCESSED_BY || 'System'; return '<span class="al-user al-2line" title="' + alEsc(u) + '">' + alEsc(u) + '</span>'; } },
+			{ data: null, width: '13%', render: function (d, t, r) { return alIpCell(r); } },
+			{ data: null, width: '13%', render: function (d, t, r) { return alDateCell(r.ENCODED_DT); } }
 		],
+		createdRow: function (row, r) {
+			row.setAttribute('data-id', r.IDNo);
+			if (alFailed(r)) row.classList.add('al-row-failed');
+		},
 		language: {
 			search: '',
-			searchPlaceholder: 'Quick filter…',
+			searchPlaceholder: 'Search description, guest, room, IP…',
 			lengthMenu: 'Show _MENU_',
 			info: 'Showing _START_ to _END_ of _TOTAL_ activities',
 			infoEmpty: 'No activities',
 			infoFiltered: '(filtered from _MAX_)',
-			zeroRecords: 'No matching activities found'
+			zeroRecords: 'No matching activities found',
+			processing: 'Loading…'
 		}
 	});
 }
 
-function alLoadData() {
+// Filter dropdowns: the values that occur in this property's log
+function alLoadFilterOptions() {
 	$.ajax({
-		url: '/activity-log/data?limit=1000', type: 'GET', dataType: 'json',
+		url: '/activity-log/filter-options', type: 'GET', dataType: 'json',
 		success: function (res) {
-			if (res.success) { activityLogRows = res.rows || []; alPopulate(activityLogRows); }
-		},
-		error: function () { if (window.Swal) Swal.fire('Error', 'Could not load the activity log.', 'error'); }
+			if (!res || !res.success) return;
+			alFillSelect('al-f-user', res.users || [], v => v);
+			alFillSelect('al-f-action', res.actions || [], alHumanAction);
+			alFillSelect('al-f-module', res.modules || [], m => AL_CATEGORY[m] || alTitle(m));
+			alFillSelect('al-f-country', res.countries || [], v => v);
+			alOptionsLoaded = true;
+		}
 	});
+}
+
+function alFillSelect(id, values, label) {
+	const sel = document.getElementById(id);
+	if (!sel) return;
+	const keep = sel.value;
+	Array.from(sel.querySelectorAll('option[data-dyn]')).forEach(o => o.remove());
+	values
+		.map(v => ({ v: v, l: label(v) }))
+		.sort((x, y) => String(x.l).localeCompare(String(y.l)))
+		.forEach(o => {
+			const opt = document.createElement('option');
+			opt.value = o.v; opt.textContent = o.l; opt.setAttribute('data-dyn', '1');
+			sel.appendChild(opt);
+		});
+	sel.value = keep;
+}
+
+// Quick buttons: preset filters
+const AL_QUICK = {
+	'logins': { action: 'LOGIN', status: '' },
+	'failed-logins': { action: 'LOGIN_FAILED', status: '' },
+	'failed': { action: '', status: 'FAILED' }
+};
+function alApplyQuick(key) {
+	const q = AL_QUICK[key];
+	if (!q) return;
+	const on = alQuickActive() === key;
+	alSetSelect('al-f-action', on ? '' : q.action);
+	alSetSelect('al-f-status', on ? '' : q.status);
+	alReload();
+}
+function alSetSelect(id, value) {
+	const sel = document.getElementById(id);
+	if (!sel) return;
+	if (value && !Array.from(sel.options).some(o => o.value === value)) {
+		const opt = document.createElement('option');
+		opt.value = value; opt.textContent = alHumanAction(value); opt.setAttribute('data-dyn', '1');
+		sel.appendChild(opt);
+	}
+	sel.value = value;
+}
+function alQuickActive() {
+	const f = alFilters();
+	return Object.keys(AL_QUICK).find(k => (f.action || '') === AL_QUICK[k].action && (f.status || '') === AL_QUICK[k].status) || null;
+}
+function alSyncQuickButtons() {
+	const active = alQuickActive();
+	document.querySelectorAll('.al-quick-btn').forEach(b => b.classList.toggle('is-on', b.getAttribute('data-quick') === active));
+}
+
+function alClearFilters() {
+	['al-f-user', 'al-f-action', 'al-f-module', 'al-f-status', 'al-f-country', 'al-f-ip'].forEach(id => {
+		const el = document.getElementById(id); if (el) el.value = '';
+	});
+	if (alFlatpickr) alFlatpickr.clear();
+	alRangeFrom = alRangeTo = null;
+	if (activityLogTable) activityLogTable.search('');
+	alReload();
 }
 
 function alGuestRoom(r) {
@@ -205,32 +376,6 @@ function alRowAmount(r) {
 	return null;
 }
 
-function alPopulate(rows) {
-	if (!activityLogTable) return;
-	activityLogTable.clear();
-	rows.forEach(r => {
-		const failed = String(r.STATUS).toUpperCase() === 'FAILED';
-		const amt = alRowAmount(r);
-		const ts = alEpoch(r.ENCODED_DT);
-		const rowData = [
-			alDescription(r, failed),
-			'<span class="al-cat al-cat--' + (AL_SOURCE_CLASS[r.MODULE] || 'system') + '">'
-				+ alEsc(AL_CATEGORY[r.MODULE] || alTitle(r.MODULE)) + '</span>',
-			amt != null
-				? '<span class="al-amt" data-order="' + amt + '">' + alPeso(amt) + '</span>'
-				: '<span class="al-muted" data-order="-1">—</span>',
-			'<span class="al-act">' + alEsc(alHumanAction(r.ACTION)) + '</span>',
-			alEsc(r.PROCESSED_BY || 'System'),
-			'<span data-order="' + ts + '">' + alEsc(alDateNice(r.ENCODED_DT)) + '</span>'
-		];
-		const row = activityLogTable.row.add(rowData);
-		const node = row.node();
-		node.setAttribute('data-id', r.IDNo);
-		if (failed) node.classList.add('al-row-failed');
-	});
-	activityLogTable.draw();
-}
-
 // A stored description that looks like developer output (endpoint, HTTP, ACTION token).
 function alIsTechnical(s) {
 	return /\((?:POST|PUT|DELETE|PATCH|GET)\s|\bHTTP\b|\[HTTP|^[A-Z][A-Z0-9_]{3,}\s+(?:booking|via|#)/i.test(s || '');
@@ -243,6 +388,14 @@ function alSentence(r) {
 		.replace(/\s*\(₱\s*[\d,]+(?:\.\d{1,2})?\)/g, '')   // amount has its own column
 		.replace(/\bRm\.?\s+(?=\d)/g, 'Room ')              // "Rm 311" -> "Room 311" (legacy rows)
 		.trim();
+
+	// older rows were written with the action code as words ("Post out pending — ..."): use the action's name instead
+	// (only the old fallback codes like POST_OUT_PENDING, and only a whole-word match: "Booking updated" stays as it is)
+	const codeWords = alTitle(r.ACTION);
+	if (/^(POST|PUT|PATCH|DELETE)_/.test(String(r.ACTION || '')) && AL_ACTION_PHRASES[r.ACTION]
+		&& base.toLowerCase().indexOf(codeWords.toLowerCase()) === 0 && !/[a-z0-9]/i.test(base.charAt(codeWords.length))) {
+		base = AL_ACTION_PHRASES[r.ACTION] + base.slice(codeWords.length);
+	}
 
 	if (!base || alIsTechnical(base)) {
 		// Rebuild a clean sentence from structured fields (covers legacy rows).
@@ -267,8 +420,18 @@ function alDescription(r, failed) {
 }
 
 function alBindEvents() {
-	document.getElementById('al-refresh').addEventListener('click', alLoadData);
+	document.getElementById('al-refresh').addEventListener('click', function () { alLoadFilterOptions(); alReload(); });
 	document.getElementById('al-export').addEventListener('click', alExport);
+	document.getElementById('al-filters-clear').addEventListener('click', alClearFilters);
+	['al-f-user', 'al-f-action', 'al-f-module', 'al-f-status', 'al-f-country'].forEach(id => {
+		document.getElementById(id).addEventListener('change', alReload);
+	});
+	let ipTimer = null;
+	document.getElementById('al-f-ip').addEventListener('input', function () {
+		clearTimeout(ipTimer);
+		ipTimer = setTimeout(alReload, 450);
+	});
+	document.querySelectorAll('.al-quick-btn').forEach(b => b.addEventListener('click', function () { alApplyQuick(b.getAttribute('data-quick')); }));
 
 	$('#activity_log_tbl tbody').on('click', 'tr', function () {
 		const id = this.getAttribute('data-id');
@@ -281,17 +444,19 @@ function alShowDetails(id) {
 	if (!r) return;
 
 	document.getElementById('al-d-desc').textContent = alSentence(r);
-	document.getElementById('al-d-dt').textContent = alDateNice(r.ENCODED_DT);
+	document.getElementById('al-d-dt').textContent = alDateNice(r.ENCODED_DT, true) + ' (Manila)';
 	document.getElementById('al-d-user').textContent = r.PROCESSED_BY || 'System';
-	document.getElementById('al-d-module').innerHTML =
-		'<span class="al-cat al-cat--' + (AL_SOURCE_CLASS[r.MODULE] || 'system') + '">'
-		+ alEsc(AL_CATEGORY[r.MODULE] || alTitle(r.MODULE)) + '</span>';
+	document.getElementById('al-d-module').innerHTML = alSourceBadge(r.MODULE);
 	document.getElementById('al-d-action').textContent = alHumanAction(r.ACTION);
 	document.getElementById('al-d-booking').textContent = r.BOOKING_ID ? ('#' + r.BOOKING_ID) : '—';
 	document.getElementById('al-d-guestroom').textContent = alGuestRoom(r) || '—';
 	const amt = alRowAmount(r);
 	document.getElementById('al-d-amount').textContent = amt != null ? alPeso(amt) : '—';
 	document.getElementById('al-d-status').innerHTML = alStatusBadge(r.STATUS);
+	document.getElementById('al-d-ip').textContent = r.IP_ADDRESS || '—';
+	document.getElementById('al-d-location').textContent = alLocation(r) || '—';
+	document.getElementById('al-d-device').textContent = alDevice(r.USER_AGENT) || '—';
+	document.getElementById('al-d-ua').textContent = r.USER_AGENT ? ' ' + r.USER_AGENT : '';
 
 	const errWrap = document.getElementById('al-d-error-wrap');
 	if (r.ERROR_MESSAGE) { document.getElementById('al-d-error').textContent = r.ERROR_MESSAGE; errWrap.hidden = false; }
@@ -344,7 +509,28 @@ function alShowDetails(id) {
 
 function alExport() {
 	if (typeof XLSX === 'undefined') { if (window.Swal) Swal.fire('Unavailable', 'Excel export is not available right now.', 'warning'); return; }
-	const data = activityLogRows.map(r => {
+	const btn = document.getElementById('al-export');
+	btn.disabled = true;
+	const ord = (activityLogTable && activityLogTable.order()[0]) || [6, 'desc'];
+	const params = Object.assign({
+		export: '1',
+		search: activityLogTable ? activityLogTable.search() : '',
+		orderBy: AL_SORT_KEYS[ord[0]] || 'date', orderDir: ord[1]
+	}, alFilters());
+	$.ajax({
+		url: '/activity-log/data', type: 'GET', dataType: 'json', data: params,
+		success: function (res) {
+			if (!res || !res.success) { if (window.Swal) Swal.fire('Error', 'Could not export the activity log.', 'error'); return; }
+			alWriteExcel(res.data || []);
+			if (res.truncated && window.Swal) Swal.fire('Export limited', 'Only the first ' + (res.data || []).length.toLocaleString() + ' matching activities were exported. Narrow the date range to export the rest.', 'info');
+		},
+		error: function () { if (window.Swal) Swal.fire('Error', 'Could not export the activity log.', 'error'); },
+		complete: function () { btn.disabled = false; }
+	});
+}
+
+function alWriteExcel(rows) {
+	const data = rows.map(r => {
 		const changes = alRowChanges(r);
 		const amt = alRowAmount(r);
 		return {
@@ -355,16 +541,21 @@ function alExport() {
 			'Booking No.': r.BOOKING_ID || '',
 			'Guest': r.BOOKING_GUEST_NAME || '',
 			'Room': r.BOOKING_ROOM_NUMBER || '',
-			'Result': String(r.STATUS).toUpperCase() === 'FAILED' ? 'Failed' : 'Successful',
+			'Result': alFailed(r) ? 'Failed' : 'Successful',
 			'Processed By': r.PROCESSED_BY || 'System',
-			'Date & Time': alDateNice(r.ENCODED_DT),
+			'IP Address': r.IP_ADDRESS || '',
+			'Location': alLocation(r) || '',
+			'Device / Browser': alDevice(r.USER_AGENT) || '',
+			'Date & Time (Manila)': alDateNice(r.ENCODED_DT, true),
 			'Changes': changes.map(c => c.label + ': ' + alFmtVal(c.label, c.from) + ' -> ' + alFmtVal(c.label, c.to)).join(' | ')
 		};
 	});
 	const ws = XLSX.utils.json_to_sheet(data);
 	const wb = XLSX.utils.book_new();
 	XLSX.utils.book_append_sheet(wb, ws, 'Activity Log');
-	XLSX.writeFile(wb, 'activity_log_' + new Date().toISOString().slice(0, 10) + '.xlsx');
+	const f = alFilters();
+	const span = f.dateFrom ? '_' + f.dateFrom + '_to_' + f.dateTo : '';
+	XLSX.writeFile(wb, 'activity_log' + span + '_' + alManilaParts(new Date()).ymd + '.xlsx');
 }
 
 // ---------- helpers ----------
@@ -391,10 +582,6 @@ function alPeso(v) {
 	if (!isFinite(n)) return String(v);
 	return '₱' + n.toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
-function alEpoch(d) {
-	const t = new Date(d).getTime();
-	return isNaN(t) ? 0 : t;
-}
 function alFmtVal(label, v) {
 	if (v === null || v === undefined || v === '') return '(none)';
 	const key = String(label || '');
@@ -407,11 +594,68 @@ function alFmtVal(label, v) {
 	if (v === false || v === 0 || v === '0') return 'No';
 	return String(v);
 }
-function alDateNice(d) {
+// A stored time shown as Manila time ("Dec 7, 2026, 10:44 PM"), whatever the browser's own time zone.
+function alManilaParts(d) {
+	const dt = d instanceof Date ? d : new Date(d);
+	if (isNaN(dt.getTime())) return null;
+	const parts = {};
+	new Intl.DateTimeFormat('en-US', {
+		timeZone: AL_TZ, year: 'numeric', month: 'short', day: 'numeric',
+		hour: 'numeric', minute: '2-digit', second: '2-digit', hour12: true
+	}).formatToParts(dt).forEach(p => { parts[p.type] = p.value; });
+	const num = new Intl.DateTimeFormat('en-CA', { timeZone: AL_TZ, year: 'numeric', month: '2-digit', day: '2-digit' }).format(dt);
+	parts.ymd = num;
+	return parts;
+}
+function alDateNice(d, withSeconds) {
 	if (!d) return '';
-	if (window.moment) return moment(d).format('MMM D, YYYY, h:mm A');
-	const dt = new Date(d);
-	return isNaN(dt.getTime()) ? d : dt.toLocaleString();
+	const p = alManilaParts(d);
+	if (!p) return String(d);
+	return p.month + ' ' + p.day + ', ' + p.year + ', ' + p.hour + ':' + p.minute + (withSeconds ? ':' + p.second : '') + ' ' + p.dayPeriod;
+}
+// Date on the first line, time under it (Manila)
+function alDateCell(d) {
+	const p = d ? alManilaParts(d) : null;
+	if (!p) return '<span class="al-muted">—</span>';
+	return '<span class="al-dt-date">' + alEsc(p.month + ' ' + p.day + ', ' + p.year) + '</span>'
+		+ '<span class="al-dt-time">' + alEsc(p.hour + ':' + p.minute + ' ' + p.dayPeriod) + '</span>';
+}
+function alFailed(r) {
+	return String(r.STATUS).toUpperCase() === 'FAILED';
+}
+function alSourceBadge(module) {
+	return '<span class="al-cat al-cat--' + (AL_SOURCE_CLASS[module] || 'system') + '">'
+		+ alEsc(AL_CATEGORY[module] || alTitle(module)) + '</span>';
+}
+function alLocation(r) {
+	return [r.CITY, r.COUNTRY].filter(Boolean).join(', ');
+}
+function alIpCell(r) {
+	if (!r.IP_ADDRESS) return '<span class="al-muted">—</span>';
+	const loc = alLocation(r);
+	return '<span class="al-ip" title="' + alEsc(r.IP_ADDRESS + (loc ? ' · ' + loc : '')) + '">' + alEsc(r.IP_ADDRESS) + '</span>'
+		+ (loc ? '<span class="al-loc">' + alEsc(loc) + '</span>' : '');
+}
+// "Chrome 131 · Windows" from a user agent (a rough read; the full text is in the details window)
+function alDevice(ua) {
+	if (!ua) return '';
+	const s = String(ua);
+	let browser = '';
+	let m;
+	if ((m = /Edg(?:e|A|iOS)?\/(\d+)/.exec(s))) browser = 'Edge ' + m[1];
+	else if ((m = /OPR\/(\d+)/.exec(s))) browser = 'Opera ' + m[1];
+	else if ((m = /SamsungBrowser\/(\d+)/.exec(s))) browser = 'Samsung Internet ' + m[1];
+	else if ((m = /(?:Chrome|CriOS)\/(\d+)/.exec(s))) browser = 'Chrome ' + m[1];
+	else if ((m = /(?:Firefox|FxiOS)\/(\d+)/.exec(s))) browser = 'Firefox ' + m[1];
+	else if ((m = /Version\/(\d+).*Safari/.exec(s))) browser = 'Safari ' + m[1];
+	else if (/okhttp|Dart|Dalvik/i.test(s)) browser = 'Phone app';
+	let os = '';
+	if (/Windows/i.test(s)) os = 'Windows';
+	else if (/Android/i.test(s)) os = 'Android';
+	else if (/iPhone|iPad|iOS/i.test(s)) os = 'iOS';
+	else if (/Mac OS X|Macintosh/i.test(s)) os = 'macOS';
+	else if (/Linux/i.test(s)) os = 'Linux';
+	return [browser, os].filter(Boolean).join(' · ') || s.slice(0, 40);
 }
 function alEsc(s) {
 	return String(s == null ? '' : s)

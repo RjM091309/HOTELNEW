@@ -54,33 +54,34 @@ const TelegramController = require('../controller/c_telegram');
 router.post('/telegram/webhook/update', TelegramController.handleWebhook);
 
 
-// Protected routes (require authentication)
+// Protected routes (require authentication). auditTrail writes every change (POST/PUT/DELETE) to the Activity Log
+// (middleware/m_activity_log.js). Calendar writes its own entries (controller/c_calendar.js).
 router.use('/dashboard', AuthMiddleware.requireAuth, auditTrail({ module: 'dashboard' }), dashboardRoutes);
 router.use('/booking', AuthMiddleware.requireAuth, auditTrail({ module: 'booking' }), bookingRoutes);
-router.use('/room-requests', AuthMiddleware.requireAuth, roomRequestRoutes);
-router.use('/user_info', AuthMiddleware.requireAuth, userRoutes);
-router.use('/guest', AuthMiddleware.requireAuth, guestRoutes);
+router.use('/room-requests', AuthMiddleware.requireAuth, auditTrail({ module: 'room_request' }), roomRequestRoutes);
+router.use('/user_info', AuthMiddleware.requireAuth, auditTrail({ module: 'user' }), userRoutes);
+router.use('/guest', AuthMiddleware.requireAuth, auditTrail({ module: 'guest' }), guestRoutes);
 router.use('/calendar', AuthMiddleware.requireAuth, calendarRoutes);
-router.use('/expenses', AuthMiddleware.requireAuth, expensesRoutes);
-router.use('/employee', AuthMiddleware.requireAuth, employeeRoutes);
-router.use('/services', AuthMiddleware.requireAuth, servicesRoutes);
-router.use('/vehicle', AuthMiddleware.requireAuth, vehicleRoutes);
-router.use('/room', AuthMiddleware.requireAuth, roomRoutes);
-router.use('/room-rates', AuthMiddleware.requireAuth, roomRatesRoutes);
+router.use('/expenses', AuthMiddleware.requireAuth, auditTrail({ module: 'expenses' }), expensesRoutes);
+router.use('/employee', AuthMiddleware.requireAuth, auditTrail({ module: 'employee' }), employeeRoutes);
+router.use('/services', AuthMiddleware.requireAuth, auditTrail({ module: 'services' }), servicesRoutes);
+router.use('/vehicle', AuthMiddleware.requireAuth, auditTrail({ module: 'vehicle' }), vehicleRoutes);
+router.use('/room', AuthMiddleware.requireAuth, auditTrail({ module: 'room' }), roomRoutes);
+router.use('/room-rates', AuthMiddleware.requireAuth, auditTrail({ module: 'room_rates' }), roomRatesRoutes);
 router.use('/integration', AuthMiddleware.requireAuth, auditTrail({ module: 'integration' }), integrationRoutes);
-router.use('/booking_channel', AuthMiddleware.requireAuth, bookingChannelRoutes);
+router.use('/booking_channel', AuthMiddleware.requireAuth, auditTrail({ module: 'booking_channel' }), bookingChannelRoutes);
 router.use('/payments', AuthMiddleware.requireAuth, auditTrail({ module: 'payments' }), paymentsRoutes);
-router.use('/credit', AuthMiddleware.requireAuth, creditRoutes);
-router.use('/deposits', AuthMiddleware.requireAuth, depositsRoutes);
-router.use('/room_clearance', AuthMiddleware.requireAuth, roomClearanceRoutes);
-router.use('/telegram', AuthMiddleware.requireAuth, telegramRoutes);
-router.use('/agency', AuthMiddleware.requireAuth, agencyRoutes);
-router.use('/flight-schedule', AuthMiddleware.requireAuth, flightScheduleRoutes);
-router.use('/pickup-drop', AuthMiddleware.requireAuth, pickupDropRoutes);
-router.use('/delete-data', AuthMiddleware.requireAuth, deleteDataRoutes);
+router.use('/credit', AuthMiddleware.requireAuth, auditTrail({ module: 'credit' }), creditRoutes);
+router.use('/deposits', AuthMiddleware.requireAuth, auditTrail({ module: 'deposits' }), depositsRoutes);
+router.use('/room_clearance', AuthMiddleware.requireAuth, auditTrail({ module: 'room_clearance' }), roomClearanceRoutes);
+router.use('/telegram', AuthMiddleware.requireAuth, auditTrail({ module: 'telegram' }), telegramRoutes);
+router.use('/agency', AuthMiddleware.requireAuth, auditTrail({ module: 'agency' }), agencyRoutes);
+router.use('/flight-schedule', AuthMiddleware.requireAuth, auditTrail({ module: 'flight' }), flightScheduleRoutes);
+router.use('/pickup-drop', AuthMiddleware.requireAuth, auditTrail({ module: 'pickup_drop' }), pickupDropRoutes);
+router.use('/delete-data', AuthMiddleware.requireAuth, auditTrail({ module: 'delete_data' }), deleteDataRoutes);
 router.use('/activity-log', AuthMiddleware.requireAuth, activityLogRoutes);
-router.use('/channex', AuthMiddleware.requireAuth, channexRoutes);
-router.use('/property', AuthMiddleware.requireAuth, propertyRoutes);
+router.use('/channex', AuthMiddleware.requireAuth, auditTrail({ module: 'channex' }), channexRoutes);
+router.use('/property', AuthMiddleware.requireAuth, auditTrail({ module: 'property' }), propertyRoutes);
 
 // Redirect root to dashboard if authenticated, otherwise to login
 router.get('/', AuthMiddleware.redirectIfAuthenticated, (req, res) => {

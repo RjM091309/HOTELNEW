@@ -19,10 +19,47 @@
 			</div>
 
 			<div class="dashboard-card-body">
-				<div class="al-daterange-bar">
-					<span class="al-daterange-lbl">Date range</span>
-					<input type="text" id="al-date-range" class="form-control form-control-sm" placeholder="All dates" readonly>
-					<button id="al-date-clear" type="button" class="btn btn-sm btn-secondary">Clear</button>
+				<div class="al-filters">
+					<div class="al-f al-f-wide">
+						<label for="al-date-range">Date range <span class="al-muted">(Manila time)</span></label>
+						<input type="text" id="al-date-range" class="form-control form-control-sm" placeholder="All dates" readonly>
+					</div>
+					<div class="al-f">
+						<label for="al-f-user">User</label>
+						<select id="al-f-user" class="form-select form-select-sm"><option value="">All users</option></select>
+					</div>
+					<div class="al-f">
+						<label for="al-f-action">Action</label>
+						<select id="al-f-action" class="form-select form-select-sm"><option value="">All actions</option></select>
+					</div>
+					<div class="al-f">
+						<label for="al-f-module">Source</label>
+						<select id="al-f-module" class="form-select form-select-sm"><option value="">All sources</option></select>
+					</div>
+					<div class="al-f">
+						<label for="al-f-status">Result</label>
+						<select id="al-f-status" class="form-select form-select-sm">
+							<option value="">All results</option>
+							<option value="SUCCESS">Successful</option>
+							<option value="FAILED">Failed</option>
+						</select>
+					</div>
+					<div class="al-f">
+						<label for="al-f-country">Country</label>
+						<select id="al-f-country" class="form-select form-select-sm"><option value="">All countries</option><option value="__none__">(not recorded)</option></select>
+					</div>
+					<div class="al-f">
+						<label for="al-f-ip">IP address</label>
+						<input type="text" id="al-f-ip" class="form-control form-control-sm" placeholder="e.g. 112.198." maxlength="45" autocomplete="off">
+					</div>
+					<div class="al-f al-f-btn">
+						<button id="al-filters-clear" type="button" class="btn btn-sm btn-secondary">Clear filters</button>
+					</div>
+				</div>
+				<div class="al-quick">
+					<button type="button" class="btn btn-sm al-quick-btn" data-quick="logins"><i class="fa fa-sign-in-alt"></i> Sign-ins</button>
+					<button type="button" class="btn btn-sm al-quick-btn" data-quick="failed-logins"><i class="fa fa-user-lock"></i> Failed sign-ins</button>
+					<button type="button" class="btn btn-sm al-quick-btn" data-quick="failed"><i class="fa fa-exclamation-triangle"></i> All failed actions</button>
 				</div>
 
 				<div class="table-scrollable">
@@ -31,16 +68,17 @@
 							<tr>
 								<th>Description</th>
 								<th>Source</th>
-								<th class="text-end">Amount</th>
+								<th>Amount</th>
 								<th>Action</th>
 								<th>Processed By</th>
+								<th>IP / Location</th>
 								<th>Date &amp; Time</th>
 							</tr>
 						</thead>
 						<tbody></tbody>
 					</table>
 				</div>
-				<p class="al-muted" style="margin-top:8px; font-size:11px;">Tip: click a row to see the full before / after details.</p>
+				<p class="al-muted" style="margin-top:8px; font-size:11px;">Tip: click a row to see the full before / after details. Times are Manila time. Older entries have no IP address or location.</p>
 			</div>
 		</div>
 	</div>
@@ -68,6 +106,9 @@
 					<div><span class="al-meta-k">Guest / Room</span><span id="al-d-guestroom"></span></div>
 					<div><span class="al-meta-k">Amount</span><span id="al-d-amount"></span></div>
 					<div><span class="al-meta-k">Result</span><span id="al-d-status"></span></div>
+					<div><span class="al-meta-k">IP Address</span><span id="al-d-ip"></span></div>
+					<div><span class="al-meta-k">Location</span><span id="al-d-location"></span></div>
+					<div style="grid-column: 1 / -1;"><span class="al-meta-k">Device / Browser</span><span id="al-d-device"></span><span id="al-d-ua" class="al-muted" style="font-size:11px; word-break:break-all;"></span></div>
 				</div>
 
 				<div id="al-d-error-wrap" style="margin-top:8px;" hidden>
@@ -115,18 +156,48 @@
 	.al-changes-tbl td { vertical-align: middle; }
 	.al-chg-from { color: #b26a00; text-decoration: line-through; opacity: .8; }
 	.al-chg-to { color: #1e7e34; font-weight: 600; }
+	/* Table: every column centred except Description (long sentences read best from the left) */
 	.al-table { width: 100%; table-layout: fixed; }
 	.al-table tbody tr { cursor: pointer; }
-	.al-table td, .al-table th { vertical-align: middle; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+	.al-table th, .al-table td { vertical-align: middle; overflow: hidden; text-align: center; padding: 10px 10px !important; }
+	.al-table thead th { font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; white-space: nowrap; text-overflow: ellipsis; }
+	.al-table tbody td:first-child { text-align: left; }
+	/* headers centred (all of them); DataTables sets its own alignment and puts the sort arrow on the right, so the same room is kept on the left */
+	#activity_log_tbl thead th, table.dataTable#activity_log_tbl thead th { text-align: center !important; padding-left: 26px !important; padding-right: 26px !important; }
+	.al-table tbody td { font-size: 13.5px; line-height: 1.35; }
+	.al-table tbody tr:nth-child(even) td { background-color: rgba(255,255,255,.025); }
+	.al-table tbody tr:hover td { background-color: rgba(249,115,22,.08); }
 	.al-desc-1line { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+	.al-2line { display: block; white-space: normal; word-break: break-word; }   /* short values may wrap to a second line instead of being cut */
+	.al-dt-date { display: block; font-weight: 600; white-space: nowrap; }
+	.al-dt-time { display: block; font-size: 12px; opacity: .7; white-space: nowrap; }
+	.al-user { font-weight: 500; }
 	.al-row-failed td { background: rgba(192, 57, 43, .08); }
-	.al-amt { font-variant-numeric: tabular-nums; font-weight: 600; }
+	.al-amt { font-variant-numeric: tabular-nums; font-weight: 600; white-space: nowrap; }
 	.al-cat { display:inline-block; padding: 3px 10px; border-radius: 999px; font-size: 11px; font-weight: 600; background: #6c757d; color: #fff; }
-	.al-act { font-weight: 600; }
-	.al-daterange-bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 14px; }
-	.al-daterange-lbl { font-size: 11px; text-transform: uppercase; opacity: .7; letter-spacing: .03em; }
-	.al-daterange-bar input { max-width: 300px; cursor: pointer; }
-	[data-theme="dark"] .al-daterange-bar input { background: #2a3135; color: #e9edef; border-color: #3a4247; }
+	.al-act { font-weight: 600; font-size: 13px; }
+	.al-filters { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 10px 12px; align-items: end; margin-bottom: 10px; }
+	.al-f { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+	.al-f-wide { grid-column: span 2; }
+	.al-f label { font-size: 11px; text-transform: uppercase; opacity: .7; letter-spacing: .03em; margin: 0; }
+	.al-f-btn { justify-content: flex-end; }
+	.al-filters .form-control, .al-filters .form-select { height: 34px !important; min-height: 34px; padding-top: 4px; padding-bottom: 4px; font-size: 13px; }   /* inputs and dropdowns the same height, so the labels line up */
+	#al-date-range, #al-date-range + input { cursor: pointer; }
+	[data-theme="dark"] .al-filters input, [data-theme="dark"] .al-filters select { background: #2a3135; color: #e9edef; border-color: #3a4247; }
+	.al-quick { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 14px; }
+	.al-quick-btn { border: 1px solid rgba(255,255,255,.18); background: transparent; color: inherit; border-radius: 999px; padding: 3px 12px; font-size: 12px; }
+	.al-quick-btn.is-on { background: #f97316; border-color: #f97316; color: #fff; }
+	/* dark mode: the filter labels and the quick buttons were too dark to read on the dark card */
+	[data-theme="dark"] .al-f label { color: #c9d1de !important; opacity: 1; }
+	[data-theme="dark"] .al-f label .al-muted { color: #8f9bb0 !important; opacity: 1; }
+	[data-theme="dark"] .al-quick-btn { color: #e2e8f0 !important; border-color: rgba(255,255,255,.28); }
+	[data-theme="dark"] .al-quick-btn i { color: #fb923c; }
+	[data-theme="dark"] .al-quick-btn:hover { background: rgba(255,255,255,.08); color: #fff !important; }
+	[data-theme="dark"] .al-quick-btn.is-on, [data-theme="dark"] .al-quick-btn.is-on i { color: #fff !important; }
+	.al-ip { display: block; font-variant-numeric: tabular-nums; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+	.al-loc { display: block; font-size: 11.5px; opacity: .7; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+	.al-cat { white-space: nowrap; }
+	@media (max-width: 560px) { .al-f-wide { grid-column: auto; } }
 
 	/* Source badges - Bootstrap primary / secondary semantic colours (solid) */
 	.al-cat--dashboard { background: #0d6efd; color: #fff; }  /* primary   */
@@ -136,11 +207,13 @@
 	.al-cat--settings  { background: #6c757d; color: #fff; }  /* secondary */
 	.al-cat--rooms     { background: #dc3545; color: #fff; }  /* danger    */
 	.al-cat--system    { background: #6c757d; color: #fff; }  /* secondary */
+	.al-cat--auth      { background: #6f42c1; color: #fff; }  /* sign-in / sign-out / accounts */
+	.al-cat--danger    { background: #7f1d1d; color: #fff; }  /* delete data */
 
 	[data-theme="dark"] .al-chg-from { color: #e6a23c; }
 	[data-theme="dark"] .al-chg-to { color: #86efac; }
 	/* the light theme turns every span dark: keep each Source badge's own text colour, and the Close button readable */
-	html[data-theme] .al-cat.al-cat--dashboard, html[data-theme] .al-cat.al-cat--booking, html[data-theme] .al-cat.al-cat--settings, html[data-theme] .al-cat.al-cat--rooms, html[data-theme] .al-cat.al-cat--system { color: #ffffff !important; }
+	html[data-theme] .al-cat.al-cat--dashboard, html[data-theme] .al-cat.al-cat--booking, html[data-theme] .al-cat.al-cat--settings, html[data-theme] .al-cat.al-cat--rooms, html[data-theme] .al-cat.al-cat--system, html[data-theme] .al-cat.al-cat--auth, html[data-theme] .al-cat.al-cat--danger { color: #ffffff !important; }
 	html[data-theme] .al-cat.al-cat--calendar { color: #04303a !important; }
 	html[data-theme] .al-cat.al-cat--payments { color: #3d2f00 !important; }
 	html[data-theme] .modal .modal-footer .btn.btn-secondary { background: #6c757d !important; color: #ffffff !important; border-color: #6c757d !important; }
@@ -150,7 +223,7 @@
 	document.addEventListener('DOMContentLoaded', function () {
 		setTimeout(function () {
 			var s = document.createElement('script');
-			s.src = '/js/activity_log/activity_log.js?v=reduce-stay-1';
+			s.src = '/js/activity_log/activity_log.js?v=server-filters-4';
 			document.body.appendChild(s);
 		}, 300);
 	});

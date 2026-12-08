@@ -225,12 +225,14 @@
 									<span class="title">Expenses</span>
 								</a>
 							</li>
+							<% if (user && user.PERMISSIONS == 1) { %>
 							<li class="nav-item">
 								<a href="/activity-log" class="nav-link <%= activePage === 'activity_log' ? 'active' : '' %>">
 								<i class="fa fa-genderless"></i>
 								<span class="title">Activity Log</span>
 							</a>
 						</li>
+							<% } %>
 						<% if (typeof hideMenu !== 'function' || !hideMenu('employee')) { %>
 						<li class="nav-item">
 							<a href="/employee" class="nav-link <%= activePage === 'employee' ? 'active' : '' %>">

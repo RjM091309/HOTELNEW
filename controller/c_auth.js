@@ -1,6 +1,14 @@
 const AuthModel = require('../models/authModel');
 const SessionModel = require('../models/sessionModel');
 const { invalidateUserSession } = require('../socket-events');
+const ActivityLogModel = require('../models/activityLogModel');
+const { getRequestMeta } = require('../utils/activityLogger');
+
+// Sign-ins / sign-outs of the web login go to the Activity Log (module 'auth', no property: every property's log shows them).
+// Never awaited and never throws: logging must not slow down or break a login.
+function authLog(req, entry) {
+  ActivityLogModel.log(Object.assign({}, getRequestMeta(req), { module: 'auth', propertyId: null }, entry)).catch(() => {});
+}
 
 class AuthController {
   // Render login page
@@ -34,6 +42,7 @@ class AuthController {
       const user = await AuthModel.getUserByUsername(username);
 
       if (!user) {
+        authLog(req, { action: 'LOGIN_FAILED', status: 'FAILED', userId: null, userName: String(username).slice(0, 150), description: 'Failed sign-in: unknown username', errorMessage: 'Unknown username' });
         return res.status(401).json({
           success: false,
           message: 'Invalid username or password'
@@ -43,6 +52,7 @@ class AuthController {
       // Verify password
       const isValidPassword = await AuthModel.verifyPassword(password, user.PASSWORD);
       if (!isValidPassword) {
+        authLog(req, { action: 'LOGIN_FAILED', status: 'FAILED', userId: user.IDNo, userName: user.FULLNAME || user.USERNAME, description: 'Failed sign-in: wrong password', errorMessage: 'Wrong password' });
         return res.status(401).json({
           success: false,
           message: 'Invalid username or password'
@@ -93,6 +103,8 @@ class AuthController {
         maxAge: 24 * 60 * 60 * 1000 // 24 hours
       });
 
+      authLog(req, { action: 'LOGIN', userId: user.IDNo, userName: user.FULLNAME || user.USERNAME, description: 'Signed in' });
+
       res.json({
         success: true,
         message: 'Login successful',
@@ -126,6 +138,7 @@ class AuthController {
           const decoded = AuthModel.verifyToken(token);
           if (decoded && decoded.userId) {
             await SessionModel.removeSession(decoded.userId, token);
+            authLog(req, { action: 'LOGOUT', userId: decoded.userId, userName: decoded.FULLNAME || decoded.USERNAME, description: 'Signed out' });
           }
         } catch (error) {
           // Token might be expired, ignore

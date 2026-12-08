@@ -57,9 +57,10 @@
   .fd-vip-v { display: inline-block; margin-right: 6px; font: 700 14px/1 Cinzel, Algerian, 'Times New Roman', serif; color: #f5c542; text-shadow: 0 0 1px #2a1a00, 0 0 3px #2a1a00; }
   .fd-bv-main { display: flex; flex-direction: column; min-width: 0; }
   .fd-bv-side { display: flex; flex-direction: column; gap: 10px; padding-left: 18px; border-left: 1px solid var(--fd-line); }
-  .fd-bv-side .fd-tile { flex: 1 1 0; display: flex; flex-direction: column; justify-content: center; padding: 8px 14px; min-height: 0; }
+  /* each tile is at least as tall as its text (a two-line note, e.g. "1 check out · 11 check in / cancel", stays inside its card); the spare height is shared */
+  .fd-bv-side .fd-tile { flex: 1 1 auto; display: flex; flex-direction: column; justify-content: center; padding: 8px 14px; min-height: min-content; }
   .fd-bv-side .fd-tile-v { margin-top: 4px; font-size: 26px; }
-  .fd-bv-side .fd-tile-s { margin-top: 2px; }
+  .fd-bv-side .fd-tile-s { margin-top: 2px; line-height: 1.3; }
   /* the building is scaled to the height of the window (not only to the width), so the whole card - building, legend and the six numbers - fits on the screen */
   .fd-bv .fd-bld { padding-bottom: 0; }
   .fd-views { display: inline-flex; gap: 2px; padding: 3px; border-radius: 999px; background: color-mix(in srgb, var(--fd-text) 7%, transparent); border: 1px solid var(--fd-line); }

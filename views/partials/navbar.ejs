@@ -3066,7 +3066,9 @@ function warnAboutOverdue(overdue, missed, decisions) {
                 + '<span class="ap-note ap-orange">' + (noShow ? 'no-show' : 'arrival missed') + ' &middot; ' + esc(m.arrive) + (days ? ' &middot; ' + days + (days === 1 ? ' day' : ' days') + ' ago' : '') + '</span></div>';
         };
         // two separate windows, one after the other: first the guests to check out; when that one is closed with "Later", the arrivals to check in / cancel
-        const stay = { allowOutsideClick: false, allowEscapeKey: false, allowEnterKey: false };   // closes only with one of the two buttons
+        // closes only with one of the buttons or the X (no outside click / Esc); the X just closes it: it comes back after OVERDUE_REMINDER_MINUTES
+        const stay = { allowOutsideClick: false, allowEscapeKey: false, allowEnterKey: false, showCloseButton: true };
+        const closedWithX = function (r) { return r && r.dismiss === Swal.DismissReason.close; };
         const base = function (tone, icon, title, lead, rows, foot) {
             return {
                 width: 640,
@@ -3086,25 +3088,26 @@ function warnAboutOverdue(overdue, missed, decisions) {
                 missed.map(arrivalRow).join(''),
                 'Their rooms are blocked (no booking, move or check-in) until then.'), stay)).then(function (r) { if (r.isConfirmed) navbarGotoDashboard('/calendar?focus=missed'); });
         }
-        // A guest 12 hours past the check-out time (12:00 PM -> 12:00 AM): one room at a time, three answers, no "Later" and no way to close it
-        // without an answer. Check out / Extend open that booking's window; Pending marks the booking (the room turns dirty, then available).
+        // A guest 12 hours past the check-out time (12:00 PM -> 12:00 AM): one room at a time, three answers, no "Later". The X closes it
+        // without an answer (it comes back after OVERDUE_REMINDER_MINUTES). Check out / Extend open that booking's window; Pending marks the
+        // booking (the room turns dirty, then available).
         function askDecision(i) {
             if (i >= decisions.length) { askMissed(); return; }
             const d = decisions[i];
             const hrs = Number(d.hoursOver) || 0;
-            Swal.fire({
+            Swal.fire(Object.assign({
                 width: 620, buttonsStyling: false, title: '',
                 showDenyButton: true, showCancelButton: true, confirmButtonText: 'Check out', denyButtonText: 'Extend', cancelButtonText: 'Pending',
-                allowOutsideClick: false, allowEscapeKey: false, allowEnterKey: false,
                 customClass: { popup: 'ap-popup ap-red', title: 'ap-title', htmlContainer: 'ap-body', actions: 'ap-actions', confirmButton: 'ap-btn ap-btn-red', denyButton: 'ap-btn ap-btn-extend', cancelButton: 'ap-btn ap-btn-later' },
                 html: '<div class="ap-head"><span class="ap-icon ap-icon-red"><i class="fas fa-hourglass-end"></i></span><div><div class="ap-h">Room ' + esc(d.roomNumber) + ' passed its check-out time</div>'
                     + '<div class="ap-lead">' + esc(d.guest) + ' is still checked in. Check-out was ' + esc(d.dueAt) + ' (' + hrs + (hrs === 1 ? ' hour' : ' hours') + ' ago).</div></div></div>'
                     + '<div class="ap-list"><div class="ap-row"><span class="ap-room">' + esc(d.roomNumber) + '</span><span class="ap-guest">' + esc(d.guest) + '</span><span class="ap-note ap-red">' + (i + 1) + ' of ' + decisions.length + '</span></div></div>'
                     + '<div class="ap-foot"><i class="fas fa-info-circle"></i> <b>Check out</b>: check them out now &middot; <b>Extend</b>: add days to the stay &middot; <b>Pending</b>: the guest is outside; the room becomes dirty, then available.</div>'
-            }).then(function (r) {
+            }, stay)).then(function (r) {
                 if (r.isConfirmed) navbarGotoDashboard('/calendar?openBooking=' + encodeURIComponent(d.bookingId) + '&action=checkout');
                 else if (r.isDenied) navbarGotoDashboard('/calendar?openBooking=' + encodeURIComponent(d.bookingId) + '&action=extend');
-                else askPending(d, i);
+                else if (r.dismiss === Swal.DismissReason.cancel) askPending(d, i);
+                // X: closed, nothing else is asked now
             });
         }
         function askPending(d, i) {
@@ -3114,14 +3117,15 @@ function warnAboutOverdue(overdue, missed, decisions) {
                 html: '<div class="ap-head"><span class="ap-icon ap-icon-red"><i class="fas fa-user-clock"></i></span><div><div class="ap-h">Mark ' + esc(d.guest) + ' as Pending?</div>'
                     + '<div class="ap-lead">Room ' + esc(d.roomNumber) + ' becomes dirty, then available again. The booking stays on the calendar with a PENDING tag until it is checked out.</div></div></div>'
             }, stay)).then(function (r) {
+                if (closedWithX(r)) return;   // X: closed, nothing else is asked now
                 if (!r.isConfirmed) { askDecision(i); return; }   // Back: the same three answers again
                 fetch('/dashboard/booking/out-pending', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest' }, body: JSON.stringify({ bookingId: d.bookingId }) })
                     .then(function (res) { return res.json(); })
                     .then(function (j) {
                         if (j && j.success) { setTimeout(function () { try { fetchNavbarNotifications(); } catch (e) { /* the bell updates itself soon */ } }, 2000); askDecision(i + 1); return; }
-                        Swal.fire(Object.assign({ icon: 'error', title: 'Could not mark Pending', text: (j && j.message) || 'Please try again.', confirmButtonText: 'OK' }, stay)).then(function () { askDecision(i); });
+                        Swal.fire(Object.assign({ icon: 'error', title: 'Could not mark Pending', text: (j && j.message) || 'Please try again.', confirmButtonText: 'OK' }, stay)).then(function (e) { if (!closedWithX(e)) askDecision(i); });
                     })
-                    .catch(function () { Swal.fire(Object.assign({ icon: 'error', title: 'Could not mark Pending', text: 'Please try again.', confirmButtonText: 'OK' }, stay)).then(function () { askDecision(i); }); });
+                    .catch(function () { Swal.fire(Object.assign({ icon: 'error', title: 'Could not mark Pending', text: 'Please try again.', confirmButtonText: 'OK' }, stay)).then(function (e) { if (!closedWithX(e)) askDecision(i); }); });
             });
         }
         askDecision(0);
@@ -3137,7 +3141,8 @@ window.openPastCheckoutDecision = function (d) {
         attentionPopupStyle();
         const esc = navbarEscapeHtml;
         const hrs = Math.max(0, Math.floor(Number(d.hoursOver) || 0));
-        const stay = { allowOutsideClick: false };
+        const stay = { allowOutsideClick: false, showCloseButton: true };
+        const closedWithX = function (r) { return r && r.dismiss === Swal.DismissReason.close; };
         function pressButton(id, action) {
             let tries = 0;
             (function press() {
@@ -3180,6 +3185,7 @@ window.openPastCheckoutDecision = function (d) {
                 html: '<div class="ap-head"><span class="ap-icon ap-icon-red"><i class="fas fa-user-clock"></i></span><div><div class="ap-h">Mark ' + esc(d.guest) + ' as Pending?</div>'
                     + '<div class="ap-lead">Room ' + esc(d.roomNumber) + ' becomes dirty, then available again. The booking stays on the calendar with a PENDING tag until it is checked out.</div></div></div>'
             }, stay)).then(function (r) {
+                if (closedWithX(r)) { resolve('closed'); return; }   // X: closed (the booking window opens as usual)
                 if (!r.isConfirmed) { ask(); return; }
                 fetch('/dashboard/booking/out-pending', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest' }, body: JSON.stringify({ bookingId: d.bookingId }) })
                     .then(function (res) { return res.json(); })
@@ -3190,9 +3196,9 @@ window.openPastCheckoutDecision = function (d) {
                             resolve('done');
                             return;
                         }
-                        Swal.fire(Object.assign({ icon: 'error', title: 'Could not mark Pending', text: (j && j.message) || 'Please try again.', confirmButtonText: 'OK' }, stay)).then(ask);
+                        Swal.fire(Object.assign({ icon: 'error', title: 'Could not mark Pending', text: (j && j.message) || 'Please try again.', confirmButtonText: 'OK' }, stay)).then(function (e) { if (closedWithX(e)) resolve('closed'); else ask(); });
                     })
-                    .catch(function () { Swal.fire(Object.assign({ icon: 'error', title: 'Could not mark Pending', text: 'Please try again.', confirmButtonText: 'OK' }, stay)).then(ask); });
+                    .catch(function () { Swal.fire(Object.assign({ icon: 'error', title: 'Could not mark Pending', text: 'Please try again.', confirmButtonText: 'OK' }, stay)).then(function (e) { if (closedWithX(e)) resolve('closed'); else ask(); }); });
             });
         }
         ask();
@@ -3230,6 +3236,8 @@ function attentionPopupStyle() {
         '.ap-btn-orange{background:#f97316;color:#fff;}.ap-btn-orange:hover{background:#dc6410;}',
         '.ap-btn-extend{background:#f97316;color:#fff;}.ap-btn-extend:hover{background:#dc6410;}',
         '.ap-btn-later{background:transparent;color:#c4ccdb;border:1px solid rgba(255,255,255,.18);}.ap-btn-later:hover{background:rgba(255,255,255,.07);}',
+        '.ap-popup .swal2-close{color:#9aa5b8;font-size:30px;top:6px;right:8px;}.ap-popup .swal2-close:hover{color:#fff;background:transparent;}',
+        '.ap-popup .ap-head{padding-right:26px;}',
         '@media (max-width:560px){.ap-row{flex-wrap:wrap;}.ap-note{flex-basis:100%;}}'
     ].join('');
     document.head.appendChild(st);

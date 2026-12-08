@@ -7,17 +7,28 @@
 
 const ActivityLogModel = require('../models/activityLogModel');
 
+const LOOPBACK = /^(127\.|::1$|::ffff:127\.)/;
+const IP_SHAPE = /^[0-9a-fA-F:.]{2,45}$/;
+
+// The address the request really came from. X-Forwarded-For is NOT trusted: its first entry is whatever the client
+// wrote (nginx only appends). Behind our nginx (the request reaches the app from this machine) X-Real-IP is nginx's
+// own $remote_addr, so it is used then; otherwise the socket's address.
+function clientIp(req) {
+  if (!req) return null;
+  const sock = String((req.socket && req.socket.remoteAddress) || (req.connection && req.connection.remoteAddress) || '');
+  let ip = sock;
+  const real = String((req.headers && req.headers['x-real-ip']) || '').trim();
+  if (LOOPBACK.test(sock) && real && IP_SHAPE.test(real)) ip = real;
+  ip = ip.replace(/^::ffff:/, '');
+  return ip || null;
+}
+
 // Extract audit context from a request. Safe on a missing/partial req.
 function getRequestMeta(req) {
   if (!req) return {};
 
   const user = req.user || {};
-  const fwd = (req.headers && req.headers['x-forwarded-for']) || '';
-  const ip =
-    (fwd ? String(fwd).split(',')[0].trim() : '') ||
-    req.ip ||
-    (req.connection && req.connection.remoteAddress) ||
-    null;
+  const ip = clientIp(req);
 
   return {
     userId: user.userId || user.IDNo || null,
@@ -46,4 +57,4 @@ function moduleLogger(req, moduleName) {
   return (entry = {}) => logActivity(req, { module: moduleName, ...entry });
 }
 
-module.exports = { logActivity, moduleLogger, getRequestMeta };
+module.exports = { logActivity, moduleLogger, getRequestMeta, clientIp };

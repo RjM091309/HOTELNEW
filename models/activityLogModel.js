@@ -11,6 +11,21 @@
 //    both MySQL and older MariaDB without a native JSON column.
 
 const { queryDatabasePromise } = require('../config/database');
+const ipGeo = require('../helpers/ipGeo');
+
+// Activity Log viewer: column key (sent by the page) -> what it sorts on. Anything else sorts by newest first.
+const SORTABLE = {
+  description: 'al.DESCRIPTION',
+  source: 'al.MODULE',
+  amount: 'al.AMOUNT',
+  action: 'al.ACTION',
+  user: 'PROCESSED_BY',
+  ip: 'al.IP_ADDRESS',
+  location: 'al.COUNTRY',
+  date: 'al.IDNo'
+};
+// who did it: the account's current name, else the name written with the row (failed sign-ins have only that)
+const ACTOR_SQL = "COALESCE(ui.FULLNAME, al.USER_NAME, 'System')";
 
 class ActivityLogModel {
   // Serialize any value to a string safe for a LONGTEXT column.
@@ -235,9 +250,11 @@ class ActivityLogModel {
    * @param {number} [entry.amount]     peso amount involved, when applicable
    * @param {number} [entry.userId]
    * @param {string} [entry.userName]
+   * @param {string} [entry.ipAddress]  where the request came from (utils/activityLogger getRequestMeta)
+   * @param {string} [entry.userAgent]  the browser / app; the country and city are looked up from the IP
    *
    * Note: entityType/entityId are accepted for backwards-compat but are only
-   * used to derive BOOKING_ID; request context (ip/endpoint/agent) is ignored.
+   * used to derive BOOKING_ID; endpoint / HTTP method are not kept.
    */
   static async log(entry = {}) {
     try {
@@ -255,7 +272,9 @@ class ActivityLogModel {
         errorMessage = null,
         userId = null,
         userName = null,
-        propertyId = null
+        propertyId = null,
+        ipAddress = null,
+        userAgent = null
       } = entry;
 
       if (!action) {
@@ -285,12 +304,21 @@ class ActivityLogModel {
         if (rows && rows[0] && rows[0].PROPERTY_ID) resolvedPropertyId = rows[0].PROPERTY_ID;
       }
 
+      // country / city of the address (cached per IP; a lookup that fails or is slow just leaves them empty).
+      // The row keeps the time of the action itself: the seconds the first lookup of a new address took are taken off NOW().
+      const startedAt = Date.now();
+      const ip = this._clip(ipAddress, 45);
+      const geo = ip ? await ipGeo.lookup(ip) : null;
+      const waited = Math.max(0, Math.round((Date.now() - startedAt) / 1000));
+
       await queryDatabasePromise(
         `INSERT INTO activity_log
-           (MODULE, ACTION, BOOKING_ID, DESCRIPTION, AMOUNT,
-            STATUS, ERROR_MESSAGE, USER_ID, USER_NAME, OLD_DATA, NEW_DATA, PROPERTY_ID)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           (ENCODED_DT, MODULE, ACTION, BOOKING_ID, DESCRIPTION, AMOUNT,
+            STATUS, ERROR_MESSAGE, USER_ID, USER_NAME, OLD_DATA, NEW_DATA, PROPERTY_ID,
+            IP_ADDRESS, USER_AGENT, COUNTRY, CITY)
+         VALUES (NOW() - INTERVAL ? SECOND, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
+          waited,
           this._clip(module, 50),
           this._clip(action, 60),
           resolvedBookingId,
@@ -302,7 +330,11 @@ class ActivityLogModel {
           this._clip(userName, 150),
           this._toText(oldData),
           this._toText(newData),
-          resolvedPropertyId
+          resolvedPropertyId,
+          ip,
+          this._clip(userAgent, 255),
+          geo ? this._clip(geo.country, 80) : null,
+          geo ? this._clip(geo.city, 120) : null
         ]
       );
     } catch (err) {
@@ -312,78 +344,99 @@ class ActivityLogModel {
   }
 
   /**
-   * Read back audit-trail rows with simple filters (for an admin viewer).
-   * JOINs user_info so the actor's current FULLNAME is resolved from USER_ID;
-   * falls back to the name snapshotted at write time, then 'System'.
+   * WHERE clause for the Activity Log viewer (admin only). Every filter is a bound parameter.
+   * A property sees its own rows, plus the sign-ins / sign-outs of the web login (they belong to no property).
+   * f.dateFrom / f.dateTo are Date objects (the page sends Manila calendar days, see the controller).
    */
-  static async getLogs(filters = {}) {
-    try {
-      const { module, action, bookingId, userId, status, search, dateFrom, dateTo, propertyId } = filters;
-      const where = [];
-      const params = [];
+  static _viewerWhere(f = {}) {
+    const where = [];
+    const params = [];
+    where.push("(al.PROPERTY_ID = ? OR (al.PROPERTY_ID IS NULL AND al.MODULE = 'auth'))");
+    params.push(this._toId(f.propertyId) || 0);   // no property: nothing
+    if (f.module) { where.push('al.MODULE = ?'); params.push(String(f.module)); }
+    if (f.action) { where.push('al.ACTION = ?'); params.push(String(f.action)); }
+    if (f.status) { where.push('al.STATUS = ?'); params.push(String(f.status).toUpperCase() === 'FAILED' ? 'FAILED' : 'SUCCESS'); }
+    if (f.user) { where.push(`${ACTOR_SQL} = ?`); params.push(String(f.user)); }
+    if (f.country) {
+      if (f.country === '__none__') where.push("(al.COUNTRY IS NULL OR al.COUNTRY = '')");
+      else { where.push('al.COUNTRY = ?'); params.push(String(f.country)); }
+    }
+    if (f.ip) { where.push('al.IP_ADDRESS LIKE ?'); params.push(String(f.ip).replace(/[%_\\]/g, '\\$&') + '%'); }
+    const bookingIdNum = this._toId(f.bookingId);
+    if (bookingIdNum) { where.push('al.BOOKING_ID = ?'); params.push(bookingIdNum); }
+    if (f.dateFrom instanceof Date && !isNaN(f.dateFrom)) { where.push('al.ENCODED_DT >= ?'); params.push(f.dateFrom); }
+    if (f.dateTo instanceof Date && !isNaN(f.dateTo)) { where.push('al.ENCODED_DT < ?'); params.push(f.dateTo); }
+    if (f.search) {
+      const like = '%' + String(f.search).replace(/[%_\\]/g, '\\$&') + '%';
+      where.push(`(al.DESCRIPTION LIKE ? OR al.BOOKING_ID LIKE ? OR ${ACTOR_SQL} LIKE ?
+                   OR c.NAME LIKE ? OR r.ROOM_NUMBER LIKE ? OR al.IP_ADDRESS LIKE ?
+                   OR al.COUNTRY LIKE ? OR al.CITY LIKE ? OR al.ACTION LIKE ?)`);
+      params.push(like, like, like, like, like, like, like, like, like);
+    }
+    return { clause: 'WHERE ' + where.join(' AND '), params };
+  }
 
-      const propertyIdNum = this._toId(propertyId);
-      // each property sees only its own rows (0 = no property: nothing)
-      where.push('al.PROPERTY_ID = ?');
-      params.push(propertyIdNum || 0);
-      if (module) { where.push('al.MODULE = ?'); params.push(module); }
-      if (action) { where.push('al.ACTION = ?'); params.push(action); }
-      const bookingIdNum = this._toId(bookingId);
-      if (bookingIdNum) { where.push('al.BOOKING_ID = ?'); params.push(bookingIdNum); }
-      if (userId) { where.push('al.USER_ID = ?'); params.push(userId); }
-      if (status) { where.push('al.STATUS = ?'); params.push(status); }
-      if (dateFrom) { where.push('al.ENCODED_DT >= ?'); params.push(dateFrom); }
-      if (dateTo) { where.push('al.ENCODED_DT <= ?'); params.push(dateTo); }
-      if (search) {
-        where.push(`(al.DESCRIPTION LIKE ? OR al.BOOKING_ID LIKE ?
-                     OR ui.FULLNAME LIKE ? OR al.USER_NAME LIKE ?
-                     OR c.NAME LIKE ? OR r.ROOM_NUMBER LIKE ?)`);
-        const like = `%${search}%`;
-        params.push(like, like, like, like, like, like);
-      }
+  static get _viewerFrom() {
+    return `FROM activity_log al
+         LEFT JOIN user_info ui ON ui.IDno = al.USER_ID
+         LEFT JOIN booking  b  ON b.IDNo = al.BOOKING_ID
+         LEFT JOIN customer c  ON c.IDNo = b.CUSTOMER_ID
+         LEFT JOIN room     r  ON r.IDNo = b.ROOM_ID`;
+  }
 
-      const clause = where.length ? `WHERE ${where.join(' AND ')}` : '';
-      const limit = Math.min(parseInt(filters.limit, 10) || 200, 1000);
-      const offset = Math.max(parseInt(filters.offset, 10) || 0, 0);
+  /**
+   * One page of the Activity Log viewer: { total, filtered, rows }.
+   * total = every row of the property, filtered = rows matching the filters, rows = this page.
+   * f.orderBy is a key of SORTABLE, f.orderDir 'asc' | 'desc'; f.limit up to 20000 (the Excel export).
+   */
+  static async getLogPage(f = {}) {
+    const from = this._viewerFrom;
+    const { clause, params } = this._viewerWhere(f);
+    const base = this._viewerWhere({ propertyId: f.propertyId });
+    const sortCol = SORTABLE[f.orderBy] || 'al.IDNo';
+    const dir = String(f.orderDir).toLowerCase() === 'asc' ? 'ASC' : 'DESC';
+    const order = sortCol === 'al.IDNo' ? `al.IDNo ${dir}` : `${sortCol} ${dir}, al.IDNo DESC`;
+    const limit = Math.min(Math.max(parseInt(f.limit, 10) || 25, 1), 20000);
+    const offset = Math.max(parseInt(f.offset, 10) || 0, 0);
 
-      return await queryDatabasePromise(
+    const [totalRows, filteredRows, rows] = await Promise.all([
+      queryDatabasePromise(`SELECT COUNT(*) AS n FROM activity_log al ${base.clause}`, base.params),
+      queryDatabasePromise(`SELECT COUNT(*) AS n ${from} ${clause}`, params),
+      queryDatabasePromise(
         `SELECT
            al.IDNo, al.ENCODED_DT, al.MODULE, al.ACTION, al.BOOKING_ID,
            al.DESCRIPTION, al.AMOUNT, al.STATUS, al.ERROR_MESSAGE,
            al.USER_ID, al.USER_NAME, al.NEW_DATA,
-           COALESCE(ui.FULLNAME, al.USER_NAME, 'System') AS PROCESSED_BY,
+           al.IP_ADDRESS, al.USER_AGENT, al.COUNTRY, al.CITY,
+           ${ACTOR_SQL} AS PROCESSED_BY,
            c.NAME  AS BOOKING_GUEST_NAME,
            r.ROOM_NUMBER AS BOOKING_ROOM_NUMBER
-         FROM activity_log al
-         LEFT JOIN user_info ui ON ui.IDno = al.USER_ID
-         LEFT JOIN booking  b  ON b.IDNo = al.BOOKING_ID
-         LEFT JOIN customer c  ON c.IDNo = b.CUSTOMER_ID
-         LEFT JOIN room     r  ON r.IDNo = b.ROOM_ID
+         ${from}
          ${clause}
-         ORDER BY al.IDNo DESC
+         ORDER BY ${order}
          LIMIT ${limit} OFFSET ${offset}`,
         params
-      );
-    } catch (err) {
-      console.error('⚠️ ActivityLog.getLogs failed:', err.message);
-      return [];
-    }
+      )
+    ]);
+    return { total: Number(totalRows[0]?.n || 0), filtered: Number(filteredRows[0]?.n || 0), rows: rows || [] };
   }
 
-  // Distinct values for the viewer's filter dropdowns.
-  static async getFilterOptions() {
+  // Values for the viewer's filter dropdowns, from the property's own rows (same scope as getLogPage).
+  static async getFilterOptions(propertyId) {
     try {
-      const [modules, actions] = await Promise.all([
-        queryDatabasePromise(`SELECT DISTINCT MODULE FROM activity_log ORDER BY MODULE`),
-        queryDatabasePromise(`SELECT DISTINCT ACTION FROM activity_log ORDER BY ACTION`)
+      const { clause, params } = this._viewerWhere({ propertyId });
+      const from = 'FROM activity_log al LEFT JOIN user_info ui ON ui.IDno = al.USER_ID';
+      const [modules, actions, users, countries] = await Promise.all([
+        queryDatabasePromise(`SELECT DISTINCT al.MODULE AS v ${from} ${clause} ORDER BY v`, params),
+        queryDatabasePromise(`SELECT DISTINCT al.ACTION AS v ${from} ${clause} ORDER BY v`, params),
+        queryDatabasePromise(`SELECT DISTINCT ${ACTOR_SQL} AS v ${from} ${clause} ORDER BY v`, params),
+        queryDatabasePromise(`SELECT DISTINCT al.COUNTRY AS v ${from} ${clause} AND al.COUNTRY IS NOT NULL AND al.COUNTRY <> '' ORDER BY v`, params)
       ]);
-      return {
-        modules: modules.map(r => r.MODULE).filter(Boolean),
-        actions: actions.map(r => r.ACTION).filter(Boolean)
-      };
+      const vals = (rows) => rows.map((r) => r.v).filter(Boolean);
+      return { modules: vals(modules), actions: vals(actions), users: vals(users), countries: vals(countries) };
     } catch (err) {
       console.error('⚠️ ActivityLog.getFilterOptions failed:', err.message);
-      return { modules: [], actions: [] };
+      return { modules: [], actions: [], users: [], countries: [] };
     }
   }
 }
