@@ -1773,7 +1773,9 @@ $(document).ready(function () {
     });
 
     // Add input event listeners for reservation fee, discount amounts, and paid amount
-    $('#reservationFeeAmount, #discountAmount, #paidAmount').on('input', function() {
+    $('#reservationFeeAmount, #discountAmount, #paidAmount').on('input', function(e) {
+        // staff typing in Paid Amount: mark it before the total runs, or their first key press is replaced by the full amount
+        if (this.id === 'paidAmount' && e.originalEvent) $(this).data('userEdited', true);
         computeTotal();
         // Sync hidden field when paid amount changes
         if ($(this).attr('id') === 'paidAmount') {
