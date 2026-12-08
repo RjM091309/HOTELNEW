@@ -3,6 +3,7 @@ const { notOverdueSql, findOverdueRoom, checkInBlockedBy } = require('../helpers
 const CalendarModel = require('./calendarModel');
 const { loadPropertyLogoDataUri, loadPropertyInfo } = require('../helpers/propertyBranding');
 const { getMasterGroupMates } = require('../helpers/masterBilling');
+const { MAIN_OF, MAIN_FIRST, mainBookingIdOf } = require('../helpers/groupMain');
 const { isPerNightService, isUnpricedBed, syncPerNightServices, addPerNightService } = require('../utils/perNightServices');
 const { nightRatesToSave } = require('../utils/bookedNightRates');
 const { countedRoom, syncMasterRoomCharge, refreshPaymentStatus } = require('../utils/cancelledRooms');
@@ -214,7 +215,7 @@ class BookingModel {
                   WHEN (SELECT gb.BILLING_TYPE FROM group_booking gb WHERE gb.IDNo = b.GROUP_BOOKING_ID) = 1 THEN
                     -- Master Billing: Only main booking (minimum IDNo) shows group total, others show 0
                     CASE
-                      WHEN b.IDNo = (SELECT MIN(b2.IDNo) FROM booking b2 WHERE b2.GROUP_BOOKING_ID = b.GROUP_BOOKING_ID AND b2.ACTIVE = 1) THEN
+                      WHEN b.IDNo = ${MAIN_OF('b.GROUP_BOOKING_ID')} THEN
                         -- Main booking: show group total. Sums bill2.ROOM_PRICE (each
                         -- room's OWN true per-night rate, populated for every room
                         -- regardless of billing type - see addGroupBooking) x
@@ -343,7 +344,7 @@ class BookingModel {
                   WHEN (SELECT gb.BILLING_TYPE FROM group_booking gb WHERE gb.IDNo = b.GROUP_BOOKING_ID) = 1 THEN
                     -- Master Billing: Only main booking (minimum IDNo) shows group balance, others show 0
                     CASE 
-                      WHEN b.IDNo = (SELECT MIN(b2.IDNo) FROM booking b2 WHERE b2.GROUP_BOOKING_ID = b.GROUP_BOOKING_ID AND b2.ACTIVE = 1) THEN
+                      WHEN b.IDNo = ${MAIN_OF('b.GROUP_BOOKING_ID')} THEN
                         -- Main booking: show group balance
                         GREATEST(0,
                           (
@@ -3883,11 +3884,7 @@ class BookingModel {
         );
         const isConsolidated = parseInt(groupRows[0]?.BILLING_TYPE, 10) === 1;
         if (isConsolidated) {
-          const mainRows = await queryDatabasePromise(
-            `SELECT MIN(IDNo) AS mainId FROM booking WHERE GROUP_BOOKING_ID = ? AND ACTIVE = 1`,
-            [b.GROUP_BOOKING_ID]
-          );
-          const isMain = parseInt(mainRows[0]?.mainId, 10) === parseInt(bookingId, 10);
+          const isMain = (await mainBookingIdOf(b.GROUP_BOOKING_ID)) === parseInt(bookingId, 10);
           if (isMain) {
             const groupTotalRows = await queryDatabasePromise(
               `SELECT COALESCE(SUM(IF(${countedRoom('b2')}, bill2.ROOM_PRICE * bill2.QTY, 0)), 0) AS groupRoomTotal
@@ -5948,7 +5945,7 @@ class BookingModel {
     try {
       // First booking id
       const firstBookingRows = await queryDatabasePromise(
-        `SELECT IDNo FROM booking WHERE GROUP_BOOKING_ID = ? ${propertyId ? 'AND PROPERTY_ID = ?' : ''} ORDER BY IDNo ASC LIMIT 1`,
+        `SELECT IDNo FROM booking WHERE GROUP_BOOKING_ID = ? ${propertyId ? 'AND PROPERTY_ID = ?' : ''} ORDER BY ${MAIN_FIRST('booking')} LIMIT 1`,
         propertyId ? [groupId, propertyId] : [groupId]
       );
 
@@ -6004,7 +6001,7 @@ class BookingModel {
   static async addGroupRemark({ groupId, category, remarkText, encodedBy, propertyId }) {
     try {
       const firstRows = await queryDatabasePromise(
-        `SELECT IDNo FROM booking WHERE GROUP_BOOKING_ID = ? ${propertyId ? 'AND PROPERTY_ID = ?' : ''} ORDER BY IDNo ASC LIMIT 1`,
+        `SELECT IDNo FROM booking WHERE GROUP_BOOKING_ID = ? ${propertyId ? 'AND PROPERTY_ID = ?' : ''} ORDER BY ${MAIN_FIRST('booking')} LIMIT 1`,
         propertyId ? [groupId, propertyId] : [groupId]
       );
       const firstBookingId = firstRows[0]?.IDNo;
@@ -6665,7 +6662,8 @@ class BookingModel {
       // property's group - everything below reuses these already-validated
       // booking rows (same pattern as paymentsModel.bookingBreakdown).
       // ACTIVE = 1: a removed cancelled room is not touched (not moved, updated or deleted - it stays in the Cancelled log)
-      const existingBookingsQuery = `SELECT IDNo, ROOM_ID, CHECK_IN_DATE, CHECK_OUT_DATE, BOOKING_STATUS, CONFIRMATION_NUMBER FROM booking WHERE GROUP_BOOKING_ID = ? AND ACTIVE = 1 ${propertyId ? 'AND PROPERTY_ID = ?' : ''} ORDER BY IDNo ASC`;
+      // the main booking first: firstBookingId below is the group's main room
+      const existingBookingsQuery = `SELECT IDNo, ROOM_ID, CHECK_IN_DATE, CHECK_OUT_DATE, BOOKING_STATUS, CONFIRMATION_NUMBER FROM booking WHERE GROUP_BOOKING_ID = ? AND ACTIVE = 1 ${propertyId ? 'AND PROPERTY_ID = ?' : ''} ORDER BY ${MAIN_FIRST('booking')}`;
       const [existingBookings] = await connection.promise().query(existingBookingsQuery, propertyId ? [groupBookingId, propertyId] : [groupBookingId]);
       let existingRoomIds = existingBookings.map(b => b.ROOM_ID);
       // IMPORTANT: Use the ORIGINAL first booking (lowest ID) as the main booking for consolidated entries
@@ -8233,13 +8231,7 @@ class BookingModel {
       // If BILLING_TYPE = 1 (MASTER), get the master booking ID (first booking/lowest ID)
       let masterBookingId = null;
       if (billingType === 1) {
-        const masterBookingQuery = `
-          SELECT MIN(b.IDNo) AS master_booking_id
-          FROM booking b
-          WHERE b.GROUP_BOOKING_ID = ? AND b.ACTIVE = 1
-        `;
-        const [masterRow] = await queryDatabasePromise(masterBookingQuery, [groupId]);
-        masterBookingId = masterRow?.master_booking_id || null;
+        masterBookingId = await mainBookingIdOf(groupId);
       }
 
       // Filter results if BILLING_TYPE = 1 (MASTER)
@@ -8502,7 +8494,7 @@ class BookingModel {
     let targets;
     if (Number(rows[0].bt) === 1) {
       const [main] = await queryDatabasePromise(
-        'SELECT IDNo FROM booking WHERE GROUP_BOOKING_ID = ? AND ACTIVE = 1 ORDER BY IDNo LIMIT 1', [groupId]);
+        `SELECT IDNo FROM booking WHERE GROUP_BOOKING_ID = ? AND ACTIVE = 1 ORDER BY ${MAIN_FIRST('booking')} LIMIT 1`, [groupId]);
       targets = main ? [main.IDNo] : [];
     } else {
       const live = await queryDatabasePromise(
@@ -9677,9 +9669,9 @@ class BookingModel {
           if (mainBillingRow && mainBillingRow.length > 0) {
             mainBillingBookingId = mainBillingRow[0].IDNo;
           } else {
-            // Fallback: use the lowest booking ID in the group
+            // Fallback: the group's main booking (helpers/groupMain.js), else its lowest booking id
             const [fallbackMain] = await connection.promise().query(
-              `SELECT IDNo FROM booking WHERE GROUP_BOOKING_ID = ? ORDER BY IDNo ASC LIMIT 1`,
+              `SELECT IDNo FROM booking WHERE GROUP_BOOKING_ID = ? ORDER BY ${MAIN_FIRST('booking')} LIMIT 1`,
               [groupId]
             );
             mainBillingBookingId = fallbackMain && fallbackMain.length > 0 ? fallbackMain[0].IDNo : null;
@@ -12881,11 +12873,7 @@ class BookingModel {
         
         // If Master Billing, get the master booking ID (first booking in the group)
         if (consolidatedBilling) {
-          const [masterBooking] = await connection.promise().query(
-            'SELECT MIN(IDNo) AS master_booking_id FROM booking WHERE GROUP_BOOKING_ID = ? AND ACTIVE = 1',
-            [existingGroupId]
-          );
-          existingMasterBookingId = masterBooking[0]?.master_booking_id || null;
+          existingMasterBookingId = await mainBookingIdOf(existingGroupId, connection);
           console.log(`📋 Master Billing: Found master booking ID: ${existingMasterBookingId}`);
         }
         
@@ -13143,6 +13131,10 @@ class BookingModel {
         const bookingId = bookResult.insertId;
         if (!firstBookingId) firstBookingId = bookingId;
         newBookingIdsInTransaction.push(bookingId); // Track this booking ID
+        // the group's main room: its first room, written once (a room added to the group later never takes it over)
+        await connection.promise().query(
+          'UPDATE group_booking SET MAIN_BOOKING_ID = ? WHERE IDNo = ? AND MAIN_BOOKING_ID IS NULL',
+          [bookingId, groupBookingId]);
 
         // If this booking row has remarks, mirror to remarks table (like addBooking)
         if (bookingRemarksForThisRow && bookingRemarksForThisRow.trim() !== '') {
@@ -13900,6 +13892,8 @@ class BookingModel {
       connection.release();
 
       console.log('✅ Group Booking Process Completed Successfully!');
+      // every room of a Master Billing group shows the group's payment status (helpers/groupPaymentStatus.js)
+      await require('../helpers/groupPaymentStatus').syncGroupsOf({ groupIds: [groupBookingId] });
       // console.log(`🎯 Grand Total: ₱${grandTotal.toLocaleString()}`);
       // console.log(`🏷️  Confirmation Number: ${confirmationNumber}`);
 

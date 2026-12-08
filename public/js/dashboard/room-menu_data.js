@@ -1803,7 +1803,9 @@ async function createDynamicRoomModal(bookingId, event, options) {
                                         <label class="text-muted small mb-0">Check-Out</label>
                                         <div class="info-value" id="checkout-display-${bookingId}">${formatStayDateOnly(checkOutDate)}</div>
                                     </div>
-                                    <div class="info-item">
+                                    <!-- Room Cost: hidden, the Guest Bill shows the room (and any extension) with its paid status; the
+                                         element stays because the payment badge code still writes to it -->
+                                    <div class="info-item" style="display:none">
                                         <label class="text-muted small mb-0">Room Cost</label>
                                         <div class="info-value" id="total-room-cost-${bookingId}">
                                             ${totalCost} 
@@ -9184,6 +9186,17 @@ function openExtendModal(roomId, checkoutDate, bookingId, roomNumber) {
   const modal = new bootstrap.Modal(modalElement);
   raiseStackedModal(modalElement, 1065);
   modal.show();
+
+  // Cost per day starts at the guest's own price a night (Room Info's Room Rate = the bill's price, after a move or a
+  // manual price too), not empty: staff change it if the extra nights cost something else
+  const rateText = document.getElementById(`room-rate-${bookingId}`)?.textContent || '';
+  const firstAmount = /[\d,]+(?:\.\d+)?/.exec(rateText);   // the price only (a badge may follow it)
+  const guestRate = firstAmount ? parseFloat(firstAmount[0].replace(/,/g, '')) || 0 : 0;
+  const costInput = document.getElementById(`costPerDay_${bookingId}`);
+  if (costInput && guestRate > 0 && !costInput.value) {
+    costInput.value = guestRate.toFixed(2);
+    calculateExtensionCost(bookingId);
+  }
   
   // Clean up when modal is hidden
   modalElement.addEventListener('hidden.bs.modal', function() {

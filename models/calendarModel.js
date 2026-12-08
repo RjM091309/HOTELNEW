@@ -1,4 +1,5 @@
 const { pool, queryDatabase, queryDatabasePromise } = require('../config/database');
+const { MAIN_OF } = require('../helpers/groupMain');
 const { RESTRICTIONS_ENABLED, notOverdueSql, checkInBlockedBy, listOverdue, listMissed, notifiesProperty, HOTEL_DAY } = require('../helpers/overdueRooms');
 const { syncPerNightServices } = require('../utils/perNightServices');
 const { restoreCancelledBooking, countedRoom } = require('../utils/cancelledRooms');
@@ -210,11 +211,10 @@ class CalendarModel {
           LEFT JOIN payment_booking_totals pbt ON pbt.BOOKING_ID = bk.IDNo
         ),
         group_main_booking_for_ob AS (
-          SELECT gb.IDNo AS GROUP_BOOKING_ID, MIN(b2.IDNo) AS MAIN_BOOKING_ID
+          SELECT gb.IDNo AS GROUP_BOOKING_ID, ${MAIN_OF('gb.IDNo')} AS MAIN_BOOKING_ID
           FROM group_booking gb
-          INNER JOIN booking b2 ON b2.GROUP_BOOKING_ID = gb.IDNo AND b2.ACTIVE = 1
           WHERE gb.BILLING_TYPE = 1
-          GROUP BY gb.IDNo
+            AND EXISTS (SELECT 1 FROM booking b2 WHERE b2.GROUP_BOOKING_ID = gb.IDNo AND b2.ACTIVE = 1)
         ),
         group_outstanding AS (
           -- one-bill group: what the main booking shows is the whole group's bill (the other rooms' services, extensions, balance)
@@ -229,11 +229,10 @@ class CalendarModel {
           GROUP BY gm.MAIN_BOOKING_ID
         ),
         group_main_booking AS (
-          SELECT gb.IDNo AS GROUP_BOOKING_ID, MIN(b2.IDNo) AS MAIN_BOOKING_ID
+          SELECT gb.IDNo AS GROUP_BOOKING_ID, ${MAIN_OF('gb.IDNo')} AS MAIN_BOOKING_ID
           FROM group_booking gb
-          INNER JOIN booking b2 ON b2.GROUP_BOOKING_ID = gb.IDNo AND b2.ACTIVE = 1
           WHERE gb.BILLING_TYPE = 1
-          GROUP BY gb.IDNo
+            AND EXISTS (SELECT 1 FROM booking b2 WHERE b2.GROUP_BOOKING_ID = gb.IDNo AND b2.ACTIVE = 1)
         ),
         -- Credit (a balance left unpaid on purpose, still to be settled) counts as money NOT yet received,
         -- so a booking on credit keeps its unpaid colour. For a one-bill group it is added up on the main booking.

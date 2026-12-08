@@ -362,7 +362,13 @@ async function runActivityLogMigrations() {
     USER_ID: 'INT NULL DEFAULT NULL',
     USER_NAME: 'VARCHAR(150) NULL DEFAULT NULL',
     OLD_DATA: 'LONGTEXT NULL DEFAULT NULL',
-    NEW_DATA: 'LONGTEXT NULL DEFAULT NULL'
+    NEW_DATA: 'LONGTEXT NULL DEFAULT NULL',
+    // where it was done from (Activity Log filters, Admin only): the client address, its browser / app, and the
+    // country / city looked up from the address (helpers/ipGeo.js). Older rows stay empty.
+    IP_ADDRESS: 'VARCHAR(45) NULL DEFAULT NULL',
+    USER_AGENT: 'VARCHAR(255) NULL DEFAULT NULL',
+    COUNTRY: 'VARCHAR(80) NULL DEFAULT NULL',
+    CITY: 'VARCHAR(120) NULL DEFAULT NULL'
   };
 
   const CREATE_SQL = `
@@ -400,7 +406,7 @@ async function runActivityLogMigrations() {
   }
 
   // Columns we no longer keep.
-  for (const col of ['ENTITY_TYPE', 'ENTITY_ID', 'IP_ADDRESS', 'HTTP_METHOD', 'ENDPOINT', 'USER_AGENT']) {
+  for (const col of ['ENTITY_TYPE', 'ENTITY_ID', 'HTTP_METHOD', 'ENDPOINT']) {
     if (await columnExists('activity_log', col)) {
       await queryDatabasePromise(`ALTER TABLE activity_log DROP COLUMN ${col}`);
       console.log(`✅ Dropped column: activity_log.${col}`);
@@ -430,6 +436,28 @@ async function runActivityLogMigrations() {
     }
     console.log('✅ Removed column comments from activity_log');
   }
+}
+
+// Activity Log viewer (after runPropertyMigrations, which adds activity_log.PROPERTY_ID):
+//  - an index for "this property's rows, newest first" (the page reads one page at a time)
+//  - indexes for the IP / country filters
+//  - ip_geo_cache: the country / city of each address, looked up once (helpers/ipGeo.js)
+async function runActivityLogViewerMigrations() {
+  if (await tableExists('activity_log')) {
+    if (await columnExists('activity_log', 'PROPERTY_ID')) await ensureIndex('activity_log', 'idx_activity_property', 'PROPERTY_ID, IDNo');
+    if (await columnExists('activity_log', 'IP_ADDRESS')) await ensureIndex('activity_log', 'idx_activity_ip', 'IP_ADDRESS');
+    if (await columnExists('activity_log', 'COUNTRY')) await ensureIndex('activity_log', 'idx_activity_country', 'COUNTRY');
+  }
+  await ensureTable('ip_geo_cache', `
+    CREATE TABLE ip_geo_cache (
+      IP VARCHAR(45) NOT NULL,
+      COUNTRY VARCHAR(80) NULL DEFAULT NULL,
+      COUNTRY_CODE VARCHAR(8) NULL DEFAULT NULL,
+      CITY VARCHAR(120) NULL DEFAULT NULL,
+      LOOKED_UP_AT DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      PRIMARY KEY (IP)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci
+  `);
 }
 
 async function runRoomRatesMigrations() {
@@ -1041,6 +1069,10 @@ async function runHoldPendingStatusBackfill() {
 async function runTransferLogUserMigration() {
   if (!(await tableExists('room_transfer_logs'))) return;
   await ensureColumn('room_transfer_logs', 'TRANSFERRED_BY', `TRANSFERRED_BY INT NULL DEFAULT NULL`, 'TRANSFER_DATE');
+  // the price a night before / after the move (helpers/roomTransferCharge.js): a later move back to the first room's type
+  // is priced from OLD_PRICE of the first move. Older transfers stay empty.
+  await ensureColumn('room_transfer_logs', 'OLD_PRICE', `OLD_PRICE DECIMAL(10,2) NULL DEFAULT NULL COMMENT 'price a night before the move'`, 'TRANSFERRED_BY');
+  await ensureColumn('room_transfer_logs', 'NEW_PRICE', `NEW_PRICE DECIMAL(10,2) NULL DEFAULT NULL COMMENT 'price a night after the move'`, 'OLD_PRICE');
 }
 
 async function runBookingActualTimesMigration() {
@@ -1812,6 +1844,7 @@ async function runStartupMigrations() {
   await runPaymentShiftMigrations();
   await runPaymentReferenceNoMigration();
   await runPropertyMigrations();
+  await runActivityLogViewerMigrations();
   await runRoomRequestMigrations();
   await runStaffAppSessionMigrations();
   await runMainRoomFormMigration();
@@ -1863,6 +1896,11 @@ async function runStartupMigrations() {
   } catch (error) {
     console.error('⚠️ Schema cleanup failed (app keeps starting):', error.message);
   }
+
+  // group bookings: group_booking.MAIN_BOOKING_ID, the booking <-> group_booking foreign keys, every Master Billing room's
+  // payment status (groupReferences.js); then every table's reference columns right after its id (referenceColumnOrder.js)
+  await require('./groupReferences').runGroupReferenceMigration();
+  await require('./referenceColumnOrder').runReferenceColumnOrder();
 
   console.log('✅ Startup database migrations complete');
 }

@@ -3,6 +3,7 @@
 //   - the main booking of a one-bill group keeps ROOM_CHARGE in step with the rooms it carries;
 //   - reopening undoes everything the cancellation wrote.
 const { queryDatabasePromise, pool } = require('../config/database');
+const { MAIN_OF, MAIN_FIRST } = require('../helpers/groupMain');
 
 // SQL condition: the room of booking `alias` counts in its group's money. (When every room of a group is cancelled
 // they all still count, so a fully cancelled group keeps showing what it was.)
@@ -20,7 +21,7 @@ async function syncMasterRoomCharge(bookingId, connection = null) {
     `SELECT b.IDNo AS id, bill.IDNo AS billId, bill.ROOM_CHARGE AS charge, bill.ROOM_PRICE AS price, bill.QTY AS qty, ${countedRoom('b')} AS counted,
             COALESCE(b.IS_CANCELLED, 0) AS cancelled
        FROM booking b JOIN billing bill ON bill.BOOKING_ID = b.IDNo AND bill.ACTIVE = 1
-      WHERE b.GROUP_BOOKING_ID = ? AND b.ACTIVE = 1 ORDER BY b.IDNo`, [info.g], connection);
+      WHERE b.GROUP_BOOKING_ID = ? AND b.ACTIVE = 1 ORDER BY ${MAIN_FIRST('b')}`, [info.g], connection);   // the main room first
   if (!rooms.length || rooms.every((r) => Number(r.cancelled) === 1)) return false;   // a fully cancelled group keeps its figures
   const main = rooms[0];
   const carried = rooms.filter((r) => r === main || Number(r.charge) === 0);

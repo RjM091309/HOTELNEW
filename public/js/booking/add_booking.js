@@ -400,6 +400,10 @@ function singlePriceKey() {
     ].join('|');
 }
 
+// Manual Price: only what staff type is the price (0 until typed). A room / date change must not bring back a Room Rates price.
+let manualPriceTyped = 0;
+document.addEventListener('hidden.bs.modal', (e) => { if (e.target && e.target.id === 'modal-addbooking') manualPriceTyped = 0; });
+
 function activeSinglePrice() {
     if (singlePriceOverride && singlePriceOverride.key !== singlePriceKey()) singlePriceOverride = null;
     return singlePriceOverride ? singlePriceOverride.value : null;
@@ -1224,13 +1228,8 @@ function computeTotal() {
       finalBalance = 0;
   }
   
-  // Paid Amount starts as the full amount to pay; once staff type their own
-  // amount (partial payment) it is kept and no longer follows the total.
-  if (!isDirectReservation && !$('#paidAmount').data('userEdited')) {
-      paidAmount = finalBalance;
-      $('#paidAmount').val(fmtMoneyInput(finalBalance));
-      $('#paidAmountHidden').val(finalBalance.toFixed(2));
-  }
+  // Paid Amount starts at 0 and is never filled in by itself: staff type what the guest pays
+  // (the full amount or part of it); it only follows the total down when it would exceed it.
   
   // Prevent paid amount from exceeding total and ensure it's not negative
   if (!isDirectReservation) {
@@ -1520,7 +1519,7 @@ document.addEventListener('show.bs.modal', (e) => {
     clearFields();
     $('#bookingRemarks').val('');
     // the amount typed for the booking before (saved or closed) must not carry into this one
-    $('#paidAmount').removeData('userEdited').val('0.00'); // back to "full amount" for the new booking
+    $('#paidAmount').removeData('userEdited').val('0.00'); // Paid Amount starts at 0 for the new booking
     $('#paidAmountHidden').val('0.00');
     $('#computedPaidAmount').html('<b>0.00</b>');
     $('#paymentMethod').val('cash'); // Mode of Payment starts as Cash
@@ -1821,6 +1820,10 @@ $(document).ready(function () {
         const isManualPrice = this.value === 'manual_rate';
         $('#price').prop('required', isManualPrice);
         if (isManualPrice) {
+            manualPriceTyped = 0;
+            // Paid Amount back to 0 too: staff type what the guest pays
+            $('#paidAmount').val('0.00');
+            $('#paidAmountHidden').val('0.00');
             $('#price').val('0.00').trigger('input');   // the totals follow the 0 at once
             setTimeout(() => $('#price').trigger('focus').trigger('select'), 0);
         }
@@ -2334,6 +2337,7 @@ $(document).ready(function () {
                 function activateManualEntryPricing() {
                     $('#price').prop('readonly', false);
                     const isManualRateOpt = $('#bookingRoute').val() === 'manual_rate';
+                    if (isManualRateOpt) $('#price').val(manualPriceTyped > 0 ? manualPriceTyped.toLocaleString('en-US') : '0.00');
                     $('#priceRateNote').text(isManualRateOpt ? 'Manually entered (Manual Price)' : 'Manually entered (OTA / Channel rate)');
 
                     // OTA / Channel starts from the Walk-in rate; Manual Price stays at 0 until a price is typed in
@@ -2346,6 +2350,7 @@ $(document).ready(function () {
                 }
 
                 $('#price').off('input.otaManual').on('input.otaManual', function () {
+                    if ($('#bookingRoute').val() === 'manual_rate') manualPriceTyped = parseMoney($(this).val()) || 0;
                     if (isManualEntryPricing()) syncManualEntryPrice();
                 });
 
@@ -2517,7 +2522,7 @@ $(document).ready(function () {
                 window._updateSeasonalPrice = recalcRates;
                 recalcRates();
 
-                $('#bookingRoute').off('change').on('change', function() {
+                $('#bookingRoute').off('change.roomRates').on('change.roomRates', function() {   // namespaced: the Manual Price reset handler above stays
                     recalcRates();
                     handleAgencySelection();
                 });

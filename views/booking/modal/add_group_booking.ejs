@@ -2813,6 +2813,8 @@ html[data-theme] #modal-add-group-booking #groupPaidAmount.is-invalid { border-c
       ? groupBedBasedRates[groupRateGroupOf(room)]
       : getManualRateForRoom(room.IDNo);
     if (typed !== undefined) return typed;
+    // Manual Price: 0 until staff type the room's price (as Add Booking), never a Room Rates price
+    if ($('#groupBookingRoute').val() === 'manual_rate') return 0;
     if (isGroupWeekendPricingEnabled()) return groupDefaultRate(room, dates, 'weekday');
     return dates ? resolveGroupRoomPrice(room, dates.start) : 0;
   }
@@ -2822,6 +2824,7 @@ html[data-theme] #modal-add-group-booking #groupPaidAmount.is-invalid { border-c
       ? groupBedBasedWeekendRates[groupRateGroupOf(room)]
       : getWeekendRateForRoom(room.IDNo);
     if (typed !== undefined) return typed;
+    if ($('#groupBookingRoute').val() === 'manual_rate') return weekdayRate;   // Manual Price: the typed weekday price (0 until typed)
     return groupDefaultRate(room, dates, 'weekend') || weekdayRate;
   }
 
@@ -5792,5 +5795,5 @@ html[data-theme] #modal-add-group-booking #groupPaidAmount.is-invalid { border-c
   setup('groupDropoffFlightNumber', 'groupDropoffFlightNumberDropdown', 'DEPARTURE');
 })();
 </script>
-<script src="/js/booking/group_booking_submit.js?v=pay-method-1"></script>
+<script src="/js/booking/group_booking_submit.js?v=manual-zero-1"></script>
 

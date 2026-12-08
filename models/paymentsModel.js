@@ -1,4 +1,5 @@
 const { queryDatabasePromise, pool } = require('../config/database');
+const { MAIN_OF } = require('../helpers/groupMain');
 const { getMasterGroupMates } = require('../helpers/masterBilling');
 const { countedRoom } = require('../utils/cancelledRooms');
 
@@ -15,8 +16,8 @@ const PAYMENT_ROWS = `(
     FROM payments pm
     JOIN (SELECT bk.IDNo, bk.ROOM_ID, bk.CUSTOMER_ID, COALESCE(m.MAIN_ID, bk.IDNo) AS HOLDER, IF(m.MAIN_ID IS NULL, 0, 1) AS IS_MASTER
             FROM booking bk
-            LEFT JOIN (SELECT g.IDNo AS GID, MIN(x.IDNo) AS MAIN_ID FROM group_booking g JOIN booking x ON x.GROUP_BOOKING_ID = g.IDNo AND x.ACTIVE = 1
-                        WHERE g.BILLING_TYPE = 1 GROUP BY g.IDNo) m ON m.GID = bk.GROUP_BOOKING_ID
+            LEFT JOIN (SELECT g.IDNo AS GID, ${MAIN_OF('g.IDNo')} AS MAIN_ID FROM group_booking g
+                        WHERE g.BILLING_TYPE = 1) m ON m.GID = bk.GROUP_BOOKING_ID
            WHERE bk.ACTIVE = 1 AND bk.PROPERTY_ID = ?) k ON k.IDNo = pm.BOOKING_ID
     LEFT JOIN booking rb ON rb.IDNo = COALESCE(pm.ROOM_BOOKING_ID, pm.BOOKING_ID)
     LEFT JOIN room rr ON rr.IDNo = rb.ROOM_ID

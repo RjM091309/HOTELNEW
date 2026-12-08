@@ -662,6 +662,7 @@ class DashboardController {
       const success = await DashboardModel.transferRoom(bookingId, oldRoomId, newRoomId, transferDate, req.user?.userId || null, req.propertyId, newRoomPrice);
       
       if (success) {
+        await require('../helpers/applyGuestCredit').applyCreditAfterMove([bookingId], req.propertyId, req.user?.userId || null);
         // Get the io instance from the app
         const io = req.app.get('io');
         

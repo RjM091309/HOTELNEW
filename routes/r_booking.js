@@ -11,6 +11,25 @@ const BILL_CHANGING_POSTS = new Set([
   '/save-booking-services', '/update-service-status', '/remove-service', '/reduce-service',
   '/add-service-to-group-rooms', '/remove-group-services', '/pay-service', '/process-payment'
 ]);
+// After a money change, a Master Billing group's rooms all take the group bill's payment status (helpers/groupPaymentStatus.js)
+const GROUP_STATUS_POSTS = new Set([...BILL_CHANGING_POSTS,
+  '/pay-room', '/apply-discount', '/update-room-payment-status', '/update-extend-payment-status', '/group_payment',
+  '/update_group_booking', '/overpay-refund', '/cancel', '/cancel_group']);
+router.use((req, res, next) => {
+  if (req.method === 'POST' && GROUP_STATUS_POSTS.has(req.path)) {
+    res.on('finish', () => {
+      if (res.statusCode >= 400) return;
+      const body = req.body || {};
+      const list = (v) => (Array.isArray(v) ? v : (v === undefined || v === null || v === '' ? [] : [v]));
+      require('../helpers/groupPaymentStatus').syncGroupsOf({
+        bookingIds: [...list(body.bookingId), ...list(body.booking_id), ...list(body.BOOKING_ID), ...list(body.bookingIDs), ...list(body.bookingIds)],
+        groupIds: [...list(body.groupId), ...list(body.groupBookingId)],
+        bookingServiceIds: list(body.bookingServiceId)
+      });
+    });
+  }
+  next();
+});
 router.use((req, res, next) => {
   if (req.method === 'POST' && BILL_CHANGING_POSTS.has(req.path)) {
     res.on('finish', () => {

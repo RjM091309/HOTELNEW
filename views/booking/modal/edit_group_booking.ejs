@@ -402,23 +402,27 @@
           <div class="row p-t-20">
             <div class="col-lg-12 d-flex align-items-center gap-3 flex-wrap">
               <div class="form-group mb-0">
-                <label class="form-label mb-1">Bed Requirements</label>
-                <div class="d-flex gap-3 flex-wrap">
+                <!-- display only: what the picked rooms are (syncEditGroupBedsFromPicked) - pick the rooms below instead -->
+                <label class="form-label mb-1">Rooms of this group</label>
+                <div class="d-none">
                   <div class="bed-requirement-group">
                     <label class="form-label mb-1">King</label>
-                    <input type="number" class="form-control" id="editGroupBed1Count" name="groupBed1Count" min="0" value="0">
+                    <input type="number" class="form-control" id="editGroupBed1Count" name="groupBed1Count" min="0" value="0" readonly tabindex="-1">
                   </div>
                   <div class="bed-requirement-group">
                     <label class="form-label mb-1">Queen</label>
-                    <input type="number" class="form-control" id="editGroupBed2Count" name="groupBed2Count" min="0" value="0">
+                    <input type="number" class="form-control" id="editGroupBed2Count" name="groupBed2Count" min="0" value="0" readonly tabindex="-1">
                   </div>
                 </div>
+                <div id="editGroupPickedSummary" class="edit-group-picked-summary"></div>
               </div>
             </div>
           </div>
-          <div class="row p-t-20">
+          <div class="row p-t-20 d-none">
             <div class="col-lg-12 d-flex justify-content-start">
-              <button type="button" class="btn btn-success" id="editGroupSearchRooms">Search Rooms</button>
+              <!-- hidden: the rooms list loads by itself (on open, and when the dates / statuses / booking route change);
+                   the button stays because those call its click -->
+              <button type="button" class="btn btn-success d-none" id="editGroupSearchRooms">Search Rooms</button>
             </div>
           </div>
           <div class="row p-t-20" id="editGroupResultsContainer" style="display: none;">
@@ -899,6 +903,42 @@
   border-radius: 6px;
   padding: 12px 16px;
   margin-bottom: 16px;
+}
+
+/* "Rooms of this group": the picked rooms by room type */
+#modal-edit-group-booking .edit-group-picked-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  align-items: center;
+  margin-top: 2px;
+}
+#modal-edit-group-booking .edit-group-picked-summary .picked-total {
+  width: 100%;
+  color: #dcdcdc;
+  font-weight: 600;
+  font-size: 14px;
+}
+#modal-edit-group-booking .edit-group-picked-summary .picked-left {
+  color: #f0ad4e;
+}
+#modal-edit-group-booking .edit-group-picked-summary .picked-type {
+  background: rgba(159, 224, 115, 0.12);
+  border: 1px solid rgba(159, 224, 115, 0.35);
+  color: #9fe073;
+  border-radius: 6px;
+  padding: 3px 10px;
+  font-size: 13px;
+  white-space: nowrap;
+}
+#modal-edit-group-booking .edit-group-picked-summary .picked-type small {
+  color: #cfd4da;
+}
+[data-theme="white"] #modal-edit-group-booking .edit-group-picked-summary .picked-total {
+  color: #333;
+}
+[data-theme="white"] #modal-edit-group-booking .edit-group-picked-summary .picked-type small {
+  color: #555;
 }
 
 /* the type choices on the left, the count on the right; when they do not fit, they wrap whole - a label never breaks */
@@ -1581,6 +1621,8 @@ window.editGroupAddedServicesMap = {};
   function resolveEditGroupRoomPrice(room, checkInDate) {
     const typed = Number(window.editGroupTypedPrices[String(room && room.IDNo)]);
     if (typed > 0) return typed;
+    // Manual Price picked by staff: a room is 0 until its price is typed (as Add Booking), not the old / Room Rates price
+    if (window.editGroupManualZero && $('#editGroupBookingRoute').val() === 'manual_rate') return 0;
     const saved = Number(window.editGroupSavedPrices[String(room && room.IDNo)]);
     if (saved > 0) return saved;
     const base = resolveEditGroupRoomPriceBase(room, checkInDate);
@@ -1735,6 +1777,7 @@ window.editGroupAddedServicesMap = {};
     // Don't reset window.editGroupManualSelectedRooms here - it should be preserved during edit
     editGroupRequiredBed1 = 0;
     editGroupRequiredBed2 = 0;
+    $('#editGroupPickedSummary').empty();
     editGroupUnassignedConflicts = [];
     $('#editGroupAgencyWrapper').hide();
     $('#editGroupChannelBookingIdWrapper').hide();
@@ -1808,6 +1851,10 @@ window.editGroupAddedServicesMap = {};
           instance.input.value = `${dateStr} (${nights} night/s)`;
           syncEditGroupLongTermRateDropdown();
           computeEditGroupTotal();
+          // the rooms list follows the new dates by itself (there is no Search Rooms button to press any more)
+          if ($('#editGroupCheckInStatus').val() && $('#editGroupCheckOutStatus').val() && $('#editGroupBookingRoute').val()) {
+            $('#editGroupSearchRooms').click();
+          }
         }
       }
     });
@@ -2010,10 +2057,10 @@ window.editGroupAddedServicesMap = {};
         
       if (shouldShow) {
         $room.show();
-        // Available = the free rooms that are not this group's - greyed (other bed count) or not, picked or not - the
-        // same rooms the dashboard Move room lists. (An older server sends no IS_OWN_ROOM: the rooms that can still be picked.)
+        // Available = the rooms shown that are not picked: what can be counted on screen. Before any change it is the
+        // same list as the dashboard Move room (the group's own rooms are the picked ones).
         if ($checkbox.is(':checked')) selectedCount++;
-        if (room.IS_OWN_ROOM !== undefined ? !Number(room.IS_OWN_ROOM) : (!$checkbox.is(':checked') && !$checkbox.prop('disabled'))) visibleCount++;
+        else visibleCount++;
       } else {
         $room.hide();
       }
@@ -2021,6 +2068,7 @@ window.editGroupAddedServicesMap = {};
 
     // Update count badge
     $('#editGroupRoomCount').text(`Available: ${visibleCount} · Selected: ${selectedCount}`);
+    syncEditGroupBedsFromPicked();
   }
 
   function getSeasonIdForDate(checkInDate, seasonalPrices) {
@@ -2080,15 +2128,12 @@ window.editGroupAddedServicesMap = {};
         return;
       }
 
-      if ((bed1Needed > 0 || bed2Needed > 0) && totalBedNeeded !== neededRoomsNum) {
-        Swal.fire('Bed Count Mismatch', 'The sum of bed requirements must equal the total number of rooms needed.', 'warning');
-        return;
-      }
-
-      if (neededRoomsNum > 0 && totalBedNeeded === 0) {
-        Swal.fire('Bed Requirement Missing', 'Please specify how many King or Queen rooms you need before searching.', 'warning');
-        return;
-      }
+      // (no Bed Count Mismatch / Missing here: Bed Requirements only show the picked rooms, and every free room is listed.)
+      // The server takes King / Queen only when they add up to the group's rooms, so while rooms are still to be picked
+      // none are sent (they only weigh the unassigned reservations' bed holds).
+      const bedsComplete = totalBedNeeded === neededRoomsNum;
+      const sendBed1 = bedsComplete ? bed1Needed : 0;
+      const sendBed2 = bedsComplete ? bed2Needed : 0;
 
       editGroupRequiredBed1 = bed1Needed;
       editGroupRequiredBed2 = bed2Needed;
@@ -2101,8 +2146,8 @@ window.editGroupAddedServicesMap = {};
           endDate: dates.end,
           neededRooms: neededRooms,
           floorNumber: '',
-          bed1Needed: bed1Needed,
-          bed2Needed: bed2Needed,
+          bed1Needed: sendBed1,
+          bed2Needed: sendBed2,
           bookingRoute: bookingRoute,
           checkInStatus: $('#editGroupCheckInStatus').val(),
           currentGroupBookingId: $('#editGroupBookingId').val(),
@@ -2272,6 +2317,7 @@ window.editGroupAddedServicesMap = {};
 
   // Reset form when modal is closed
   $('#modal-edit-group-booking').on('hidden.bs.modal', function() {
+    window.editGroupManualZero = false;   // the next group opens with its saved prices
     // Clear the booking ID to prevent editing wrong record
     const groupBookingId = $('#editGroupBookingId').val();
     $('#editGroupBookingId').val('');
@@ -2306,7 +2352,12 @@ window.editGroupAddedServicesMap = {};
   // Booking route change handler
   $('#editGroupBookingRoute').on('change', function(e) {
     // Manual Price / OTA keep each room's price as it is, to be typed over; every other rate refills from Room Rates
-    if (this.value !== 'manual_rate' && this.value !== 'booking-channel') dropEditGroupTypedPrices(e);
+    if (e && e.originalEvent) window.editGroupManualZero = this.value === 'manual_rate';
+    if (this.value === 'manual_rate' && e && e.originalEvent) {
+      // Manual Price: every room starts at 0, staff type each price (the Summary's price boxes)
+      window.editGroupTypedPrices = {};
+      window.editGroupSavedPrices = {};
+    } else if (this.value !== 'manual_rate' && this.value !== 'booking-channel') dropEditGroupTypedPrices(e);
     else if (e && e.originalEvent) {
       const ids = String($('#editGroupSelectedRooms').val() || '').split(',').filter(Boolean);
       const prices = String($('#editGroupSelectedRoomPrices').val() || '').split('|').map((p) => parseFloat(p));
@@ -2393,6 +2444,15 @@ window.editGroupAddedServicesMap = {};
   // Form submission
   $('#editGroupBookingForm').on('submit', function(e) {
     e.preventDefault();
+
+    // Manual Price: every room needs its price typed (they start at 0)
+    if ($('#editGroupBookingRoute').val() === 'manual_rate') {
+      const zero = String($('#editGroupSelectedRoomPrices').val() || '').split('|').filter((p) => p !== '').some((p) => !(parseFloat(p) > 0));
+      if (zero) {
+        Swal.fire({ icon: 'warning', title: 'Enter the room prices', text: 'Manual Price: type the price a night of every room in the Summary before saving.' });
+        return;
+      }
+    }
 
     // Compute per-room discounts for Senior/PWD (aligned to room order)
     const computeSeniorPerRoomDiscounts = (pricesRaw, nights, percent, roomCount) => {
@@ -2581,12 +2641,43 @@ window.editGroupAddedServicesMap = {};
         );
       }
       
+      syncEditGroupBedsFromPicked();
       // Refresh the disabled state of all checkboxes
       refreshEditManualSelectionDisabledState();
       updateEditManualSelectedRoomValues();
       updateEditRoomFilterAndCount();
       computeEditGroupTotal();
     });
+  }
+
+  // Any free room can be picked (see refreshEditManualSelectionDisabledState), so "Rooms of this group" only shows what
+  // is picked: how many of the group's rooms, and of which room type (King, Queen, 1 Queen VIP, 2 King VIP...).
+  // The hidden King / Queen counts (1-bed / 2-bed) follow the picked rooms for the room search.
+  function syncEditGroupBedsFromPicked() {
+    const neededRooms = parseInt($('#editGroupNumberOfRooms').val(), 10) || 0;
+    const picked = window.editGroupManualSelectedRooms
+      .map((id) => editGroupAvailableRooms.find((r) => Number(r.IDNo) === Number(id)))
+      .filter(Boolean);
+    const summary = getEditManualBedSummary();
+    editGroupRequiredBed1 = summary.bed1;
+    editGroupRequiredBed2 = summary.bed2;
+    $('#editGroupBed1Count').val(summary.bed1);
+    $('#editGroupBed2Count').val(summary.bed2);
+
+    const byType = [];
+    picked.slice().sort((a, b) => (a.ROOM_TYPE_ID || 0) - (b.ROOM_TYPE_ID || 0)).forEach((room) => {
+      const name = String(room.ROOM_TYPE_NAME || 'Room').replace(/\s*bedroom$/i, '');
+      const row = byType.find((t) => t.name === name);
+      if (row) row.rooms.push(room.ROOM_NUMBER); else byType.push({ name, rooms: [room.ROOM_NUMBER] });
+    });
+    const esc = (t) => $('<span>').text(t).html();
+    const left = neededRooms - picked.length;
+    $('#editGroupPickedSummary').html(
+      '<div class="picked-total">' + picked.length + ' of ' + neededRooms + ' rooms picked'
+        + (left > 0 ? ' <span class="picked-left">&middot; pick ' + left + ' more</span>' : '') + '</div>'
+      + byType.map((t) => '<span class="picked-type"><b>' + esc(t.name) + ' &times; ' + t.rooms.length + '</b> '
+        + '<small>(' + t.rooms.map(esc).join(', ') + ')</small></span>').join('')
+    );
   }
 
   function hasReachedEditManualSelectionLimit() {
@@ -2619,31 +2710,12 @@ window.editGroupAddedServicesMap = {};
 
   function refreshEditManualSelectionDisabledState() {
     const limitReached = hasReachedEditManualSelectionLimit();
-    const summary = getEditManualBedSummary();
     $('#editGroupRoomsList .edit-group-manual-checkbox').each(function() {
       const roomId = parseInt($(this).data('room-id'), 10);
-      const room = editGroupAvailableRooms.find(r => r.IDNo === roomId);
-      const bedType = room ? parseInt(room.ROOM_BED, 10) : null;
 
-      // Only disable rooms that are NOT needed
-      if (editGroupRequiredBed2 === 0 && bedType === 2) {
-        // If 0 2-bed rooms needed, disable all 2-bed rooms only  
-        $(this).prop('checked', false).prop('disabled', true);
-        window.editGroupManualSelectedRooms = window.editGroupManualSelectedRooms.filter(id => id !== roomId);
-        return;
-      }
-
-      if (editGroupRequiredBed1 || editGroupRequiredBed2) {
-        if (bedType === 1 && summary.bed1 >= editGroupRequiredBed1 && !window.editGroupManualSelectedRooms.includes(roomId)) {
-          $(this).prop('disabled', true);
-          return;
-        }
-        if (bedType === 2 && summary.bed2 >= editGroupRequiredBed2 && !window.editGroupManualSelectedRooms.includes(roomId)) {
-          $(this).prop('disabled', true);
-          return;
-        }
-      }
-
+      // Every free room can be picked, whatever its bed count - the same rooms the dashboard Move room and Edit Booking
+      // offer. Bed Requirements follow the picked rooms instead (syncEditGroupBedsFromPicked). Only the group's number
+      // of rooms limits the picking.
       if (limitReached && !window.editGroupManualSelectedRooms.includes(roomId)) {
         $(this).prop('disabled', true);
       } else {
@@ -2702,6 +2774,8 @@ window.editGroupAddedServicesMap = {};
     // For originally selected rooms that might not have complete data, use a default price
     const computedBasePrices = selectedRooms.map(room => {
       const price = resolveEditGroupRoomPrice(room, dates ? dates.start : null);
+      // Manual Price: 0 until typed (saving is blocked while a room is 0); otherwise a room with no price falls back to 1000
+      if (window.editGroupManualZero && $('#editGroupBookingRoute').val() === 'manual_rate') return price > 0 ? price : 0;
       return price > 0 ? price : 1000; // Default fallback price
     });
 

@@ -52,6 +52,16 @@ $(document).ready(function () {
       return;
     }
 
+    // Manual Price: every room needs its price typed (they start at 0)
+    if ($('#groupBookingRoute').val() === 'manual_rate' && finalSelectedPrices.some((p) => !(parseFloat(p) > 0))) {
+      Swal.fire({
+        icon: 'warning',
+        title: 'Enter the room prices',
+        text: 'Manual Price: type the price a night of every room before saving.',
+      });
+      return;
+    }
+
     const bed1Needed = parseInt($('#groupBed1Count').val(), 10) || 0;
     const bed2Needed = parseInt($('#groupBed2Count').val(), 10) || 0;
     const expectedRooms = bed1Needed + bed2Needed;

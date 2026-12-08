@@ -1,4 +1,5 @@
 const { pool } = require('../config/database');
+const { MAIN_OF } = require('../helpers/groupMain');
 
 // Master Billing (one bill per group): credit left on ANY room of the group belongs to the group's MAIN booking, so the
 // Credit page lists ONE line per group and day (the main's), not one per room / per service. The payment rows themselves stay
@@ -6,7 +7,7 @@ const { pool } = require('../config/database');
 const EVAL_JOINS = `
   LEFT JOIN booking pb ON pb.IDNo = p.BOOKING_ID
   LEFT JOIN group_booking pgb ON pgb.IDNo = pb.GROUP_BOOKING_ID AND pgb.BILLING_TYPE = 1
-  LEFT JOIN (SELECT GROUP_BOOKING_ID, MIN(IDNo) AS MAIN_ID FROM booking WHERE ACTIVE = 1 GROUP BY GROUP_BOOKING_ID) pgm ON pgm.GROUP_BOOKING_ID = pgb.IDNo`;
+  LEFT JOIN (SELECT gq.IDNo AS GROUP_BOOKING_ID, ${MAIN_OF('gq.IDNo')} AS MAIN_ID FROM group_booking gq) pgm ON pgm.GROUP_BOOKING_ID = pgb.IDNo`;
 const EVAL_ID = 'COALESCE(pgm.MAIN_ID, p.BOOKING_ID)';
 
 const creditModel = {

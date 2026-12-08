@@ -246,6 +246,8 @@ class CalendarController {
           }
         });
 
+        // a dearer room's difference is paid from the guest's credit right away
+        if (result.isRoomTransfer) await require('../helpers/applyGuestCredit').applyCreditAfterMove([id], req.propertyId, req.user?.userId || null);
         res.json({
           success: true,
           message: result.isRoomTransfer
@@ -431,6 +433,7 @@ class CalendarController {
           io.to('dashboard-room').emit('dashboard-refresh', eventData);
           io.emit('calendar-booking-updated', eventData);
         }
+        await require('../helpers/applyGuestCredit').applyCreditAfterMove(result.moves.map((m) => m.bookingId), req.propertyId, req.user?.userId || null);
       }
       return res.json(result);
     } catch (error) {
@@ -525,6 +528,7 @@ class CalendarController {
           newData: { bookingId, oldRoomNumber, newRoomId, transferDate, newRoomPrice, priceDifference: result.priceDifference }
         });
 
+        await require('../helpers/applyGuestCredit').applyCreditAfterMove([bookingId], req.propertyId, req.user?.userId || null);
         // Calendar transfer successful
         res.json({
           success: true,
@@ -1527,29 +1531,6 @@ class CalendarController {
         success: false,
         message: 'Server error'
       });
-    }
-  }
-
-  // Audit trail viewer - returns activity_log rows, calendar module by default.
-  static async getActivityLog(req, res) {
-    try {
-      const { action, entityType, entityId, userId, status, module, limit, offset } = req.query;
-
-      const logs = await ActivityLogModel.getLogs({
-        module: module || 'calendar',
-        action: action || undefined,
-        entityType: entityType || undefined,
-        entityId: entityId || undefined,
-        userId: userId || undefined,
-        status: status || undefined,
-        limit: limit || 100,
-        offset: offset || 0
-      });
-
-      res.json({ success: true, count: logs.length, logs });
-    } catch (error) {
-      console.error('Error fetching activity log:', error);
-      res.status(500).json({ success: false, message: 'Server error' });
     }
   }
 }

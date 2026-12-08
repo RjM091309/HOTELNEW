@@ -101,4 +101,4 @@ async function bookedNightRates({ bookingId, propertyId, checkIn, nights, rate }
   return top.every((c) => c.prices.join() === top[0].prices.join()) ? top[0].prices : null;
 }
 
-module.exports = { bookedNightRates, nightRatesToSave, dateOf, addDays };
+module.exports = { bookedNightRates, nightRatesToSave, savedNightRates, dateOf, addDays };

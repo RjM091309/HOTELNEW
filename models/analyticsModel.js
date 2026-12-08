@@ -5,6 +5,7 @@
 //   bookings  - BookingModel.getBookingDataEnhanced (the Booking lists: totals, balances, status, channel, room type)
 // Days are calendar days (as the Payments page's This Week / This Month); dates go out as yyyy-mm-dd in the server's time.
 const { pool } = require('../config/database');
+const { MAIN_OF } = require('../helpers/groupMain');
 const BookingModel = require('./bookingModel');
 const paymentsModel = require('./paymentsModel');
 
@@ -70,7 +71,7 @@ const analyticsModel = {
     const [rows] = await pool.promise().query(
       `SELECT b.IDNo, b.GROUP_BOOKING_ID, COALESCE(gb.BILLING_TYPE, 0) AS BILLING_TYPE,
               COALESCE(bill.ROOM_PRICE, 0) AS ROOM_PRICE, COALESCE(bill.QTY, 0) AS QTY, COALESCE(bill.DISCOUNT_AMOUNT, 0) AS DISCOUNT,
-              (SELECT MIN(b2.IDNo) FROM booking b2 WHERE b2.GROUP_BOOKING_ID = b.GROUP_BOOKING_ID AND b2.ACTIVE = 1) AS MAIN_ID
+              ${MAIN_OF('b.GROUP_BOOKING_ID')} AS MAIN_ID
          FROM booking b
          JOIN group_booking gb ON gb.IDNo = b.GROUP_BOOKING_ID
          LEFT JOIN billing bill ON bill.BOOKING_ID = b.IDNo AND bill.ACTIVE = 1

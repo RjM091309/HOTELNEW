@@ -158,11 +158,12 @@ class RoomMoveModel {
           'UPDATE booking SET ROOM_ID = ?, TRANSFER = 1, TRANSFER_FROM = ?, EDITED_BY = ?, EDITED_DT = NOW() WHERE IDNo = ?',
           [b.newRoomId, b.roomId, userId, b.id]
         );
-        await addRoomTransferLine(conn, { quote: quotes.get(Number(b.id)), newPart: priceWanted.get(Number(b.id)), userId });
+        // the log first: the price step writes the move's prices a night on it
         await conn.query(
           'INSERT INTO room_transfer_logs (BOOKING_ID, OLD_ROOM_ID, NEW_ROOM_ID, TRANSFER_DATE, TRANSFERRED_BY) VALUES (?, ?, ?, NOW(), ?)',
           [b.id, b.roomId, b.newRoomId, userId]
         );
+        await addRoomTransferLine(conn, { quote: quotes.get(Number(b.id)), newPart: priceWanted.get(Number(b.id)), userId });
       }
       // guests who are checked in take their room status with them: the room they are in = Occupied, a room they left = Cleaning
       const touched = [...new Set(moving.filter((b) => b.status === 'check-In').flatMap((b) => [b.roomId, b.newRoomId]))].filter(Boolean);
