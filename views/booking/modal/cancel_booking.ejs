@@ -1,3 +1,21 @@
+<style>
+  /* dark theme: the details header was a white bar (bg-light) with light text on it, and the fields were white boxes */
+  html[data-theme="dark"] #modal-cancel-booking #cancelBookingDetails .card-header { background: rgba(255, 255, 255, .04) !important; border-bottom: 1px solid #323a50 !important; }
+  html[data-theme="dark"] #modal-cancel-booking #cancelBookingDetails .card-header h6 { color: #e8ecf5 !important; }
+  html[data-theme="dark"] #modal-cancel-booking .form-control { background-color: #151a27 !important; color: #e8ecf5 !important; border: 1px solid #323a50 !important; color-scheme: dark; }
+  html[data-theme="dark"] #modal-cancel-booking .form-control::placeholder { color: #7f889c !important; }
+  /* the box being typed in: the usual accent (red is kept for a wrong amount) */
+  html[data-theme="dark"] #modal-cancel-booking .form-control:focus { border-color: var(--property-accent, #e8590c) !important; box-shadow: 0 0 0 .15rem color-mix(in srgb, var(--property-accent, #e8590c) 25%, transparent) !important; }
+  /* a box that cannot be typed in (refund locked at 0.00) looks locked */
+  #modal-cancel-booking .form-control[readonly] { opacity: .55; cursor: not-allowed; }
+  /* a wrong amount: red box and a red line under it (see checkCancelAmounts in cancel_booking.js) */
+  #modal-cancel-booking .form-control.is-invalid,
+  html[data-theme="dark"] #modal-cancel-booking .form-control.is-invalid { border-color: #dc3545 !important; box-shadow: 0 0 0 .15rem rgba(220, 53, 69, .25) !important; }
+  #modal-cancel-booking .cancel-amount-error { display: none; color: #dc3545; font-size: 12px; margin-top: 2px; }
+  html[data-theme="dark"] #modal-cancel-booking .cancel-amount-error { color: #f87171; }
+  html[data-theme="dark"] #modal-cancel-booking .alert-warning { background: rgba(245, 158, 11, .12) !important; border: 1px solid rgba(245, 158, 11, .4) !important; color: #fcd34d !important; }
+  html[data-theme="dark"] #modal-cancel-booking .alert-info { background: rgba(56, 189, 248, .1) !important; border: 1px solid rgba(56, 189, 248, .35) !important; color: #7dd3fc !important; }
+</style>
 <div class="modal fade" id="modal-cancel-booking" tabindex="-1" data-bs-backdrop="true" data-bs-keyboard="false">
     <div class="modal-dialog modal-dialog-centered">
       <div class="modal-content">
@@ -39,13 +57,15 @@
         <div class="row mb-3">
           <div class="col-md-6 mb-2">
             <label class="form-label">Refundable Amount (₱)</label>
-            <input type="number" id="manualRefund" class="form-control" step="1" min="0" max="0" placeholder="0.00" style="color: #000 !important;">
+            <input type="number" id="manualRefund" class="form-control" step="1" min="0" max="0" placeholder="0.00">
             <small class="text-muted" id="refundHelpText">Enter the amount to refund.</small>
+            <div class="cancel-amount-error" id="refundError"></div>
           </div>
           <div class="col-md-6 mb-2">
             <label class="form-label">Cancellation Fee (₱)</label>
-            <input type="number" id="manualCancellationFee" class="form-control" step="1" min="0" max="0" placeholder="0.00" style="color: #000 !important;">
+            <input type="number" id="manualCancellationFee" class="form-control" step="1" min="0" max="0" placeholder="0.00">
             <small class="text-muted" id="feeHelpText">Enter the cancellation penalty.</small>
+            <div class="cancel-amount-error" id="feeError"></div>
           </div>
         </div>
         <div class="alert alert-info mb-3" id="noPaymentNote" style="display: none;">
@@ -53,7 +73,7 @@
         </div>
           <div class="mb-3">
             <label for="cancelReason" class="form-label">Reason</label>
-            <textarea class="form-control" id="cancelReason" rows="3" placeholder="Optional..." style="color: #000 !important;"></textarea>
+            <textarea class="form-control" id="cancelReason" rows="3" placeholder="Optional..."></textarea>
           </div>
           <div class="alert alert-warning">
            This action cannot be undone. Refunds are released only after manual approval.
@@ -73,7 +93,7 @@
 		function loadCancelBookingScript() {
 			if (document.querySelector('script[src^="/js/booking/cancel_booking.js"]')) return;
 			var cancelBookingScript = document.createElement('script');
-			cancelBookingScript.src = '/js/booking/cancel_booking.js?v=simple-2';
+			cancelBookingScript.src = '/js/booking/cancel_booking.js?v=live-check-1';
 			document.body.appendChild(cancelBookingScript);
 		}
 		if (document.readyState === 'loading') {

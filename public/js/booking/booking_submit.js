@@ -44,9 +44,15 @@ $(document).off('ajaxSuccess.addBookingList').on('ajaxSuccess.addBookingList', f
 });
 
 $(document).ready(function () {
+    // This saves the Add Booking form (views/partials/navbar.ejs no longer binds its own save over it once this is set);
+    // a Direct Reservation (no room) goes to the navbar's save, the one that knows that flow.
+    window.bookingSubmitBound = true;
     $('#addbooking').off('submit').on('submit', function (e) {
+      if ($('#directReservationFlag').val() === 'true' && typeof window.navbarAddBookingSubmit === 'function') {
+        return window.navbarAddBookingSubmit.call(this, e);
+      }
       e.preventDefault();
-      
+
       // Show confirmation dialog before proceeding
       Swal.fire({
         title: 'Confirm Booking',

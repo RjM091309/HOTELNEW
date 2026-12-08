@@ -1242,6 +1242,7 @@ html[data-theme="dark"] #modal-edit-group-booking .group-summary-line { border-b
 <script src="/plugins/flatpicker/flatpickr.min.js"></script>
 <script src="/js/booking/contact_channel.js?v=2"></script>
 <script src="/js/booking/overpay_refund.js?v=1"></script>
+<script src="/js/booking/group_rate_labels.js?v=2"></script>
 <script>
 // Make editGroupManualSelectedRooms global so it can be accessed from other scripts
 window.editGroupManualSelectedRooms = [];
@@ -1534,13 +1535,21 @@ window.editGroupAddedServicesMap = {};
   // saved with (seeded when the form opens - see populateEditGroupForm), so just opening and saving never reprices a room.
   // Picking another Room Rate / payer / breakfast / Contracted (by hand) drops them, and every room follows Room Rates again.
   window.editGroupTypedPrices = window.editGroupTypedPrices || {};
+  // The prices the rooms had when the form opened. An emptied price box goes back to its room's one (a group saved at
+  // 4000 stays 4000), not to today's Room Rates - only a room added in this edit has none and takes Room Rates.
+  window.editGroupSavedPrices = window.editGroupSavedPrices || {};
+  let editGroupPricedBreakfastTier = null;   // set each time the room prices are worked out (updateEditManualSelectedRoomValues)
+  window.rememberEditGroupSavedPrices = function () { window.editGroupSavedPrices = Object.assign({}, window.editGroupTypedPrices); };
   function dropEditGroupTypedPrices(e) {
-    if (e && e.originalEvent) window.editGroupTypedPrices = {};   // only a change made by staff, not one set by code while loading
+    // only a change made by staff, not one set by code while loading: every room follows Room Rates again
+    if (e && e.originalEvent) { window.editGroupTypedPrices = {}; window.editGroupSavedPrices = {}; }
   }
 
   function resolveEditGroupRoomPrice(room, checkInDate) {
     const typed = Number(window.editGroupTypedPrices[String(room && room.IDNo)]);
     if (typed > 0) return typed;
+    const saved = Number(window.editGroupSavedPrices[String(room && room.IDNo)]);
+    if (saved > 0) return saved;
     const base = resolveEditGroupRoomPriceBase(room, checkInDate);
     if ($('#editGroupIncludeContractedRate').is(':checked')) {
       return Math.max(0, base - EDIT_GROUP_CONTRACTED_RATE_PER_NIGHT);
@@ -1588,6 +1597,37 @@ window.editGroupAddedServicesMap = {};
     }
 
     return 0;
+  }
+
+  // Room Rate dropdown: the price of each category for the chosen rooms, like single booking's (group_rate_labels.js).
+  // Same Room Rates lookup as resolveEditGroupRoomPriceBase (check-in night's season and weekday/weekend, breakfast tier,
+  // Long Term band for 10+ nights), for the category of each option instead of the picked one.
+  function editGroupRateForCategory(room, cat, checkInDate) {
+    const rr = room.ROOM_RATES || {};
+    const bf = editGroupBreakfastKey();
+    const d = checkInDate ? new Date(checkInDate) : new Date();
+    const day = d.getDay();
+    const range = (day === 5 || day === 6 || day === 0) ? 'weekend' : 'weekday';
+    const otherRange = range === 'weekend' ? 'weekday' : 'weekend';
+    const c = (rr[editGroupSeasonForNight(d)] || {})[cat];
+    return Number((c && c[range] && c[range][bf]) || (c && c[otherRange] && c[otherRange][bf]) || 0);
+  }
+  function refreshEditGroupRateOptionLabels(selectedRooms) {
+    if (typeof window.groupRateOptionLabels !== 'function') return;
+    const dates = getEditSelectedDateRange();
+    const longTermCat = editGroupLongTermCategoryForNights($('#editGroupNights').val());
+    window.groupRateOptionLabels($('#editGroupBookingRoute'), dates ? selectedRooms : [], {
+      catOf: (val) => {
+        if (val === 'manual_rate' || val === 'percentage') return null;
+        if (/^custom_\d+$/.test(val)) return val;
+        return longTermCat || EDIT_GROUP_RATE_OPT_CAT[val] || (val === 'long_term' ? 'long_term' : null);
+      },
+      priceOf: (room, cat) => editGroupRateForCategory(room, cat, dates && dates.start),
+      typeOf: (room) => {
+        const beds = parseInt(room.ROOM_BED, 10) || 0;
+        return { key: room.ROOM_TYPE_ID ? 't' + room.ROOM_TYPE_ID : 'b' + beds, label: room.ROOM_TYPE_NAME || (beds + ' Bed Room'), beds };
+      }
+    });
   }
 
   function updateEditGroupAgencyPayerHint() {
@@ -1670,6 +1710,7 @@ window.editGroupAddedServicesMap = {};
     updateEditGroupAgencyPayerHint();
     $('#editGroupRoomsList').empty();
     $('#editGroupResultsContainer').hide();
+    refreshEditGroupRateOptionLabels([]);   // the last group's prices are not shown on the next one
     $('#editGroupComputedTotal').html('₱0.00');
     $('#editGroupCreditDisplay').hide();
     $('#editGroupCreditAmount').text('₱0.00');
@@ -1879,6 +1920,7 @@ window.editGroupAddedServicesMap = {};
       }
 
       const computedPrices = block.map(room => resolveEditGroupRoomPrice(room, dates.start));
+      refreshEditGroupRateOptionLabels(block);
 
       const selectedIds = block.map(room => room.IDNo);
       const selectedNumbers = block.map(room => room.ROOM_NUMBER);
@@ -2599,6 +2641,7 @@ window.editGroupAddedServicesMap = {};
         });
         if (Object.keys(prices).length !== rows.length) return;   // something does not add up: keep the form as it is
         window.editGroupTypedPrices = prices;
+        window.rememberEditGroupSavedPrices();
         $('#editGroupSelectedRoomPrices').val(rows.map((b) => prices[String(b.ROOM_ID)]).join('|'));
         // (with the room list not loaded yet, only the totals follow - the list uses these prices when it arrives)
         if (editGroupAvailableRooms.length) updateEditManualSelectedRoomValues();
@@ -2608,6 +2651,7 @@ window.editGroupAddedServicesMap = {};
   };
 
   function updateEditManualSelectedRoomValues() {
+    editGroupPricedBreakfastTier = editGroupBreakfastKey();   // the breakfast tier these prices were worked out at
     const selectedRooms = editGroupAvailableRooms.filter(room =>
       window.editGroupManualSelectedRooms.includes(room.IDNo) ||
       window.editGroupManualSelectedRooms.includes(String(room.IDNo)) ||
@@ -2623,6 +2667,7 @@ window.editGroupAddedServicesMap = {};
 
     $('#editGroupSelectedRooms').val(selectedRooms.map(room => room.IDNo).join(','));
     $('#editGroupSelectedRoomPrices').val(computedBasePrices.join('|'));
+    refreshEditGroupRateOptionLabels(selectedRooms);
 
     // Update room breakdown if needed
     if (selectedRooms.length > 0) {
@@ -2698,10 +2743,10 @@ window.editGroupAddedServicesMap = {};
       const total = nights > 0 ? price * nights : price;
       roomTotal += total;
       const own = individualNightsMap[roomNumber] ? ' (' + nights + ' nights, own dates)' : '';
-      // the price per night can be typed over (clear the box = back to Room Rates); the other rows keep theirs
+      // the price per night can be typed over (clear the box = back to the room's saved price); the other rows keep theirs
       html += '<div class="group-summary-line group-room-breakdown-line"><span>Room ' + roomNumber + own + '</span><span>'
         + '₱<input type="text" inputmode="decimal" class="edit-group-room-price" data-room-id="' + room.IDNo + '" data-idx="' + idx + '"'
-        + ' value="' + Number(price || 0).toFixed(2) + '" title="Price per night - type another price to use it" style="width:90px;text-align:right;background:transparent;border:1px solid rgba(255,255,255,.18);border-radius:4px;color:inherit;padding:0 4px;">'
+        + ' value="' + Number(price || 0).toFixed(2) + '" title="Price per night - type another price to use it, clear it to go back to the saved price" style="width:90px;text-align:right;background:transparent;border:1px solid rgba(255,255,255,.18);border-radius:4px;color:inherit;padding:0 4px;">'
         + '/night' + (nights > 0 ? ' &middot; <span class="edit-group-room-total">' + peso(total) + '</span>' : '') + '</span></div>';
     });
     container.html(html);
@@ -2721,7 +2766,7 @@ window.editGroupAddedServicesMap = {};
   });
 
   // A price typed in the Summary: that room keeps it (it wins over Room Rates, see resolveEditGroupRoomPrice); an empty box
-  // goes back to the Room Rates price. While typing only the totals follow, so the box keeps its focus.
+  // goes back to the room's saved price (Room Rates for a room added now). While typing only the totals follow, so the box keeps its focus.
   $(document).on('input', '.edit-group-room-price', function () {
     const id = String($(this).data('room-id'));
     const value = parseFloat(String($(this).val() || '').replace(/,/g, ''));
@@ -2737,7 +2782,7 @@ window.editGroupAddedServicesMap = {};
   $(document).on('change', '.edit-group-room-price', function () {
     updateEditManualSelectedRoomValues();   // redraw the rows and the Room Rate line with the new price
   });
-  // A price per room type: every room of that type takes it (an empty box sends them back to Room Rates)
+  // A price per room type: every room of that type takes it (an empty box sends them back to their saved prices)
   $(document).on('change', '.edit-group-type-price', function () {
     const value = parseFloat(String($(this).val() || '').replace(/,/g, ''));
     String($(this).data('room-ids') || '').split(',').filter(Boolean).forEach((id) => {
@@ -2761,20 +2806,24 @@ window.editGroupAddedServicesMap = {};
     });
 
     // Function to calculate late check-out fee for edit group booking
-  function calculateEditGroupLateCheckoutFee() {
+  // keepSaved (when the window opens): a group saved with Late Check Out keeps the fee it was saved with (free, 1,000...);
+  // the default 2,000 is only for a group switched to Late Check Out now. (It used to put 2,000 back on every open, and
+  // Update then charged 2,000 x rooms.)
+  function calculateEditGroupLateCheckoutFee(keepSaved) {
     const checkOutStatus = $('#editGroupCheckOutStatus').val();
-    
+
     // Only calculate if we have valid data
     if (!checkOutStatus) {
       $('#editGroupLateCheckoutFee').val(0);
       $('#editGroupLateCheckoutFeeDisplay').hide();
       return;
     }
-    
+
     let lateCheckoutFee = 0;
-    
+
     if (checkOutStatus == 1) { // Late Check Out
-      lateCheckoutFee = 2000; // ₱2,000 fee for Late Check Out
+      const saved = window.editGroupSavedLateFee;
+      lateCheckoutFee = (keepSaved === true && saved !== null && saved !== undefined) ? saved : 2000; // ₱2,000 default for Late Check Out
       $('#editGroupLateCheckoutFeeDisplay').show();
     } else {
       // Regular Check Out - no fee
@@ -2831,7 +2880,7 @@ window.editGroupAddedServicesMap = {};
   $(document).on('shown.bs.modal', '#modal-edit-group-booking', function() {
     // Calculate late check-out fee after modal is fully shown
     setTimeout(() => {
-      calculateEditGroupLateCheckoutFee();
+      calculateEditGroupLateCheckoutFee(true);
     }, 100);
   });
 
@@ -2875,9 +2924,15 @@ window.editGroupAddedServicesMap = {};
 
     // Breakfast persons drive the room_rates breakfast tier, not a separate
     // charge - re-resolve every selected room's price when the count changes.
+    // Only a change of tier (no / 1 / 2 breakfast) re-prices: 2 -> 3 adults is still the "two" tier, so the rooms keep
+    // their prices (it used to drop every saved/typed price on each key and re-price all rooms from Room Rates).
     $('#editGroupBreakfastAdultQty, #editGroupBreakfastKidQty').on('input change', function(e) {
-      dropEditGroupTypedPrices(e);
       updateEditGroupBreakfastNote();
+      if (editGroupPricedBreakfastTier !== null && editGroupBreakfastKey() === editGroupPricedBreakfastTier) {
+        if (typeof computeEditGroupTotal === 'function') computeEditGroupTotal();
+        return;
+      }
+      dropEditGroupTypedPrices(e);
       refreshEditGroupRoomPricing();
     });
 

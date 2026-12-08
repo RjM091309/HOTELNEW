@@ -531,6 +531,12 @@ function updatePaymentSummaryCard(totalAmount, breakdown = {}) {
     if (paymentAmountInputElement) {
         paymentAmountInputElement.value = Math.round(Number(totalAmount) || 0);
     }
+    // ...and the hidden one Confirm reads first: it kept the amount of an earlier payment made from Billing on the same page
+    // (the calendar does not reload), so a check-out could record that old amount instead of this one.
+    const hiddenPaymentAmount = document.getElementById('paymentAmount');
+    if (hiddenPaymentAmount) {
+        hiddenPaymentAmount.value = paymentAmountInputElement ? paymentAmountInputElement.value : Math.round(Number(totalAmount) || 0);
+    }
 }
 
 // Initialize a flag to determine if the Billing Modal should reopen
@@ -640,26 +646,33 @@ $('#confirmPaymentButton').on('click', async function () {
     const paymentMethod = $('#paymentMethod').val(); // Hidden input from enhanced modal
     let paymentNotes = $('#paymentNotes').val() || ''; // Payment notes from enhanced modal
 
-    // Dashboard check-out flow: process the held security deposit (if the section is
-    // showing) before touching the payment fields below. When there's no outstanding
-    // balance to collect, this also completes the check-out directly.
-    if (window.PaymentDepositSection && window.PaymentDepositSection.isVisible()) {
-        const depositResult = await window.PaymentDepositSection.submit(bookingId);
-        if (!depositResult) {
-            return; // validation/error already shown inside the deposit section
+    // Dashboard check-out flow: the held security deposit (if the section is showing) is processed only once the cashier
+    // has said yes. Before, it went to the server on the first click, so "Cancel" in the Are-you-sure box - or a missing
+    // payment method - still refunded the deposit or put it on the balance. When nothing is left to collect, the deposit
+    // step completes the check-out by itself (the button then reads "Confirm & Check Out").
+    const depositSection = (window.PaymentDepositSection && window.PaymentDepositSection.isVisible()) ? window.PaymentDepositSection : null;
+    const finishWithDeposit = (depositResult) => {
+        shouldReopenBillingModal = false;
+        if (typeof window.onPaymentConfirmed === 'function') {
+            const onConfirmed = window.onPaymentConfirmed;
+            window.onPaymentConfirmed = null;
+            $('.modal').modal('hide');
+            $('.modal-backdrop').remove();
+            onConfirmed(depositResult);
         }
+    };
+    // false = stop here (an error shown in the deposit section, or the deposit settled everything)
+    const runDepositStep = async () => {
+        const depositResult = await depositSection.submit(bookingId);
+        if (!depositResult) {
+            return false; // validation/error already shown inside the deposit section
+        }
+        depositSection.hide();   // done: trying the payment again must not process the deposit a second time
 
         const paymentModalEl = document.getElementById('modal-payment');
         if (paymentModalEl && paymentModalEl.dataset.skipPaymentStep === 'true') {
-            shouldReopenBillingModal = false;
-            if (typeof window.onPaymentConfirmed === 'function') {
-                const onConfirmed = window.onPaymentConfirmed;
-                window.onPaymentConfirmed = null;
-                $('.modal').modal('hide');
-                $('.modal-backdrop').remove();
-                onConfirmed(depositResult);
-            }
-            return;
+            finishWithDeposit(depositResult);
+            return false;
         }
 
         // The deposit may have been applied to the balance - refresh the amount to
@@ -682,17 +695,18 @@ $('#confirmPaymentButton').on('click', async function () {
             }
 
             if (freshBalance <= 0) {
-                shouldReopenBillingModal = false;
-                if (typeof window.onPaymentConfirmed === 'function') {
-                    const onConfirmed = window.onPaymentConfirmed;
-                    window.onPaymentConfirmed = null;
-                    $('.modal').modal('hide');
-                    $('.modal-backdrop').remove();
-                    onConfirmed(depositResult);
-                }
-                return;
+                finishWithDeposit(depositResult);
+                return false;
             }
         }
+        return true;
+    };
+
+    const depositOnly = depositSection && document.getElementById('modal-payment')
+        && document.getElementById('modal-payment').dataset.skipPaymentStep === 'true';
+    if (depositOnly) {
+        await runDepositStep();
+        return;
     }
 
     // Credit payments must record who authorized them
@@ -772,15 +786,26 @@ $('#confirmPaymentButton').on('click', async function () {
         showCancelButton: true,
         confirmButtonText: paymentMethod === 'credit' ? 'Yes, Mark as Settled!' : 'Yes, Pay Now!',
         cancelButtonText: 'Cancel'
-    }).then((result) => {
+    }).then(async (result) => {
         if (result.isConfirmed) {
             // Show loading state
             showLoadingState(true);
-            
+
+            // the held deposit goes now, after "Yes" (see runDepositStep); it may lower what is left to pay
+            let amountToPay = numericAmount;
+            if (depositSection) {
+                const goOn = await runDepositStep();
+                if (!goOn) {
+                    showLoadingState(false);
+                    return;
+                }
+                amountToPay = parseFloat(String(paymentAmount == null ? '' : paymentAmount).replace(/[^0-9.]/g, '')) || 0;
+            }
+
             // Prepare payment data
             const paymentData = {
                 bookingId: bookingId,
-                paymentAmount: numericAmount,
+                paymentAmount: amountToPay,
                 paymentMethod: paymentMethod,
                 paymentNotes: paymentNotes
             };

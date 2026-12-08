@@ -200,7 +200,10 @@
         const inMasterGroup = !!(master && master.success && master.isMaster);
         const inOtherGroup = !!(groupInfo && groupInfo.success && groupInfo.isGroup) && !inMasterGroup;
         // A booking that is part of a group first asks: this room only, or the whole group? (nothing else is mixed in yet)
-        const stillIn = inMasterGroup ? (master.rooms || []).filter((x) => String(x.status || '').toLowerCase() !== 'check-out').length : 0;
+        // a room is checked out only while its guest is in the house (checked in, or Pending): not a room that never arrived,
+        // a cancelled room or one already gone (the server leaves those as they are)
+        const inHouse = (x) => ['check-in', 'out-pending'].includes(String(x.status || '').toLowerCase());
+        const stillIn = inMasterGroup ? (master.rooms || []).filter(inHouse).length : 0;
         if (!wholeGroup && ((inMasterGroup && stillIn >= 2) || inOtherGroup)) {
             const gName = inMasterGroup ? (master.groupName || '') : '';
             const pick = await Swal.fire({
@@ -227,7 +230,7 @@
         // Whole group: the nights not stayed of EVERY room count (the options below apply to all of them).
         if (wholeGroup && grouped && typeof computeCheckoutContext === 'function') {
             let extraUnused = 0;
-            const others = (master.rooms || []).filter((x) => String(x.id) !== String(bookingId) && String(x.status || '').toLowerCase() !== 'check-out');
+            const others = (master.rooms || []).filter((x) => String(x.id) !== String(bookingId) && inHouse(x));
             for (const m of others) {
                 try {
                     const mc = await computeCheckoutContext(m.id);
@@ -239,7 +242,7 @@
                 ctx.isEarlyCheckout = true;
             }
         }
-        const roomsLeft = (master && master.rooms ? master.rooms.filter((x) => String(x.status || '').toLowerCase() !== 'check-out').length : 0);
+        const roomsLeft = (master && master.rooms ? master.rooms.filter(inHouse).length : 0);
 
         const checkoutBtn = document.getElementById(`btnCheckout-${clickedId}`);
         const overdue = !!(checkoutBtn && checkoutBtn.getAttribute('data-ec-choice') === '1' && checkoutBtn.getAttribute('data-ec-overdue') === '1');

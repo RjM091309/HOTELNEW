@@ -217,6 +217,11 @@
 </script>
 
 <style>
+/* The receipt is white paper in both themes: the dark theme's light heading / label colours were near-invisible on it
+   ("Group Bill To:" 1.2:1, the summary labels 2:1). */
+html[data-theme="dark"] #groupBillingModal .billing-receipt-container .customer-header h4 { color: #3498db !important; }
+html[data-theme="dark"] #groupBillingModal .billing-receipt-container .summary-label { color: #5b6574 !important; }
+
 /* Group Billing Receipt Light Theme Styles */
 .billing-receipt-container {
     background: linear-gradient(145deg, #ffffff, #f8f9fa);

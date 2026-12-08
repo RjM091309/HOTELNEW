@@ -7701,6 +7701,10 @@ html[data-theme="dark"] #modal-billing th, html[data-theme="dark"] #modal-billin
 html[data-theme="dark"] #securityDepositRefundModal .modal-content, html[data-theme="dark"] #securityDepositModal .modal-content,
 html[data-theme="dark"] #securityDepositRefundModal .modal-body, html[data-theme="dark"] #securityDepositModal .modal-body { background: #232b32 !important; color: #e2e8f0 !important; }
 html[data-theme="dark"] #securityDepositRefundModal label, html[data-theme="dark"] #securityDepositModal label { color: #e8edf3 !important; }
+/* the boxes of these dark windows were left white (deposit amount / remarks, the Search Room # box) */
+html[data-theme="dark"] :is(#securityDepositModal, #securityDepositRefundModal, #transferAvailableModal, #lateCheckoutModal) .form-control { background-color: #151a27 !important; color: #e8ecf5 !important; border: 1px solid #323a50 !important; color-scheme: dark; }
+html[data-theme="dark"] :is(#securityDepositModal, #securityDepositRefundModal, #transferAvailableModal, #lateCheckoutModal) .form-control::placeholder { color: #7f889c !important; }
+html[data-theme="dark"] :is(#securityDepositModal, #securityDepositRefundModal) .input-group-text { background-color: #1c2230 !important; color: #c9d0e0 !important; border-color: #323a50 !important; }
 html[data-theme="dark"] #modal-booking-details .modal-content, html[data-theme="dark"] #modal-booking-details .modal-body,
 html[data-theme="dark"] #modal-booking-details *:not(.btn):not([class*="label"]):not([class*="badge"]):not(i) { background-color: transparent !important; }
 html[data-theme="dark"] #modal-booking-details .modal-content { background-color: #232b32 !important; }

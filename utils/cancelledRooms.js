@@ -92,4 +92,4 @@ async function refreshPaymentStatus(bookingId) {
   }
 }
 
-module.exports = { countedRoom, syncMasterRoomCharge, restoreCancelledBooking };
+module.exports = { countedRoom, syncMasterRoomCharge, restoreCancelledBooking, refreshPaymentStatus };

@@ -200,6 +200,7 @@
               <div class="form-group">
                 <label class="form-label">Paid Amount</label>
                 <input class="form-control" type="text" inputmode="decimal" autocomplete="off" maxlength="13" id="groupPaidAmount" name="groupPaidAmount" placeholder="Enter paid amount" value="0.00">
+                <div id="groupPaidOverNote" class="small" style="display:none;color:#ef4444;margin-top:2px;"></div>
               </div>
             </div>
             
@@ -410,6 +411,39 @@
             <div class="group-summary-card">
               <h6 class="group-field-card-title">Summary</h6>
 
+              <!-- Room Prices: the price boxes, shown only for Manual Price (and OTA / Channel, whose prices are typed in
+                   too) - every other Room Rate takes its prices from Room Rates (see shouldShowGroupRateEditor). -->
+              <div id="groupManualRateSection" class="group-summary-rate-editor" style="display: none;">
+                <b class="d-block">Room Prices</b>
+                <small class="text-muted manual-rate-subtitle">(Default from Room Rates &middot; type to change, clear a box to use the default &middot; weekend = Fri, Sat &amp; Sun)</small>
+
+                <!-- Rate Type Toggle. Bed-based pricing doesn't apply to Pool
+                     Villa (no bed-type pricing there), so the toggle itself is
+                     hidden and "individual" (already the default/checked option)
+                     is effectively the only choice - the radios stay in the DOM
+                     since JS elsewhere reads $('input[name="rateType"]:checked'). -->
+                <div class="rate-type-toggle mb-3" <% if (isPoolVillaBooking) { %>style="display:none;"<% } %>>
+                  <div class="btn-group" role="group">
+                    <input type="radio" class="btn-check" name="rateType" id="individualRates" value="individual" checked>
+                    <label class="btn btn-outline-success" for="individualRates">Individual Rooms</label>
+
+                    <input type="radio" class="btn-check" name="rateType" id="bedBasedRates" value="bed-based">
+                    <label class="btn btn-outline-success" for="bedBasedRates">Bed-Based Pricing</label>
+                  </div>
+                </div>
+
+                <div id="groupRateDates" class="group-rate-dates" style="display: none;"></div>
+                <!-- Individual Room Rates -->
+                <div id="individualRateSection">
+                  <div id="groupManualRateList" class="manual-rate-list"></div>
+                </div>
+
+                <!-- Bed-Based Rates -->
+                <div id="bedBasedRateSection" style="display: none;">
+                  <div id="groupBedBasedRateList" class="bed-based-rate-list"></div>
+                </div>
+              </div>
+
               <div id="groupRoomPricingPanel" style="display: none;">
                 <div class="d-flex justify-content-between align-items-center mb-2 flex-wrap gap-2">
                   <b>Selected Room Prices</b>
@@ -485,38 +519,6 @@
               </div>
             </div>
 
-          <!-- Manual Room Rate Section - its own card, between Summary and Rooms -->
-          <div id="groupManualRateSection" class="group-field-card" style="display: none;">
-            <h6 class="group-field-card-title">Room Prices</h6>
-            <small class="text-muted manual-rate-subtitle">(Default from Room Rates &middot; type to change, clear a box to use the default &middot; weekend = Fri, Sat &amp; Sun)</small>
-
-            <!-- Rate Type Toggle. Bed-based pricing doesn't apply to Pool
-                 Villa (no bed-type pricing there), so the toggle itself is
-                 hidden and "individual" (already the default/checked option)
-                 is effectively the only choice - the radios stay in the DOM
-                 since JS elsewhere reads $('input[name="rateType"]:checked'). -->
-            <div class="rate-type-toggle mb-3" <% if (isPoolVillaBooking) { %>style="display:none;"<% } %>>
-              <div class="btn-group" role="group">
-                <input type="radio" class="btn-check" name="rateType" id="individualRates" value="individual" checked>
-                <label class="btn btn-outline-success" for="individualRates">Individual Rooms</label>
-
-                <input type="radio" class="btn-check" name="rateType" id="bedBasedRates" value="bed-based">
-                <label class="btn btn-outline-success" for="bedBasedRates">Bed-Based Pricing</label>
-              </div>
-            </div>
-
-            <!-- Individual Room Rates -->
-            <div id="groupRateDates" class="group-rate-dates" style="display: none;"></div>
-            <!-- Individual Room Rates -->
-            <div id="individualRateSection">
-              <div id="groupManualRateList" class="manual-rate-list"></div>
-            </div>
-
-            <!-- Bed-Based Rates -->
-            <div id="bedBasedRateSection" style="display: none;">
-              <div id="groupBedBasedRateList" class="bed-based-rate-list"></div>
-            </div>
-          </div>
 
           <div class="group-field-card group-card-rooms">
           <h6 class="group-field-card-title">Rooms</h6>
@@ -667,6 +669,19 @@
 
 #modal-add-group-booking .group-summary-card {
   margin-bottom: 18px;
+}
+
+/* Room Prices (Manual Price) at the top of the Summary, set off from the price list below it */
+#modal-add-group-booking .group-summary-rate-editor {
+  padding-bottom: 14px;
+  margin-bottom: 14px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+#modal-add-group-booking .group-summary-rate-editor .manual-rate-subtitle {
+  margin-top: 2px;
+}
+[data-theme="white"] #modal-add-group-booking .group-summary-rate-editor {
+  border-bottom-color: rgba(0, 0, 0, 0.08);
 }
 
 #modal-add-group-booking .group-field-card-title {
@@ -1102,30 +1117,72 @@
   margin-right: 6px;
 }
 
+/* King / Queen: one box each with its name as a tag on the left ([ King | 5 ]), the same height as the rooms
+   indicator and the Search Rooms button next to them, all on one line. */
 #modal-add-group-booking .bed-requirement-group {
   display: inline-flex;
+  align-items: stretch;
+  height: 38px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 6px;
+  overflow: hidden;
+}
+#modal-add-group-booking .bed-requirement-group > .form-label {
+  display: flex;
   align-items: center;
-  gap: 8px;
+  margin: 0 !important;
+  padding: 0 12px;
+  font-size: 13px;
+  font-weight: 600;
+  background: rgba(255, 255, 255, 0.05);
+  border-right: 1px solid rgba(255, 255, 255, 0.12);
 }
-
 #modal-add-group-booking .bed-requirement-group .form-control {
-  width: 90px;
+  width: 72px;
+  height: 100%;
+  border: 0 !important;
+  border-radius: 0;
+  box-shadow: none;
+}
+#modal-add-group-booking .bed-requirement-group:focus-within {
+  border-color: var(--property-accent, #e8590c);
+}
+[data-theme="white"] #modal-add-group-booking .bed-requirement-group {
+  border-color: #d1d5db;
+}
+[data-theme="white"] #modal-add-group-booking .bed-requirement-group > .form-label {
+  background: #f3f4f6;
+  border-right-color: #d1d5db;
+}
+[data-theme="white"] #modal-add-group-booking .bed-requirement-group input[type="number"] {
+  border: 0 !important;   /* the white theme gives every input its own border; the group draws it here */
+}
+#modal-add-group-booking #groupSearchRooms {
+  height: 38px;
+  white-space: nowrap;
+  order: 2;   /* stays on the first line, at the right of King / Queen */
 }
 
+/* a slim status bar on its own line under them, full width: "7 of 7 rooms chosen · Ready to save" (beside them it
+   pushed Search Rooms down under the footer) */
 #modal-add-group-booking .group-rooms-to-pick {
-  flex: 1 1 160px;
-  flex-direction: column;
+  order: 3;
+  flex: 1 1 100%;
+  flex-direction: row;
   align-items: center;
   justify-content: center;
+  gap: 8px;
+  min-height: 38px;
   text-align: center;
-  line-height: 1.35;
-  padding: 6px 14px;
+  line-height: 1.2;
+  padding: 4px 14px;
   border: 1px solid rgba(232, 89, 12, 0.65);
-  border-radius: 8px;
+  border-radius: 6px;
   background: rgba(232, 89, 12, 0.14);
 }
-#modal-add-group-booking .group-rooms-to-pick strong { font-size: 14px; }
-#modal-add-group-booking .group-rooms-to-pick small { font-size: 11px; opacity: 0.85; }
+#modal-add-group-booking .group-rooms-to-pick strong { font-size: 13px; white-space: nowrap; }
+#modal-add-group-booking .group-rooms-to-pick small { font-size: 12px; opacity: 0.8; white-space: nowrap; }
+#modal-add-group-booking .group-rooms-to-pick small::before { content: '\00b7'; margin-right: 8px; }
 #modal-add-group-booking .group-rooms-to-pick.is-done {
   border-color: rgba(111, 156, 64, 0.8);
   background: rgba(111, 156, 64, 0.18);
@@ -1228,6 +1285,49 @@
   #modal-add-group-booking .manual-rooms-container {
     grid-template-columns: repeat(2, 1fr);
   }
+}
+
+/* Room tiles (after the rules above, so it wins at every width): the checkbox sits inside its tile - Bootstrap's
+   .form-check pulled it 22px out over the left border - and a tile is as wide as checkbox + number + bed badge need
+   (a fixed 6 per row left ~80px for them), one line high. The list starts right under the filters, and Sort is
+   readable and sits with "Available". */
+#modal-add-group-booking .manual-rooms-container {
+  grid-template-columns: repeat(auto-fill, minmax(118px, 1fr));
+  padding: 6px 16px 16px;
+  flex: 1 1 100%;   /* #groupRoomsList is a flex row: without this the grid shrank to one tile wide */
+  width: 100%;
+}
+#modal-add-group-booking .manual-rooms-container .room-option {
+  height: auto;
+  min-height: 46px;
+}
+#modal-add-group-booking .manual-rooms-container .room-option:has(.vip-badge) {
+  padding-top: 20px;   /* room for the VIP tag at the top */
+}
+#modal-add-group-booking .room-option .form-check-input {
+  float: none;
+  margin: 0;
+}
+#modal-add-group-booking .room-option .form-check-label.ms-2 {
+  margin-left: 0 !important;
+}
+#modal-add-group-booking #groupRoomsList .room-filter-section {
+  margin-bottom: 0 !important;
+}
+#modal-add-group-booking .room-filter-row #groupSortAvailableBtn {
+  margin-left: auto;
+  color: #9fe073;
+  border: 1px solid rgba(111, 156, 64, 0.6);
+}
+#modal-add-group-booking .room-filter-row #groupSortAvailableBtn.btn-success {
+  color: #ffffff;
+}
+#modal-add-group-booking .room-filter-row #groupRoomCount {
+  margin-left: 0;
+}
+[data-theme="white"] #modal-add-group-booking .room-filter-row #groupSortAvailableBtn:not(.btn-success) {
+  color: #4f7a2a;
+  border-color: #6f9c40;
 }
 
 /* Manual Rate Section Styling - a fixed "1fr 1fr 1fr 1fr" always reserves 4
@@ -1455,8 +1555,10 @@
 
 #modal-add-group-booking .rate-type-toggle .btn-check:checked + .btn {
   background-color: #6f9c40 !important;
-  color: #ffffff;
+  color: #ffffff !important;   /* the dark theme's label grey (#8b93a7) won before: grey text on the green pill */
 }
+/* Paid Amount above the total (both themes set their own border, so the red needs its own rule) */
+html[data-theme] #modal-add-group-booking #groupPaidAmount.is-invalid { border-color: #dc3545 !important; box-shadow: 0 0 0 .15rem rgba(220, 53, 69, .25) !important; }
 
 /* Bed-Based Rate List Styling - same auto-fit fix as .manual-rate-list above,
    so this can't overflow the same way if its content ever needs more room
@@ -1533,6 +1635,58 @@
   text-align: right;
   padding: 4px 8px;
   font-size: 14px;
+}
+
+/* Two rows per room type, so three or four types side by side are not squeezed (the name used to break over three
+   lines next to the bed badge and the "Rate" label): name + badge on top, Rate (Weekday / Weekend) + box below. */
+#modal-add-group-booking .bed-based-rate-list {
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+}
+#modal-add-group-booking .bed-based-rate-item {
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: flex-start;
+  gap: 8px;
+  padding: 10px 12px;
+}
+#modal-add-group-booking .bed-based-rate-item .bed-info {
+  justify-content: space-between;
+  gap: 8px;
+}
+#modal-add-group-booking .bed-based-rate-item .bed-label {
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#modal-add-group-booking .bed-based-rate-item .bed-badge {
+  flex-shrink: 0;
+  padding: 2px 8px;
+  font-size: 12px;
+}
+#modal-add-group-booking .bed-based-rate-item .rate-input-group,
+#modal-add-group-booking .bed-based-rate-item .rate-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 100%;
+}
+#modal-add-group-booking .bed-based-rate-item .rate-field-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+#modal-add-group-booking .bed-based-rate-item .rate-field-row label {
+  margin: 0;
+  font-size: 12px;
+  color: #9aa4ac;
+}
+#modal-add-group-booking .bed-based-rate-item .rate-input-group .form-control {
+  width: 120px;
+}
+[data-theme="white"] #modal-add-group-booking .bed-based-rate-item .rate-field-row label {
+  color: #5b6574;
 }
 
 /* Total, Paid, and Balance styling */
@@ -1884,6 +2038,7 @@
 </style>
 
 <script src="/plugins/flatpicker/flatpickr.min.js"></script>
+<script src="/js/booking/group_rate_labels.js?v=2"></script>
 <script>
 (function() {
   let groupFlatpickrInstance = null;
@@ -2941,6 +3096,7 @@
     groupManualMode = false;
     isCalendarDirectSelection = false;
     groupManualSelectedRooms = [];
+    refreshGroupRateOptionLabels([]);   // no room chosen: the Room Rate names without prices
     groupRequiredBed1 = 0;
     groupRequiredBed2 = 0;
     groupUnassignedConflicts = [];
@@ -3470,13 +3626,16 @@
 
     // Get paid amount and validate it doesn't exceed total
     let paidAmount = groupPaidNum($('#groupPaidAmount').val());
-    
-    // Prevent paid amount from exceeding total and ensure it's not negative
-    if (paidAmount > finalBalance) {
-      paidAmount = finalBalance;
-      $('#groupPaidAmount').val(groupPaidFmt(paidAmount));
-      $('#groupPaidAmountHidden').val(paidAmount.toFixed(2));
-    }
+
+    // More than the total: the box keeps what staff typed and a red line says so (Save refuses it, see
+    // group_booking_submit.js). It used to be lowered to the total without a word on every change anywhere in the form, and
+    // never came back when the total went up again (e.g. Contracted Rate ticked then unticked).
+    const paidOver = finalBalance > 0 && paidAmount > finalBalance + 0.005;
+    $('#groupPaidOverNote')
+      .text(paidOver ? 'More than the total (₱' + groupPaidFmt(finalBalance) + '). Lower it to save.' : '')
+      .toggle(paidOver);
+    $('#groupPaidAmount').toggleClass('is-invalid', paidOver);
+    if (paidAmount > finalBalance) paidAmount = finalBalance;   // the balance / status below: at most fully paid
     // Ensure paid amount is not negative
     if (paidAmount < 0) {
       paidAmount = 0;
@@ -3534,9 +3693,38 @@
     }
   }
 
+  // Room Rate dropdown: the price of each category for the chosen rooms, like single booking's (group_rate_labels.js).
+  // Same Room Rates lookup as resolveGroupRoomPriceBase (check-in night's season and weekday/weekend, breakfast tier,
+  // Long Term band for 10+ nights), for the category of each option instead of the picked one. Pool Villa is priced by
+  // each room's guest count, so its options keep their plain names.
+  function groupRateForCategory(room, cat, checkInDate) {
+    const rr = room.ROOM_RATES || {};
+    const bf = groupBreakfastKey();
+    const d = checkInDate ? new Date(checkInDate) : new Date();
+    const range = isGroupWeekendNight(d) ? 'weekend' : 'weekday';
+    const otherRange = range === 'weekend' ? 'weekday' : 'weekend';
+    const c = (rr[groupSeasonForNight(d)] || {})[cat];
+    return Number((c && c[range] && c[range][bf]) || (c && c[otherRange] && c[otherRange][bf]) || 0);
+  }
+  function refreshGroupRateOptionLabels(rooms) {
+    if (typeof window.groupRateOptionLabels !== 'function') return;
+    const dates = getSelectedDateRange();
+    const longTermCat = groupLongTermCategoryForNights($('#groupNights').val());
+    window.groupRateOptionLabels($('#groupBookingRoute'), (dates && !groupIsPoolVillaActive()) ? (rooms || []) : [], {
+      catOf: (val) => {
+        if (val === 'manual_rate' || val === 'percentage') return null;
+        if (/^custom_\d+$/.test(val)) return val;
+        return longTermCat || GROUP_RATE_OPT_CAT[val] || (val === 'long_term' ? 'long_term' : null);
+      },
+      priceOf: (room, cat) => groupRateForCategory(room, cat, dates && dates.start),
+      typeOf: (room) => ({ key: groupRateGroupOf(room), label: groupRateGroupLabel(room), beds: parseInt(room.ROOM_BED, 10) || 0 })
+    });
+  }
+
   function populateBreakdown(block, computedPrices, pricingDetails) {
     const panel = $('#groupRoomPricingPanel');
     const container = $('#groupRoomBreakdown');
+    refreshGroupRateOptionLabels(block);
 
     if (!block || !block.length) {
       panel.hide();
@@ -3582,9 +3770,12 @@
     container.html(html);
   }
 
-  // The price boxes are shown for every rate (the section hides itself while no room is selected).
+  // The price boxes show only when the prices are typed in: Manual Price, and OTA / Channel (like single booking).
+  // Every other Room Rate prices itself from Room Rates. Typed prices are dropped when the Room Rate changes
+  // (dropStaleGroupRateOverrides), so none stay behind hidden. The section also hides while no room is selected.
   function shouldShowGroupRateEditor() {
-    return true;
+    const route = $('#groupBookingRoute').val();
+    return route === 'manual_rate' || route === 'booking-channel';
   }
 
   function displayManualRateInputs(selectedRooms) {
@@ -3598,7 +3789,7 @@
 
     const weekendEnabled = isGroupWeekendPricingEnabled();
     container.empty();
-        
+
     selectedRooms.forEach(room => {
       const roomId = room.IDNo;
       const roomNumber = room.ROOM_NUMBER;
@@ -3778,8 +3969,19 @@
     ).show();
   }
 
+  // Rooms picked on the calendar are priced by room type (Bed-Based Pricing: one box per King / Queen...): the
+  // Individual Rooms / Bed-Based Pricing tab is not shown there (d-none, so Pool Villa's own inline hide still applies
+  // elsewhere). Pool Villa has no room-type pricing, so it stays room by room.
+  function applyGroupRateTypeTabForFlow() {
+    $('#groupManualRateSection .rate-type-toggle').toggleClass('d-none', isCalendarDirectSelection);
+    if (!isCalendarDirectSelection) return;
+    const $want = groupIsPoolVillaActive() ? $('#individualRates') : $('#bedBasedRates');
+    if (!$want.is(':checked')) $want.prop('checked', true);
+  }
+
   function refreshGroupRateEditorUI() {
     const selectedRooms = getGroupSelectedRoomsForPricing();
+    applyGroupRateTypeTabForFlow();
     updateGroupWeekendToggleVisibility();
     updateGroupRateDates();
 
@@ -3804,6 +4006,9 @@
       $('#individualRateSection').hide();
       $('#bedBasedRateSection').show();
       displayBedBasedRateInputs(selectedRooms);
+      // the outer section too: only the Individual Rooms list used to show it, so Bed-Based as the first view
+      // (rooms picked on the calendar) stayed hidden
+      $('#groupManualRateSection').show();
     }
   }
 
@@ -4001,6 +4206,7 @@
             checkbox.prop('checked', true).trigger('change');
           }
         });
+        syncGroupBedCountsFromPickedRooms();   // also when none of them is free (all 0)
 
         updateGroupRoomCountDisplay();
 
@@ -4733,6 +4939,24 @@
     return groupUnassignedConflicts.some(conf => parseInt(conf.bed, 10) === bedType);
   }
 
+  // Rooms picked on the calendar: their room types are known, so King / Queen show how many of each are ticked and
+  // follow a tick or untick. Only the boxes are filled - the selection limit (groupRequiredBed1/2) stays off in this
+  // flow, so unticking and ticking a room again works as before. Opened from the Group Bookings page they stay 0
+  // until staff type what they need.
+  function syncGroupBedCountsFromPickedRooms() {
+    if (!isCalendarDirectSelection) return;
+    let king = 0;
+    let queen = 0;
+    readCheckedRoomIdsFromDOM().forEach((id) => {
+      const room = groupAvailableRooms.find(r => normalizeRoomId(r.IDNo) === normalizeRoomId(id));
+      const bed = room ? parseInt(room.ROOM_BED, 10) : 0;
+      if (bed === 1) king++;
+      else if (bed === 2) queen++;
+    });
+    $('#groupBed1Count').val(king);
+    $('#groupBed2Count').val(queen);
+  }
+
   function refreshManualSelectionDisabledState() {
     // Rooms picked via the calendar hand-off are an exact set - none of this
     // bed1Needed/bed2Needed-driven disabling (built for the generic search wizard)
@@ -4841,6 +5065,7 @@
       // hand (push/filter) that could silently drift from the real checkbox
       // state. That drift was the root cause of the room-count bugs.
       groupManualSelectedRooms = readCheckedRoomIdsFromDOM();
+      syncGroupBedCountsFromPickedRooms();
 
       refreshManualSelectionDisabledState();
       updateManualSelectionInfo();
@@ -5550,5 +5775,5 @@
   setup('groupDropoffFlightNumber', 'groupDropoffFlightNumberDropdown', 'DEPARTURE');
 })();
 </script>
-<script src="/js/booking/group_booking_submit.js?v=paid-comma-1"></script>
+<script src="/js/booking/group_booking_submit.js?v=paid-over-1"></script>
 

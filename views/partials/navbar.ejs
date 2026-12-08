@@ -1306,6 +1306,26 @@ function useDefaultPrice(room) {
 }
 
 // Function to open direct reservation modal without room selection
+// Undo what openDirectReservationModal changed on the Add Booking window (the flag, the title, the hidden room fields, the
+// locked dates, the Bed Count box it added, the hidden Group Booking box).
+function endDirectReservationMode(el) {
+    const flag = el.querySelector('#directReservationFlag');
+    if (!flag || flag.value !== 'true') return;
+    flag.value = 'false';
+    try { $(flag).trigger('change'); } catch (e) { /* no-op */ }
+    const title = el.querySelector('.modal-title');
+    if (title && title.dataset.normalTitle !== undefined) title.innerHTML = title.dataset.normalTitle;
+    ['#addFloor', '#addroom', '#room_type', '#bedCount', '#price', '#divprice', '#divaddFloor', '#divaddroom', '#divroom_type', '#divbedCount']
+        .forEach((sel) => { const f = el.querySelector(sel); if (f) f.style.display = ''; });
+    const dateRange = el.querySelector('#daterange'); if (dateRange) dateRange.disabled = false;
+    const nights = el.querySelector('#diffindays'); if (nights) nights.disabled = false;
+    const bedDirect = el.querySelector('#divBedCount') || (el.querySelector('#bedCountDirect') && el.querySelector('#bedCountDirect').parentNode);
+    if (bedDirect) bedDirect.remove();
+    const groupBox = el.querySelector('#groupBookingCheckbox'); if (groupBox && groupBox.parentElement) groupBox.parentElement.style.display = '';
+    const label = el.querySelector('#directReservationLabel'); if (label) label.remove();
+    window.selectedBedCount = '';
+}
+
 function openDirectReservationModal(formattedDateRange, nights) {
     // Close the current SweetAlert modal first
     Swal.close();
@@ -1430,7 +1450,14 @@ function openDirectReservationModal(formattedDateRange, nights) {
             // Show message that this is a direct reservation
             const modalTitle = addBookingModalElement.querySelector('.modal-title');
             if (modalTitle) {
+                if (modalTitle.dataset.normalTitle === undefined) modalTitle.dataset.normalTitle = modalTitle.innerHTML;
                 modalTitle.innerHTML = 'Reservation - No Room Assigned';
+            }
+            // Closing the window ends the Direct Reservation mode, so the next Add Booking is a normal booking with its room
+            // (before, the flag stayed 'true' until the page was reloaded and the next booking was saved with no room)
+            if (!addBookingModalElement.dataset.directResetBound) {
+                addBookingModalElement.dataset.directResetBound = '1';
+                addBookingModalElement.addEventListener('hidden.bs.modal', function () { endDirectReservationMode(addBookingModalElement); });
             }
             
             // Add a hidden field to identify this as a direct reservation
@@ -2589,11 +2616,20 @@ document.addEventListener('click', function (event) {
 
 
 
-// Function to initialize the Add Booking form handler
+// Function to initialize the Add Booking form handler.
+// Two saves exist for the Add Booking form: public/js/booking/booking_submit.js (every field of the form: Senior / PWD discount,
+// extra bed, extra breakfast, contracted rate, long-term stay, nightly rates...) and this one, which only knows the fields of a
+// Direct Reservation (no room). booking_submit.js saves the form once it is loaded (window.bookingSubmitBound) and hands a
+// Direct Reservation to window.navbarAddBookingSubmit; this one is bound only until then. (Before, opening a room from the
+// room list or a Direct Reservation bound this one over it, and a normal booking lost those fields until the page was reloaded.)
 function initializeAddBookingHandler() {
-    $('#addbooking').off('submit').on('submit', function (e) {
+    if (window.bookingSubmitBound) return;
+    $('#addbooking').off('submit').on('submit', navbarAddBookingSubmit);
+}
+window.navbarAddBookingSubmit = navbarAddBookingSubmit;
+function navbarAddBookingSubmit(e) {
         e.preventDefault();
-       
+
         // Check if this is a direct reservation
         const isDirectReservation = $('#directReservationFlag').val() === 'true';
         
@@ -2876,7 +2912,6 @@ function initializeAddBookingHandler() {
                 });
             },
         });
-    });
 }
 
 // Initialize the handler when the document is ready.

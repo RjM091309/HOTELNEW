@@ -1489,6 +1489,7 @@ function attachGroupSelectDragTracking() {
     groupDragActive = false;
     groupDragAnchorRoomId = null;
     document.body.classList.remove('calendar-drag-active');
+    updateGroupSelectBadge();   // released: the "release to continue" hint is done
 
     if (armedRoomIds.size > 1 && !groupCreateModeActive) {
       syncGroupSelectOverlay();
@@ -1514,7 +1515,10 @@ function updateGroupSelectBadge() {
 
   // Only surface the badge once the drag has actually turned into a group
   // selection (2+ rooms) - a normal single-room drag shows nothing extra.
-  if (count <= 1) {
+  // It is a hint for the drag itself ("release to continue"), so it goes away once the
+  // mouse is released: it used to stay on top of the Add Group Booking modal (z-index 2000)
+  // and cover the modal's buttons.
+  if (count <= 1 || !groupDragActive) {
     if (badge) badge.remove();
     return;
   }

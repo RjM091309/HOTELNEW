@@ -686,9 +686,9 @@ class BookingController {
       const io = req.app.get('io');
       if (io && out && out.success) {
         try {
-          // Fetch updated booking details for each checked out booking
+          // Fetch updated booking details for each checked out booking (only the rooms that were in the house)
           const updatedBookings = [];
-          for (const id of bookingIds) {
+          for (const id of (out.checkedOutIds || bookingIds)) {
             const bookingDetails = await BookingModel.getBookingDetails(id, req.propertyId);
             if (bookingDetails) {
               updatedBookings.push({
@@ -706,7 +706,7 @@ class BookingController {
               message: 'Booking(s) checked out successfully',
               data: {
                 bookings: updatedBookings,
-                bookingIds: bookingIds,
+                bookingIds: out.checkedOutIds || bookingIds,
                 timestamp: new Date().toISOString()
               }
             };
@@ -909,17 +909,27 @@ class BookingController {
       const pickupCost = parseFloat(pickupPrice) || 0;
       const dropoffCost = parseFloat(dropoffPrice) || 0;
 
+      // Extra bed and extra breakfast: charged per night, the same way the model saves them (qty x price x nights). They are
+      // part of what the guest pays: left out, a booking paid short by their amount was saved "paid" and the model then wrote
+      // payment lines for them (money never received).
+      const extraNights = Math.max(1, parseInt(diffindays, 10) || 1);
+      const extraBedCost = Math.max(0, Math.min(9, parseInt(extraBedQty, 10) || 0)) * Math.max(0, parseFloat(extraBedPrice) || 0) * extraNights;
+      const extraBfCost = (Math.max(0, Math.min(20, parseInt(extraBfAdultQty, 10) || 0)) * Math.max(0, parseFloat(extraBfAdultPrice) || 0)
+        + Math.max(0, Math.min(20, parseInt(extraBfKidQty, 10) || 0)) * Math.max(0, parseFloat(extraBfKidPrice) || 0)) * extraNights;
+
       // Calculate total amount (matching frontend calculation)
       const roomTotal = roomPriceNum * parseInt(diffindays) || 1;
-      const servicesTotal = breakfastAdultCost + breakfastKidCost + pickupCost + dropoffCost;
+      const servicesTotal = breakfastAdultCost + breakfastKidCost + pickupCost + dropoffCost + extraBedCost + extraBfCost;
       const subtotal = roomTotal + servicesTotal + lateCheckoutFeeNum;
-      const totalAmount = subtotal + reservationFeeNum - totalDiscountNum; // Use combined discount
-      
-      // Determine payment status
+      // the reservation fee is money already paid: it comes off what is left to pay (as on the form and in the model)
+      const totalAmount = subtotal - reservationFeeNum - totalDiscountNum; // Use combined discount
+
+      // Determine payment status (the screens show whole pesos: a paid amount less than 1 peso short of the total settles it -
+      // an average nightly rate rounded to the centavo, e.g. 2,914.56 x 11 = 32,060.16, paid 32,060.00)
       let paymentStatus;
       if (paidAmountNum <= 0) {
         paymentStatus = 'unpaid';
-      } else if (paidAmountNum >= totalAmount) {
+      } else if (paidAmountNum >= totalAmount - 0.99) {
         paymentStatus = 'paid';
       } else {
         paymentStatus = 'partial';
@@ -2319,6 +2329,17 @@ class BookingController {
                          `A booking that only checks out at 12 noon that day would overlap it. Remove that room or move the dates.`
               });
             }
+            // the room must be free for its nights - the same check a single booking gets (before, a group saved over a
+            // room already booked for those dates, e.g. from a window opened earlier, was accepted: a double booking)
+            if (gStartMoment.isValid()) {
+              const taken = await BookingModel.findRoomStayConflict(rid, gStartMoment.format('YYYY-MM-DD'), outDay.format('YYYY-MM-DD'));
+              if (taken) {
+                return res.status(409).json({
+                  success: false,
+                  message: `Room ${taken.roomNumber} is already booked from ${taken.checkIn} to ${taken.checkOut} (${taken.guestName || 'another guest'}). Remove that room or move the dates.`
+                });
+              }
+            }
           }
         }
       }
@@ -2721,10 +2742,13 @@ class BookingController {
     try {
       const { bookingIDs, amountPaid, paymentMethod, paymentNotes } = req.body;
       const encodedBy = req.user.userId;
+      const PAY_METHODS = ['cash', 'bank_transfer', 'credit_card', 'korean_bank', 'agoda', 'expedia'];
 
-      if (!bookingIDs || amountPaid <= 0 || !paymentMethod) {
-        return res.status(400).json({ 
-          error: "Invalid payment data." 
+      if (!bookingIDs || !(parseFloat(amountPaid) > 0) || !PAY_METHODS.includes(String(paymentMethod || '').toLowerCase())) {
+        return res.status(400).json({
+          success: false,
+          error: "Invalid payment data.",
+          message: "Enter an amount above 0 and pick how the guest pays."
         });
       }
 
@@ -2736,15 +2760,18 @@ class BookingController {
       const result = await BookingModel.groupPayment({
         bookingIDs,
         amountPaid,
-        paymentMethod,
+        paymentMethod: String(paymentMethod).toLowerCase(),
         paymentNotes,
         encodedBy,
         propertyId: req.propertyId
       });
 
-      res.json({ 
-        success: true, 
-        message: "Payment recorded successfully." 
+      // what was really recorded (capped at what the group owes)
+      res.json({
+        success: true,
+        applied: result.applied,
+        unused: result.unused,
+        message: result.message
       });
 
     } catch (error) {
@@ -2838,7 +2865,7 @@ class BookingController {
         });
       }
       
-      if (/^(Refund|Cancellation fee) /.test(String(error.message))) {
+      if (/^(Refund|Cancellation fee|Only a pending booking) /.test(String(error.message))) {
         return res.status(400).json({ success: false, message: error.message });
       }
 

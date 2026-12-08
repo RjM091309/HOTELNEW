@@ -717,6 +717,7 @@ function viewGroupBilling(groupId) {
             }
 
             $('#confNumber').text(`${data.invoiceNumber}`);
+            $('#billingReceiptId').text(data.invoiceNumber || '');   // the title bar said "#N/A" next to the receipt's own number
             $('#GroupName').text(data.GroupName);
             $('#invoiceDate').text(new Date().toLocaleDateString());
 
@@ -981,7 +982,11 @@ $(document).on('click', '#groupConfirmPaymentButton', function () {
                 contentType: 'application/json',
                 data: JSON.stringify(paymentData),
                 success: function (response) {
-                    Swal.fire('Payment Successful!', 'The payment has been processed successfully.', 'success')
+                    // the server records at most what the group owes: say what was recorded (and what was not)
+                    const applied = Number(response && response.applied) || 0;
+                    Swal.fire(applied > 0 ? 'Payment Successful!' : 'Nothing recorded',
+                        (response && response.message) || 'The payment has been processed successfully.',
+                        applied > 0 ? 'success' : 'info')
                         .then(() => {
                             $('#group_modal-payment').modal('hide');
                             location.reload();
@@ -989,7 +994,8 @@ $(document).on('click', '#groupConfirmPaymentButton', function () {
                 },
                 error: function (error) {
                     console.error("Payment Error:", error);
-                    Swal.fire('Payment Failed', 'Payment failed. Please try again.', 'error');
+                    const msg = error && error.responseJSON && error.responseJSON.message;
+                    Swal.fire('Payment Failed', msg || 'Payment failed. Please try again.', 'error');
                 }
             });
         }
@@ -1194,7 +1200,9 @@ function computeEditGroupTotal() {
         const sortedPrices = [...prices].sort((a, b) => b - a); // Sort descending (highest first)
         const seniorPwdPrices = sortedPrices.slice(0, seniorPwdRoomCount); // Get top N most expensive rooms
         const seniorPwdRoomChargesPerNight = seniorPwdPrices.reduce((sum, price) => sum + price, 0);
-        const seniorPwdRoomCharges = seniorPwdRoomChargesPerNight * nights; // Total charges for Senior/PWD rooms
+        // (the group's nights: "nights" is not defined here, so a group with a Senior/PWD discount stopped the whole total
+        // with an error and Update saved the discount as 0)
+        const seniorPwdRoomCharges = seniorPwdRoomChargesPerNight * mainNights; // Total charges for Senior/PWD rooms
         const discountDecimal = discountPercent / 100; // Convert percentage to decimal
         seniorPwdDiscountAmount = seniorPwdRoomCharges * discountDecimal; // Apply only to Senior/PWD room charges
 
@@ -1402,6 +1410,8 @@ function populateEditGroupForm(booking) {
         // the form carries each room's own price per night (not the bill's charges, 0 for every non-main room under Master billing)
         if (ownPrices.every((p) => p > 0)) $('#editGroupSelectedRoomPrices').val(ownPrices.join('|'));
     }
+    // an emptied price box goes back to these (see editGroupSavedPrices in edit_group_booking.ejs)
+    if (typeof window.rememberEditGroupSavedPrices === 'function') window.rememberEditGroupSavedPrices();
     // an older server sends no own prices: take them from the group's bill (see edit_group_booking.ejs)
     if (typeof window.seedEditGroupPricesFromBill === 'function') window.seedEditGroupPricesFromBill(booking);
 
@@ -1499,8 +1509,9 @@ function populateEditGroupForm(booking) {
     const isContractedRate = booking.isContractedRate === 1 || booking.isContractedRate === '1' || booking.isContractedRate === true;
     $('#editGroupIncludeContractedRate').prop('checked', isContractedRate);
 
-    // Set late checkout fee
+    // Set late checkout fee (the saved one is kept when the window opens - see calculateEditGroupLateCheckoutFee)
     const lateCheckoutFee = parseFloat(booking.lateCheckoutFee) || 0;
+    window.editGroupSavedLateFee = (booking.lateCheckoutFee === null || booking.lateCheckoutFee === undefined || booking.lateCheckoutFee === '') ? null : lateCheckoutFee;
     $('#editGroupLateCheckoutFee').val(lateCheckoutFee);
     $('#editGroupLateCheckoutFeeInput').val(lateCheckoutFee);
     

@@ -291,6 +291,7 @@
                              <div class="form-group">
                                  <label class="form-label">Paid Amount</label>
                                  <input class="form-control" type="text" inputmode="decimal" autocomplete="off" maxlength="13" id="edit_paidAmount" name="paidAmount" placeholder="Enter paid amount" onblur="formatEditPaidAmount(this)">
+                                 <div id="edit_paidLowNote" class="small" style="display:none;color:#ef4444;margin-top:2px;"></div>
                              </div>
                          </div>
                         
@@ -649,6 +650,8 @@
 #modal-editbooking #edit_paidAmount::-webkit-outer-spin-button,
 #modal-editbooking #edit_paidAmount::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
 #modal-editbooking #edit_paidAmount { -moz-appearance: textfield; appearance: textfield; }
+/* Paid Amount typed below what is already paid (see #edit_paidLowNote) */
+#modal-editbooking #edit_paidAmount.is-invalid { border-color: #dc3545 !important; box-shadow: 0 0 0 .15rem rgba(220, 53, 69, .25) !important; }
 #modal-editbooking #edit_computedPaidAmount {
     color: #28a745 !important; /* Green color */
     font-weight: bold;
@@ -1548,6 +1551,12 @@ $(document).ready(function() {
 
         const bookingId = $('#edit_bookingId').val();
 
+        if ($('#edit_paidLowNote').is(':visible')) {
+            Swal.fire({ icon: 'warning', title: 'Paid Amount too low', text: $('#edit_paidLowNote').text() })
+                .then(() => $('#edit_paidAmount').trigger('focus'));
+            return;
+        }
+
         // The passenger count is required whenever Pick-up or Drop-off is checked; flight numbers are optional
         const editIncludePickup = $('#edit_includePickup').is(':checked');
         const editIncludeDropoff = $('#edit_includeDropoff').is(':checked');
@@ -2421,6 +2430,15 @@ function computeEditTotal() {
         }
     }
     
+    // Paid can't go below what is already on record: an edit never takes a payment back (giving money back is a Refund in
+    // the Payment window), so the lower amount was dropped on save while the bill took the form's 'partial'/'unpaid'.
+    const recordedPaid = Number($('#edit_paidAmount').data('recordedPaid')) || 0;
+    const paidLow = recordedPaid > 0.005 && paidAmount < recordedPaid - 0.005;
+    $('#edit_paidLowNote').text(paidLow
+        ? 'Already paid ₱' + recordedPaid.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' - can\'t go lower. To give money back, use Refund in Payment.'
+        : '').toggle(paidLow);
+    $('#edit_paidAmount').toggleClass('is-invalid', paidLow);
+
     // Calculate balance (total - paid amount)
     const balance = finalBalance - paidAmount;
     // (read on save: paid above this total is refunded or kept as credit - see public/js/booking/overpay_refund.js)
@@ -2525,6 +2543,7 @@ function populateEditForm(booking) {
         $g.val(g);
     })();
     $('#edit_paidAmount').val(booking.paidAmount != null && booking.paidAmount !== '' ? editPaidFmt(editPaidNum(booking.paidAmount)) : '');
+    $('#edit_paidAmount').data('recordedPaid', editPaidNum(booking.paidAmount) || 0);   // the floor for Paid (see computeEditTotal)
     $('#edit_paymentStatus').val(booking.PAYMENT_STATUS || 'UNPAID');
     $('#edit_price').val(booking.price);
     $('#edit_baseprice').val(booking.price);

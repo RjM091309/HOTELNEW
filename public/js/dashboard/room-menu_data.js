@@ -730,8 +730,13 @@ async function applyGroupCancelRules(bookingId) {
     $('#cancelMaxRefund').text(money(max));
     $('#manualRefund').attr('max', max).data('max-refund', max).data('paid-amount', max).val(refund.toFixed(2)).prop('readonly', max <= 0);
     $('#noPaymentNote').hide();
-    $('#refundHelpText').text(max > 0 ? 'Money paid above the new bill. You can change it.' : 'No payment to give back.');
-    $('#feeHelpText').text('Leave 0.00 to just take the room off the bill.');
+    // what each box does, right under it (the limits are checked as staff type: checkCancelAmounts in cancel_booking.js)
+    $('#refundHelpText').text(max > 0 ? 'Money paid above the new bill. You can change it.'
+      : !shared ? 'Locked at 0.00: nothing has been paid yet.'
+      : shared.paid > 0 ? 'Locked at 0.00: the fee keeps this room’s whole price.' : 'Locked at 0.00: the group has not paid anything yet.');
+    $('#feeHelpText').text(shared && fee > 0
+      ? `${money(fee)} of this room's ${money(plan.worth)} stays on the group's bill as the fee.`
+      : 'Leave 0.00 to just take the room off the bill.');
     if (shared) {
       say(`Room ${room.roomNo} of group ${shared.groupName}: the group's bill goes down by ${money(plan.worth - fee)}, to ${money(shared.net - plan.worth + fee)}. Refund: ${money(refund)}.`);
     }
@@ -755,20 +760,14 @@ async function applyGroupCancelRules(bookingId) {
   $('#manualCancellationFee').attr('max', plan.worth);
   const start = figure(0);
   show(start.max, start.refund, 0);
+  // The boxes keep what staff typed: a fee above the room's price, a refund above its limit or below what must be
+  // refunded gets a red line and Confirm stays off (checkCancelAmounts) - they used to be changed without a word.
   $('#manualCancellationFee').off('input change').on('input change', function () {
-    let fee = Math.max(0, parseFloat($(this).val()) || 0);
-    if (fee > plan.worth) { fee = plan.worth; $(this).val(fee.toFixed(2)); }
+    const fee = Math.min(plan.worth, Math.max(0, parseFloat($(this).val()) || 0));
     const next = figure(fee);
     show(next.max, next.refund, fee);
   });
-  $('#manualRefund').off('input change').on('input change', function (e) {
-    const max = parseFloat($(this).attr('max')) || 0;
-    const min = parseFloat($(this).data('min-refund')) || 0;
-    const typed = parseFloat($(this).val()) || 0;
-    if (typed > max) $(this).val(max.toFixed(2));
-    // (checked when done typing) money above the new bill is refunded; to keep it, type it as a fee
-    else if (e.type === 'change' && typed < min) $(this).val(min.toFixed(2));
-  });
+  $('#manualRefund').off('input change');   // (the single-booking handler would turn the refund into a fee)
 }
 window.applyGroupCancelRules = applyGroupCancelRules;
 

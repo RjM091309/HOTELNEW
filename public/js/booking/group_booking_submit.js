@@ -143,6 +143,12 @@ $(document).ready(function () {
     const discount = parseFloat(state.discount) || 0;
     const discountRemarks = state.discountRemarks || '';
     const paidAmount = parseFloat(String($('#groupPaidAmount').val() || '0').replace(/,/g, '')) || 0; // the box shows 11,700.00
+    // Paid Amount above the total: the box keeps what was typed (a red line says so), and the booking is not saved that way
+    if ($('#groupPaidOverNote').is(':visible')) {
+      Swal.fire({ icon: 'warning', title: 'Paid Amount too high', text: $('#groupPaidOverNote').text() });
+      $('#groupPaidAmount').trigger('focus');
+      return;
+    }
 
     // Get individual billing flag (inverted logic - checked = individual, unchecked = consolidated)
     const individualBilling = $('#groupIndividualBilling').is(':checked');
