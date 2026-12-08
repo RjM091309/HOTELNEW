@@ -169,7 +169,7 @@
       expedia: 'EXPEDIA'
     };
     const formatPaymentTypeLabel = (type) => paymentTypeLabels[(type || '').toLowerCase()] || type || '-';
-    const formatPaymentMethodLabel = (method) => paymentMethodLabels[(method || '').toLowerCase()] || method || '-';
+    const formatPaymentMethodLabel = (method) => (String(method || '').toLowerCase() === 'guest_credit' ? 'Guest credit' : (paymentMethodLabels[(method || '').toLowerCase()] || method || '-'));
     const formatPaymentDate = (value) => {
       if (!value) return '-';
       const d = new Date(value);
@@ -274,11 +274,16 @@
           <tbody>
             <% PAYMENTS_LIST.forEach((payment) => {
               const amount = Number(payment.AMOUNT_PAID || 0);
-              const isRefund = payment.PAYMENT_TYPE === 'refund' || amount < 0;
-              const typeLabel = formatPaymentTypeLabel(payment.PAYMENT_TYPE);
+              // guest credit used for a service: money already paid, moved (one row shown, not counted again)
+              const creditMove = String(payment.PAYMENT_METHOD || '').toLowerCase() === 'guest_credit';
+              if (creditMove && amount < 0) return;
+              const isRefund = !creditMove && (payment.PAYMENT_TYPE === 'refund' || amount < 0);
+              const typeLabel = creditMove ? 'Guest credit used' : formatPaymentTypeLabel(payment.PAYMENT_TYPE);
               const remarks = (payment.REMARKS || '').trim();
               const description = remarks ? `${typeLabel} — ${remarks}` : typeLabel;
-              const amountDisplay = isRefund
+              const amountDisplay = creditMove
+                ? `(${formatCurrency(amount)})`
+                : isRefund
                 ? `-${formatCurrency(Math.abs(amount))}`
                 : formatCurrency(amount);
             %>

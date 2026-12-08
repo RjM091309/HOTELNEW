@@ -55,11 +55,10 @@ const OverpayController = {
       const amount = Math.min(asked, info.overpaid);   // never more than was paid above the bill
 
       // a group's refund goes on the main room, like its payments
-      const [bill] = await queryDatabasePromise('SELECT IDNo FROM billing WHERE BOOKING_ID = ? ORDER BY IDNo LIMIT 1', [info.mainBookingId]);
       await queryDatabasePromise(
-        `INSERT INTO payments (BOOKING_ID, BILLING_ID, AMOUNT_PAID, PAYMENT_METHOD, PAYMENT_TYPE, PAYMENT_DATE, ENCODED_BY, REMARKS)
-         VALUES (?, ?, ?, ?, 'refund', NOW(), ?, 'Refund: paid above the bill after an edit')`,
-        [info.mainBookingId, bill ? bill.IDNo : null, -amount, method, userId]);
+        `INSERT INTO payments (BOOKING_ID, AMOUNT_PAID, PAYMENT_METHOD, PAYMENT_TYPE, PAYMENT_DATE, ENCODED_BY, REMARKS)
+         VALUES (?, ?, ?, 'refund', NOW(), ?, 'Refund: paid above the bill after an edit')`,
+        [info.mainBookingId, -amount, method, userId]);
       await ActivityLogModel.log({
         module: 'payment',
         action: 'OVERPAYMENT_REFUND',

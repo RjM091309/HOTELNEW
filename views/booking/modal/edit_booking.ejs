@@ -295,13 +295,28 @@
                              </div>
                          </div>
                         
+                        <!-- how an amount added to Paid Amount here was paid (a downpayment...), same choices as Add Booking -->
+                        <div id="edit_divpaymentMethod" class="col-lg-3">
+                            <div class="form-group">
+                                <label class="form-label">Mode of Payment</label>
+                                <select class="form-select" id="edit_paymentMethod" name="paymentMethod">
+                                    <option value="cash" selected>Cash</option>
+                                    <option value="bank_transfer">Bank transfer</option>
+                                    <option value="credit_card">Credit card</option>
+                                    <option value="korean_bank">Korean bank</option>
+                                    <option value="agoda">Agoda</option>
+                                    <option value="expedia">Expedia</option>
+                                </select>
+                            </div>
+                        </div>
+
                         <div id="edit_divpaymentStatus" class="col-lg-3">
                             <div class="form-group">
                                 <label class="form-label">Payment Status</label>
                                 <input class="form-control" type="text" id="edit_paymentStatus" name="paymentStatus" readonly style="background-color: #2a3135; color: #ffffff;">
                             </div>
                         </div>
-                        
+
                         <div id="edit_divtxtCheckInStatus" class="col-lg-3">
                             <div class="form-group">
                                 <label class="form-label">Check-In Status</label>
@@ -1063,7 +1078,10 @@ $(document).ready(function() {
                     floor: selectedFloor,
                     checkInDate: checkInDate,
                     checkOutDate: checkOutDate,
-                    excludeBookingId: $('#edit_bookingId').val() // Exclude current booking
+                    excludeBookingId: $('#edit_bookingId').val(), // Exclude current booking
+                    // the rooms are checked by the Move room rules with these (Early / Late next to another stay)
+                    checkInStatus: $('#edit_checkInStatus').val() || '',
+                    checkOutStatus: $('#edit_checkOutStatus').val() || ''
                 },
                 success: function (data) {
                     const roomDropdown = $('#edit_addroom');
@@ -1316,7 +1334,7 @@ $(document).ready(function() {
     });
 
     // Booking route change handler
-    $('#edit_bookingRoute').on('change', function () {
+    $('#edit_bookingRoute').on('change', function (e) {
         const isAgency = this.value === 'agency';
         const isBookingChannel = this.value === 'booking-channel';
         $('#edit_agencySelectWrapper').toggle(isAgency);
@@ -1343,6 +1361,13 @@ $(document).ready(function() {
         }
 
         setEditManualPrice(this.value === 'manual_rate' || isBookingChannel);
+        // Manual Price picked by staff: the box starts at 0 (not the previous room rate) and must be typed in before saving
+        $('#edit_price').prop('required', this.value === 'manual_rate');
+        if (this.value === 'manual_rate' && e && e.originalEvent) {
+            $('#edit_price').val('0.00');
+            $('#edit_baseprice').val('0.00');
+            setTimeout(() => $('#edit_price').trigger('focus').trigger('select'), 0);
+        }
         refreshEditRoomRate(true);
     });
 
@@ -1551,6 +1576,14 @@ $(document).ready(function() {
 
         const bookingId = $('#edit_bookingId').val();
 
+        // Manual Price: a price per night has to be typed in (it starts at 0)
+        if ($('#edit_bookingRoute').val() === 'manual_rate'
+            && !(parseFloat(String($('#edit_price').val() || '').replace(/,/g, '')) > 0)) {
+            Swal.fire({ icon: 'warning', title: 'Rate / Per Night required', text: 'Manual Price is selected: type the price per night.' })
+                .then(() => $('#edit_price').trigger('focus'));
+            return;
+        }
+
         if ($('#edit_paidLowNote').is(':visible')) {
             Swal.fire({ icon: 'warning', title: 'Paid Amount too low', text: $('#edit_paidLowNote').text() })
                 .then(() => $('#edit_paidAmount').trigger('focus'));
@@ -1616,6 +1649,8 @@ $(document).ready(function() {
                 ? ($('input[name="edit_agencyPayer"]:checked').val() || 'agency')
                 : null,
             channelBookingId: ($('#edit_channelBookingId').val() || '').trim(),
+            // Mode of Payment of a raised Paid Amount: only when staff picked one ('' = the corrected payment keeps its own)
+            paymentMethod: $('#edit_paymentMethod').data('picked') ? ($('#edit_paymentMethod').val() || '') : '',
             bedCount: $('#edit_bedCount').val(),
             
             // Services
@@ -2551,8 +2586,11 @@ function populateEditForm(booking) {
     $('#edit_guestType').val(booking.guestType);
     $('#edit_guestLevel').val(booking.guestLevel);
     $('#edit_bookingRoute').val(booking.BOOKING_CHANNEL);
+    $('#edit_price').prop('required', booking.BOOKING_CHANNEL === 'manual_rate');
     // every booking opens with the price it was saved with (a price typed in before stays); picking another Room Rate refills it
     setEditManualPrice(true);
+    $('#edit_paymentMethod').val('cash').removeData('picked');   // nothing picked yet in this edit
+    $('#edit_paymentMethod').off('change.picked').on('change.picked', function () { $(this).data('picked', true); });
     $('#edit_checkInStatus').val(booking.CHECK_IN_STATUS);
     
     // Set check-out status - handle null/undefined values
@@ -2940,7 +2978,9 @@ function populateEditRoomSelection(roomId, floorNumber) {
             floor: floorNumber,
             checkInDate: checkInDate,
             checkOutDate: checkOutDate,
-            excludeBookingId: $('#edit_bookingId').val()
+            excludeBookingId: $('#edit_bookingId').val(),
+            checkInStatus: $('#edit_checkInStatus').val() || '',
+            checkOutStatus: $('#edit_checkOutStatus').val() || ''
         })
     })
     .then(response => response.json())

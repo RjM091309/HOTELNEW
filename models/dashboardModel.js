@@ -2,6 +2,7 @@ const { pool, queryDatabase, queryDatabasePromise } = require('../config/databas
 const { notOverdueSql, checkInBlockedBy, listOverdue, listMissed, notifiesProperty, listPastCheckoutTime } = require('../helpers/overdueRooms');
 const { syncPerNightServices } = require('../utils/perNightServices');
 const { followGuest } = require('../helpers/roomOccupancy');
+const { quoteRoomTransfer, addRoomTransferLine } = require('../helpers/roomTransferCharge');
 const axios = require('axios');
 
 class DashboardModel {
@@ -1976,21 +1977,11 @@ class DashboardModel {
         // DATE-BASED availability: a room is a valid transfer target if nothing is
         // booked over the transferred stay -- regardless of its current ROOM_STATUS
         // (a room left "dirty"/"cleaning" after the previous guest is still free for
-        // a future range). Only a genuine maintenance block (ROOM_STATUS = 3) or an
-        // overlapping pending/check-In booking disqualifies it.
+        // a future range). The bookings in the way are checked below by the Move Rooms
+        // rules, the same ones Edit uses, so both offer the same rooms.
         availabilityFilter = `
           AND (r.ROOM_STATUS IS NULL OR r.ROOM_STATUS NOT IN (3, 5))
-          AND ${notOverdueSql('r')}
-          AND NOT EXISTS (
-            SELECT 1 FROM booking bx
-            WHERE bx.ROOM_ID = r.IDNo
-              AND bx.ACTIVE = 1
-              AND bx.BOOKING_STATUS IN ('pending', 'check-In', 'maintenance')
-              AND bx.IDNo <> ?
-              AND bx.CHECK_IN_DATE < ?
-              AND bx.CHECK_OUT_DATE > ?
-          )`;
-        params.push(bookingId, stayEnd, stayStart);
+          AND ${notOverdueSql('r')}`;
       } else {
         // Fallback when the booking's dates are unavailable: strict current status.
         availabilityFilter = `AND r.ROOM_STATUS = 1`;
@@ -2017,13 +2008,16 @@ class DashboardModel {
         LEFT JOIN booking b ON r.IDNo = b.ROOM_ID AND b.ACTIVE = 1 AND b.BOOKING_STATUS = 'check-In'
         WHERE r.ACTIVE = 1
           AND r.IDNo != ?
-          AND r.ROOM_FLOOR IN (3, 4, 5, 6)
           ${availabilityFilter}
           AND r.PROPERTY_ID = ?
         ORDER BY r.ROOM_FLOOR ASC, r.ROOM_NUMBER ASC
       `, [...params, propertyId]);
 
-      return rooms;
+      if (!(stayStart && stayEnd)) return rooms;
+      const fit = await require('./roomMoveModel').checkRoomsFor({
+        bookingId, roomIds: [...new Set(rooms.map((r) => Number(r.ROOM_ID)))], propertyId
+      });
+      return rooms.filter((r) => (fit.get(Number(r.ROOM_ID)) || []).length === 0);
     } catch (error) {
       throw error;
     }
@@ -2068,11 +2062,12 @@ class DashboardModel {
   }
 
   // Room transfer method
-  static async transferRoom(bookingId, oldRoomId, newRoomId, transferDate, userId = null) {
+  // Moves a booking to another room (Dashboard "Transfer room"). The checks read first; the changes are one real
+  // transaction (START TRANSACTION / COMMIT through the pool used to land on different connections).
+  // newRoomPrice: the price of the remaining nights in the new room as confirmed in the transfer window
+  // (helpers/roomTransferCharge.js); the difference becomes its own line. Without it the price stays.
+  static async transferRoom(bookingId, oldRoomId, newRoomId, transferDate, userId = null, propertyId = null, newRoomPrice = null) {
     try {
-      // Start transaction
-      await queryDatabasePromise('START TRANSACTION');
-
       // Get booking details
       const bookingDetails = await queryDatabasePromise(`
         SELECT b.*, r.ROOM_NUMBER as OLD_ROOM_NUMBER, r2.ROOM_NUMBER as NEW_ROOM_NUMBER
@@ -2103,9 +2098,9 @@ class DashboardModel {
       const roomStatus = parseInt(newRoomStatus[0].ROOM_STATUS, 10);
 
       // Availability is DATE-BASED, and must match getAvailableRoomsForTransfer so the
-      // picker and this action never disagree: block only a maintenance room, or a room
-      // with another active pending / check-In / maintenance booking overlapping this
-      // stay. A merely "dirty"/"cleaning" room (status 4) is still a valid future target.
+      // picker and this action never disagree: block only a maintenance / Tenant room, or a
+      // room with another booking in the way by the Move Rooms rules (RoomMoveModel.checkRoomsFor).
+      // A merely "dirty"/"cleaning" room (status 4) is still a valid future target.
       if (roomStatus === 3) {
         throw new Error(`Room ${newRoomStatus[0].ROOM_NUMBER} is under maintenance.`);
       }
@@ -2113,65 +2108,48 @@ class DashboardModel {
         throw new Error(`Room ${newRoomStatus[0].ROOM_NUMBER} is a Tenant room, so a booking cannot be moved there.`);
       }
 
-      const conflictRows = await queryDatabasePromise(`
-        SELECT bx.IDNo
-        FROM booking bx
-        WHERE bx.ROOM_ID = ?
-          AND bx.ACTIVE = 1
-          AND bx.BOOKING_STATUS IN ('pending', 'check-In', 'maintenance')
-          AND bx.IDNo <> ?
-          AND bx.CHECK_IN_DATE < ?
-          AND bx.CHECK_OUT_DATE > ?
-        LIMIT 1
-      `, [newRoomId, bookingId, booking.CHECK_OUT_DATE, booking.CHECK_IN_DATE]);
-
-      if (conflictRows.length > 0) {
-        throw new Error(`Room ${newRoomStatus[0].ROOM_NUMBER} already has a booking during this stay.`);
+      // the bookings in the way: the Move Rooms rules, as in the list above
+      const fit = await require('./roomMoveModel').checkRoomsFor({
+        bookingId, roomIds: [Number(newRoomId)], propertyId: propertyId || booking.PROPERTY_ID
+      });
+      const problems = fit.get(Number(newRoomId)) || [];
+      if (problems.length > 0) {
+        throw new Error(problems[0]);
       }
 
-      // Update booking with new room
-      await queryDatabasePromise(`
-        UPDATE booking 
-        SET ROOM_ID = ?, TRANSFER = 1, TRANSFER_FROM = ?
-        WHERE IDNo = ?
-      `, [newRoomId, oldRoomId, bookingId]);
+      const quote = await quoteRoomTransfer({ bookingId, newRoomId, transferDate, propertyId: propertyId || booking.PROPERTY_ID });
+      if (!quote) throw new Error('Booking or new room not found');
+      if (Number(quote.oldRoomId) !== Number(oldRoomId)) throw new Error('The booking is no longer in that room. Refresh the page.');
+
+      const conn = await pool.promise().getConnection();
+      try {
+        await conn.beginTransaction();
+        const [upd] = await conn.query(
+          `UPDATE booking SET ROOM_ID = ?, TRANSFER = 1, TRANSFER_FROM = ?, EDITED_BY = ?, EDITED_DT = NOW()
+            WHERE IDNo = ? AND ROOM_ID = ? AND ACTIVE = 1`,
+          [newRoomId, oldRoomId, userId, bookingId, oldRoomId]
+        );
+        if (!upd.affectedRows) throw new Error('The booking is no longer in that room. Refresh the page.');
+        await conn.query(
+          `INSERT INTO room_transfer_logs (BOOKING_ID, OLD_ROOM_ID, NEW_ROOM_ID, TRANSFER_DATE, TRANSFERRED_BY)
+           VALUES (?, ?, ?, ?, ?)`,
+          [bookingId, oldRoomId, newRoomId, transferDate, userId]
+        );
+        await addRoomTransferLine(conn, { quote, newPart: newRoomPrice, userId });
+        await conn.commit();
+      } catch (txError) {
+        await conn.rollback();
+        throw txError;
+      } finally {
+        conn.release();
+      }
 
       // A checked-in guest takes the status along: new room Occupied, the room they left Cleaning (dirty), not Available.
       // A reservation that is only moved changes no room. Every change is in the Activity Log.
       await followGuest({ bookingId, fromRoomId: oldRoomId, toRoomId: newRoomId, userId, via: 'Move room · Dashboard' });
 
-      // Insert transfer log
-      try {
-        console.log('Inserting transfer log with data:', {
-          bookingId,
-          oldRoomId,
-          newRoomId,
-          transferDate
-        });
-        
-        await queryDatabasePromise(`
-          INSERT INTO room_transfer_logs 
-          (BOOKING_ID, OLD_ROOM_ID, NEW_ROOM_ID, TRANSFER_DATE, TRANSFERRED_BY)
-          VALUES (?, ?, ?, ?, ?)
-        `, [bookingId, oldRoomId, newRoomId, transferDate, userId]);
-        
-        console.log('Transfer log inserted successfully');
-      } catch (logError) {
-        console.error('Error inserting transfer log:', logError);
-        // Continue with transfer even if logging fails
-      }
-
-      // Commit transaction
-      await queryDatabasePromise('COMMIT');
-
       return true;
     } catch (error) {
-      // Rollback transaction on error
-      try {
-        await queryDatabasePromise('ROLLBACK');
-      } catch (rollbackError) {
-        console.error('Error during rollback:', rollbackError);
-      }
       console.error('Error in transferRoom:', error);
       throw error;
     }
@@ -2213,7 +2191,6 @@ class DashboardModel {
           WHERE r.ACTIVE = 1
             AND r.ROOM_STATUS = 1
             AND r.IDNo != ?
-            AND r.ROOM_FLOOR IN (3, 4, 5, 6)
             AND r.PROPERTY_ID = ?
           ORDER BY r.ROOM_FLOOR ASC, r.ROOM_NUMBER ASC
         `;
@@ -2353,7 +2330,6 @@ class DashboardModel {
           WHERE r.ACTIVE = 1
           AND r.ROOM_STATUS = 1
           AND r.IDNo != ?
-          AND r.ROOM_FLOOR IN (3, 4, 5, 6)
           AND r.PROPERTY_ID = ?
           AND NOT EXISTS (
             SELECT 1 FROM booking b2

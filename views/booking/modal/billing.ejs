@@ -159,6 +159,16 @@
                                                 </div>
                                             </div>
 
+                                            <!-- Money received before any refund (only when something was refunded): Received - Refunded = Total Paid -->
+                                            <div class="summary-row" id="totalReceivedRow" style="display: none;">
+                                                <span class="summary-label">Total Received:</span>
+                                                <span class="summary-value" id="totalReceived">0.00</span>
+                                            </div>
+                                            <!-- Refund Amount (Conditional - only show if there's a refund; already taken off Total Paid below) -->
+                                            <div class="summary-row" id="refundAmountRow" style="display: none;">
+                                                <span class="summary-label" id="refundAmountLabel">Already Refunded:</span>
+                                                <span class="summary-value refund-amount" id="refundAmount">0.00</span>
+                                            </div>
                                             <div class="summary-row" id="paidAmountRow">
                                                 <span class="summary-label" id="paidAmountLabel">Total Paid:</span>
                                                 <span class="summary-value paid-amount" id="totalPaid">0.00</span>
@@ -173,11 +183,6 @@
                                                 <span class="summary-label">Discount:</span>
                                                 <span class="summary-value discount-amount" id="billingDiscountAmount"></span>
                                             </div>
-                                            <!-- Refund Amount (Conditional - only show if there's a refund) -->
-                                            <div class="summary-row" id="refundAmountRow" style="display: none;">
-                                                <span class="summary-label">Refund Amount:</span>
-                                                <span class="summary-value refund-amount" id="refundAmount">0.00</span>
-                                            </div>
                                             <div class="summary-row total-row">
                                                 <span class="summary-label">Total Amount:</span>
                                                 <span class="summary-value total-amount" id="totalPayment">₹0.00</span>
@@ -185,6 +190,11 @@
                                             <div class="summary-row">
                                                 <span class="summary-label">Balance:</span>
                                                 <span class="summary-value balance-amount" id="balanceAmount">₹0.00</span>
+                                            </div>
+                                            <!-- Paid above the bill and not given back yet: the guest's credit (pays the next service, or is refunded) -->
+                                            <div class="summary-row" id="guestCreditRow" style="display: none;">
+                                                <span class="summary-label">Guest Credit (refund due):</span>
+                                                <span class="summary-value" id="guestCreditAmount" style="color:#6a4fb3;font-weight:700;">0.00</span>
                                             </div>
                                         </div>
                                     </div>
@@ -240,7 +250,7 @@
 		} else {
 			window.__billingJsRequested = true;
 			var bookingBillingScript = document.createElement('script');
-			bookingBillingScript.src = '/js/booking/billing.js?v=receipt-credit-10';
+			bookingBillingScript.src = '/js/booking/billing.js?v=refund-summary-1';
 			bookingBillingScript.onload = function() {
 				if (window.embedHotelLogo) {
 					window.embedHotelLogo('#modal-billing .hotel-logo');

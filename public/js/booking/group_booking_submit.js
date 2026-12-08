@@ -208,6 +208,7 @@ $(document).ready(function () {
     const isJoiningGroup = $('#groupJoinExistingGroup').val() === 'true' && existingGroupId;
     
     const ajaxData = {
+      paymentMethod: $('#groupPaymentMethod').val() || 'cash',   // how the money paid now came in
       selectedRooms: $('#groupSelectedRooms').val(),
       selectedRoomPrice: $('#groupSelectedRoomPrices').val(),
       // each room's nights (same order as selectedRooms) when the rooms check out on different days; '' = the whole range

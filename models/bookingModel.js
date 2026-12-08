@@ -16,6 +16,66 @@ function oneBillRoom(billingType, bookingId, mainId, roomCharge) {
 // payment methods the Add Booking form can record for the first payment
 const BOOKING_PAY_METHODS = ['cash', 'bank_transfer', 'credit_card', 'korean_bank', 'agoda', 'expedia'];
 
+// Edit Booking / Edit Group raised the Paid Amount by `delta`: that is a correction of what was typed before, so the
+// booking's LAST room payment takes the new amount (2,000 -> 3,000 stays one payment) instead of a second payment being
+// added. Its Mode of Payment changes only when one was picked in the form (`method` empty = keep it). With no payment
+// yet, a new one is made (cash unless picked). Lowering is not done here: the forms refuse a Paid Amount below what is
+// recorded (money back is a Refund in the Payment window). Every correction goes in the Activity Log.
+async function correctLastPayment(connection, { bookingId, delta, method, userId, date, propertyId }) {
+  const run = (sql, params) => connection.promise().query(sql, params).then(([rows]) => rows);
+  const picked = BOOKING_PAY_METHODS.includes(String(method || '').toLowerCase()) ? String(method).toLowerCase() : null;
+  const amount = Math.round((Number(delta) || 0) * 100) / 100;
+  if (!(amount > 0)) return;
+  const [last] = await run(
+    `SELECT IDNo, AMOUNT_PAID, PAYMENT_METHOD FROM payments
+      WHERE BOOKING_ID = ? AND PAYMENT_TYPE = 'room' AND AMOUNT_PAID > 0 AND PAYMENT_METHOD NOT IN ('credit', 'marker')
+      ORDER BY IDNo DESC LIMIT 1`, [bookingId]);
+  let description;
+  if (last) {
+    const before = Number(last.AMOUNT_PAID) || 0;
+    const after = Math.round((before + amount) * 100) / 100;
+    await run(`UPDATE payments SET AMOUNT_PAID = ?${picked ? ', PAYMENT_METHOD = ?' : ''} WHERE IDNo = ?`,
+      picked ? [after, picked, last.IDNo] : [after, last.IDNo]);
+    description = `Payment corrected in Edit - ₱${before.toFixed(2)} → ₱${after.toFixed(2)}`
+      + (picked && picked !== last.PAYMENT_METHOD ? ` (${last.PAYMENT_METHOD} → ${picked})` : '') + ` · Booking #${bookingId}`;
+  } else {
+    await run(
+      `INSERT INTO payments (BOOKING_ID, AMOUNT_PAID, PAYMENT_METHOD, PAYMENT_TYPE, PAYMENT_DATE, ENCODED_BY)
+       VALUES (?, ?, ?, 'room', ?, ?)`,
+      [bookingId, amount, picked || 'cash', date, userId]);
+    description = `Payment added in Edit - ₱${amount.toFixed(2)} (${picked || 'cash'}) · Booking #${bookingId}`;
+  }
+  await require('./activityLogModel').log({
+    module: 'payment', action: last ? 'PAYMENT_CORRECTED' : 'PAYMENT_ADD', bookingId, userId: Number(userId) || null,
+    propertyId: propertyId || null, description, newData: { delta: amount, method: picked || (last ? last.PAYMENT_METHOD : 'cash') }
+  });
+}
+
+// A service taken off a booking (Edit Booking: Breakfast / Pick-up / Drop-off / Late Check-out unticked).
+// A line that has a payment on record is NOT deleted: it is kept as cancelled (ACTIVE = 0, STATUS 'cancelled') and its
+// payment stays attached to it, so the money is still traceable and shows as the guest's balance / change (charges count
+// only ACTIVE lines, payments all). A line nobody paid for is deleted as before. `whereSql` uses the alias `bs`.
+async function removeBookingServices(connection, whereSql, params, editedBy) {
+  const [rows] = await connection.promise().query(
+    `SELECT bs.IDNo, EXISTS (SELECT 1 FROM payments p WHERE p.BOOKING_SERVICE_ID = bs.IDNo) AS hasPayment
+       FROM booking_service bs
+      WHERE bs.ACTIVE = 1 AND ${whereSql}`,
+    params
+  );
+  const paidIds = rows.filter((r) => Number(r.hasPayment)).map((r) => r.IDNo);
+  const unpaidIds = rows.filter((r) => !Number(r.hasPayment)).map((r) => r.IDNo);
+  if (paidIds.length) {
+    await connection.promise().query(
+      `UPDATE booking_service SET ACTIVE = 0, STATUS = 'cancelled', EDITED_BY = ?, EDITED_DT = NOW() WHERE IDNo IN (?)`,
+      [editedBy || null, paidIds]
+    );
+  }
+  if (unpaidIds.length) {
+    await connection.promise().query('DELETE FROM booking_service WHERE IDNo IN (?)', [unpaidIds]);
+  }
+  return { cancelled: paidIds.length, deleted: unpaidIds.length };
+}
+
 class BookingModel {
 
   // A regular stay checks out at 12 noon. An Early Check-In (CHECK_IN_STATUS = 2)
@@ -1231,6 +1291,13 @@ class BookingModel {
 
         // Per-night services (extra bed): only the nights charged, the unused ones become refundable
         await syncPerNightServices(ids, connection);
+
+        // A room of a one-bill (Master) group: the main room's ROOM_CHARGE carries every room's price x nights. The nights
+        // were just cut for the rooms checking out, so the main charge follows them - else an early check-out of the MAIN
+        // room alone cut every other room's nights off the bill, and one of another room took nothing off.
+        for (const id of ids) {
+          await syncMasterRoomCharge(id, connection);
+        }
       }
 
       // Remove discount from billing and payments if applyDiscount is false (early checkout without discount)
@@ -1315,12 +1382,12 @@ class BookingModel {
 
           // Insert negative payment row
           const refundSql = billingId
-            ? `INSERT INTO payments (BOOKING_ID, BILLING_ID, AMOUNT_PAID, PAYMENT_METHOD, PAYMENT_TYPE, PAYMENT_DATE, ENCODED_BY, REMARKS)
-               VALUES (?, ?, ?, 'cash', 'refund', NOW(), ?, 'Checkout refund')`
+            ? `INSERT INTO payments (BOOKING_ID, AMOUNT_PAID, PAYMENT_METHOD, PAYMENT_TYPE, PAYMENT_DATE, ENCODED_BY, REMARKS)
+               VALUES (?, ?, 'cash', 'refund', NOW(), ?, 'Checkout refund')`
             : `INSERT INTO payments (BOOKING_ID, AMOUNT_PAID, PAYMENT_METHOD, PAYMENT_TYPE, PAYMENT_DATE, ENCODED_BY, REMARKS)
                VALUES (?, ?, 'cash', 'refund', NOW(), ?, 'Checkout refund')`;
           const refundParams = billingId
-            ? [r.bookingId, billingId, -toRefund, encodedBy || 'system']
+            ? [r.bookingId, -toRefund, encodedBy || 'system']
             : [r.bookingId, -toRefund, encodedBy || 'system'];
           await new Promise((resolve, reject) => {
             connection.query(refundSql, refundParams, (err, res) => (err ? reject(err) : resolve(res)));
@@ -1587,7 +1654,7 @@ class BookingModel {
               COALESCE((
                   SELECT SUM(p.AMOUNT_PAID) 
                   FROM payments p 
-                  WHERE p.BILLING_ID = bill.IDNo
+                  WHERE p.BOOKING_ID = b.IDNo AND p.PAYMENT_TYPE IN ('room', 'refund', 'cancellation_fee')
               ), 0) +
               COALESCE((
                   SELECT SUM(p2.AMOUNT_PAID) 
@@ -2432,11 +2499,11 @@ class BookingModel {
           const amountPaid = (billing.ROOM_CHARGE * billing.QTY) - (parseFloat(billing.RESERVATION_FEE) || 0) - (parseFloat(billing.DISCOUNT_AMOUNT) || 0);
 
           const insertPaymentQuery = `
-            INSERT INTO payments (BOOKING_ID, BILLING_ID, AMOUNT_PAID, PAYMENT_METHOD, PAYMENT_TYPE, PAYMENT_DATE, ENCODED_BY)
-            VALUES (?, ?, ?, ?, 'room', NOW(), ?)
+            INSERT INTO payments (BOOKING_ID, AMOUNT_PAID, PAYMENT_METHOD, PAYMENT_TYPE, PAYMENT_DATE, ENCODED_BY)
+            VALUES (?, ?, ?, 'room', NOW(), ?)
           `;
           await new Promise((resolve, reject) => {
-            connection.query(insertPaymentQuery, [bookingId, billing.IDNo, amountPaid, payMethod, encodedBy], (err) => {
+            connection.query(insertPaymentQuery, [bookingId, amountPaid, payMethod, encodedBy], (err) => {
               if (err) reject(err);
               else resolve();
             });
@@ -2598,6 +2665,7 @@ class BookingModel {
               FROM booking_service bs
               WHERE bs.BOOKING_ID = ? 
                 AND bs.SERVICE_ID = -1 
+                AND bs.ACTIVE = 1
                 AND bs.STATUS != 'paid'
                 AND bs.CUSTOM_NAME = ?
               ORDER BY bs.IDNo DESC
@@ -2706,7 +2774,7 @@ class BookingModel {
                    COALESCE(s.SERVICE_COST, bs.TOTAL_COST / NULLIF(bs.QTY, 0)) as SERVICE_COST
             FROM booking_service bs
             LEFT JOIN services s ON bs.SERVICE_ID = s.IDNo
-            WHERE bs.BOOKING_ID = ? AND bs.SERVICE_ID = ? AND bs.STATUS != 'paid'
+            WHERE bs.BOOKING_ID = ? AND bs.SERVICE_ID = ? AND bs.ACTIVE = 1 AND bs.STATUS != 'paid'
             ORDER BY bs.IDNo DESC
           `;
 
@@ -2838,121 +2906,68 @@ class BookingModel {
   // Get unpaid balance for a booking
   static async getUnpaidBalance(bookingId) {
     try {
+      // Same formula as the booking list's BALANCE column, so the two never disagree:
+      //   ROOM_CHARGE x QTY + active services + active extensions + cancellation penalty
+      //   - reservation fee - discount - payments
+      // where payments leave out the reservation fee and discount rows (already taken off through billing),
+      // the security deposit, and credit/marker not yet settled. Each payment is counted once.
+      // Lines are not floored at 0: a negative room-transfer line (a cheaper room) lowers the balance.
+      // total_unpaid_balance stays >= 0 for the callers; change_due is what the hotel owes back.
       const query = `
-        SELECT 
-          -- Room Charge with remaining balance (considering partial payments, reservation fee, and discount)
-          COALESCE((
-              SELECT 
-                  (b.ROOM_CHARGE * b.QTY - COALESCE(b.RESERVATION_FEE, 0) - COALESCE(b.DISCOUNT_AMOUNT, 0)) 
-                  - COALESCE((
-                      SELECT SUM(p.AMOUNT_PAID) 
-                      FROM payments p 
-                      WHERE p.BOOKING_ID = b.BOOKING_ID 
-                      AND p.PAYMENT_TYPE != 'discount'
-                  ), 0)
-              FROM billing b
-              WHERE b.BOOKING_ID = ?
-          ), 0) AS room_charge_unpaid,
-
-          -- Extension Charges with remaining balance (considering partial payments)
-          COALESCE((
-              SELECT SUM(GREATEST(0, be.COST * be.QTY - COALESCE((
-                  SELECT SUM(p.AMOUNT_PAID) 
-                  FROM payments p 
-                  WHERE p.BOOKING_EXTENSION_ID = be.IDNo
-                  AND p.PAYMENT_TYPE = 'extended'
-              ), 0)))
-              FROM booking_extension be
-              WHERE be.BOOKING_ID = ? AND be.ACTIVE = 1
-          ), 0) AS extension_charge_unpaid,
-
-          -- Service Charges with remaining balance (considering partial payments)
-          COALESCE((
-              SELECT SUM(GREATEST(0, bs.TOTAL_COST - COALESCE((
-                  SELECT SUM(p.AMOUNT_PAID) 
-                  FROM payments p 
-                  WHERE p.BOOKING_SERVICE_ID = bs.IDNo
-                  AND p.PAYMENT_TYPE = 'service'
-              ), 0)))
-              FROM booking_service bs
-              WHERE bs.BOOKING_ID = ? AND bs.ACTIVE = 1
-          ), 0) AS service_unpaid,
-
-          -- Reservation Fee (always applied to reduce balance)
-          COALESCE((
-              SELECT b.RESERVATION_FEE
-              FROM billing b
-              WHERE b.BOOKING_ID = ?
-          ), 0) AS reservation_fee,
-
-          -- Discount Amount (always applied to reduce balance)
-          COALESCE((
-              SELECT b.DISCOUNT_AMOUNT
-              FROM billing b
-              WHERE b.BOOKING_ID = ?
-          ), 0) AS discount_amount,
-
-          -- Discount Applied flag (0 = Discount, 1 = Discount Applied)
-          COALESCE((
-              SELECT b.DISCOUNT_APPLIED
-              FROM billing b
-              WHERE b.BOOKING_ID = ?
-          ), 0) AS discount_applied,
-
-          -- Total Outstanding Balance (considering all partial payments)
-          (
-              COALESCE((
-                  SELECT 
-                      GREATEST(0, (b.ROOM_CHARGE * b.QTY - COALESCE(b.RESERVATION_FEE, 0) - COALESCE(b.DISCOUNT_AMOUNT, 0)) - COALESCE((
-                          SELECT SUM(p.AMOUNT_PAID) 
-                          FROM payments p 
-                          WHERE p.BOOKING_ID = b.BOOKING_ID 
-                          AND p.PAYMENT_TYPE NOT IN ('discount', 'security_deposit_refund')
-                      ), 0))
-                  FROM billing b
-                  WHERE b.BOOKING_ID = ?
-              ), 0)
-              +
-              COALESCE((
-                  SELECT SUM(GREATEST(0, be.COST * be.QTY - COALESCE((
-                      SELECT SUM(p.AMOUNT_PAID) 
-                      FROM payments p 
-                      WHERE p.BOOKING_EXTENSION_ID = be.IDNo
-                      AND p.PAYMENT_TYPE = 'extended'
-                  ), 0)))
-                  FROM booking_extension be
-                  WHERE be.BOOKING_ID = ? AND be.ACTIVE = 1
-              ), 0)
-              +
-              COALESCE((
-                  SELECT SUM(GREATEST(0, bs.TOTAL_COST - COALESCE((
-                      SELECT SUM(p.AMOUNT_PAID) 
-                      FROM payments p 
-                      WHERE p.BOOKING_SERVICE_ID = bs.IDNo
-                      AND p.PAYMENT_TYPE = 'service'
-                  ), 0)))
-                  FROM booking_service bs
-                  WHERE bs.BOOKING_ID = ? AND bs.ACTIVE = 1
-              ), 0)
-          ) AS total_unpaid_balance,
-          COALESCE((
-            SELECT b.REMARKS FROM billing b WHERE b.BOOKING_ID = ?
-          ), '') AS discount_remarks
+        SELECT
+          COALESCE(bill.ROOM_CHARGE * bill.QTY, 0) AS room_total,
+          COALESCE(bill.RESERVATION_FEE, 0) AS reservation_fee,
+          COALESCE(bill.DISCOUNT_AMOUNT, 0) AS discount_amount,
+          COALESCE(bill.DISCOUNT_APPLIED, 0) AS discount_applied,
+          COALESCE(bill.CANCELLATION_PENALTY, 0) AS cancellation_penalty,
+          COALESCE(bill.REMARKS, '') AS discount_remarks,
+          COALESCE((SELECT SUM(bs.TOTAL_COST) FROM booking_service bs
+                     WHERE bs.BOOKING_ID = b.IDNo AND bs.ACTIVE = 1), 0) AS service_total,
+          COALESCE((SELECT SUM(be.COST * be.QTY) FROM booking_extension be
+                     WHERE be.BOOKING_ID = b.IDNo AND be.ACTIVE = 1), 0) AS extension_total,
+          COALESCE((SELECT SUM(p.AMOUNT_PAID) FROM payments p
+                     JOIN booking_service bs ON bs.IDNo = p.BOOKING_SERVICE_ID AND bs.ACTIVE = 1
+                     WHERE p.BOOKING_ID = b.IDNo
+                       AND NOT (p.PAYMENT_METHOD IN ('credit', 'marker') AND p.SETTLED_DATE IS NULL)), 0) AS service_paid,
+          COALESCE((SELECT SUM(p.AMOUNT_PAID) FROM payments p
+                     JOIN booking_extension be ON be.IDNo = p.BOOKING_EXTENSION_ID AND be.ACTIVE = 1
+                     WHERE p.BOOKING_ID = b.IDNo
+                       AND NOT (p.PAYMENT_METHOD IN ('credit', 'marker') AND p.SETTLED_DATE IS NULL)), 0) AS extension_paid,
+          COALESCE((SELECT SUM(p.AMOUNT_PAID) FROM payments p
+                     WHERE p.BOOKING_ID = b.IDNo
+                       AND p.PAYMENT_TYPE NOT IN ('reservation_fee', 'discount', 'security_deposit', 'security_deposit_refund')
+                       AND NOT (p.PAYMENT_METHOD IN ('credit', 'marker') AND p.SETTLED_DATE IS NULL)), 0) AS all_paid
+        FROM booking b
+        LEFT JOIN billing bill ON bill.BOOKING_ID = b.IDNo
+        WHERE b.IDNo = ?
+        LIMIT 1
       `;
-      
-      // Ensure param count matches query
-      const results = await queryDatabasePromise(query, [
-        bookingId, // room_charge_unpaid
-        bookingId, // extension_charge_unpaid
-        bookingId, // service_unpaid
-        bookingId, // reservation_fee
-        bookingId, // discount_amount
-        bookingId, // discount_applied
-        bookingId, // total_unpaid_balance (room)
-        bookingId, // total_unpaid_balance (extension)
-        bookingId, // total_unpaid_balance (service)
-        bookingId  // discount_remarks
-      ]);
+      const rows = await queryDatabasePromise(query, [bookingId]);
+      const r = rows[0] || {};
+      const num = (v) => parseFloat(v) || 0;
+      const round2 = (v) => Math.round(v * 100) / 100;
+
+      const serviceUnpaid = round2(num(r.service_total) - num(r.service_paid));
+      const extensionUnpaid = round2(num(r.extension_total) - num(r.extension_paid));
+      const net = round2(
+        num(r.room_total) + num(r.service_total) + num(r.extension_total) + num(r.cancellation_penalty)
+        - num(r.reservation_fee) - num(r.discount_amount) - num(r.all_paid)
+      );
+      // Whatever of the net is not on a service or an extension line is the room's share
+      // (room payments, plus any payment not tied to a line).
+      const roomUnpaid = round2(net - serviceUnpaid - extensionUnpaid);
+
+      const results = [{
+        room_charge_unpaid: roomUnpaid,
+        extension_charge_unpaid: extensionUnpaid,
+        service_unpaid: serviceUnpaid,
+        reservation_fee: num(r.reservation_fee),
+        discount_amount: num(r.discount_amount),
+        discount_applied: num(r.discount_applied),
+        total_unpaid_balance: Math.max(0, net),
+        change_due: net < 0 ? round2(-net) : 0,
+        discount_remarks: r.discount_remarks || ''
+      }];
 
       const balanceData = results.length > 0 ? results[0] : {
         room_charge_unpaid: 0,
@@ -2967,13 +2982,17 @@ class BookingModel {
       const master = await getMasterGroupMates(bookingId);
       if (master.mates.length) {
         const mateRows = await queryDatabasePromise(
-          `SELECT COALESCE(SUM(GREATEST(0, bs.TOTAL_COST - COALESCE((SELECT SUM(p.AMOUNT_PAID) FROM payments p WHERE p.BOOKING_SERVICE_ID = bs.IDNo AND p.PAYMENT_TYPE = 'service'), 0))), 0) AS u
+          `SELECT COALESCE(SUM(bs.TOTAL_COST - COALESCE((SELECT SUM(p.AMOUNT_PAID) FROM payments p
+                     WHERE p.BOOKING_SERVICE_ID = bs.IDNo
+                       AND NOT (p.PAYMENT_METHOD IN ('credit', 'marker') AND p.SETTLED_DATE IS NULL)), 0)), 0) AS u
              FROM booking_service bs WHERE bs.BOOKING_ID IN (?) AND bs.ACTIVE = 1`,
           [master.mates.map((x) => x.id)]
         );
-        const extra = parseFloat(mateRows[0] && mateRows[0].u) || 0;
-        balanceData.service_unpaid = (parseFloat(balanceData.service_unpaid) || 0) + extra;
-        balanceData.total_unpaid_balance = (parseFloat(balanceData.total_unpaid_balance) || 0) + extra;
+        const extra = round2(parseFloat(mateRows[0] && mateRows[0].u) || 0);
+        const groupNet = round2(net + extra);
+        balanceData.service_unpaid = round2(serviceUnpaid + extra);
+        balanceData.total_unpaid_balance = Math.max(0, groupNet);
+        balanceData.change_due = groupNet < 0 ? round2(-groupNet) : 0;
       }
 
       return balanceData;
@@ -3344,12 +3363,19 @@ class BookingModel {
           (SELECT p.PAYMENT_DATE FROM payments p WHERE p.BOOKING_SERVICE_ID = bs.IDNo AND p.PAYMENT_TYPE = 'service' ORDER BY p.PAYMENT_DATE DESC, p.IDNo DESC LIMIT 1) AS PAID_DT,
           (SELECT p.PAYMENT_METHOD FROM payments p WHERE p.BOOKING_SERVICE_ID = bs.IDNo AND p.PAYMENT_TYPE = 'service' ORDER BY p.PAYMENT_DATE DESC, p.IDNo DESC LIMIT 1) AS PAID_METHOD,
           (SELECT p.REMARKS FROM payments p WHERE p.BOOKING_SERVICE_ID = bs.IDNo AND p.PAYMENT_TYPE = 'service' ORDER BY p.PAYMENT_DATE DESC, p.IDNo DESC LIMIT 1) AS PAID_REMARKS,
-          (SELECT COALESCE(SUM(p2.AMOUNT_PAID), 0) FROM payments p2 WHERE p2.BOOKING_SERVICE_ID = bs.IDNo AND p2.PAYMENT_TYPE = 'service') AS PAID_AMOUNT
+          (SELECT COALESCE(SUM(p2.AMOUNT_PAID), 0) FROM payments p2 WHERE p2.BOOKING_SERVICE_ID = bs.IDNo AND p2.PAYMENT_TYPE = 'service') AS PAID_AMOUNT,
+          bs.REMARKS,
+          (SELECT COALESCE(u.FULLNAME, u.USERNAME) FROM user_info u WHERE u.IDno = bs.ENCODED_BY) AS ENCODED_BY_NAME
         FROM booking_service bs
         LEFT JOIN services s ON bs.SERVICE_ID = s.IDNo
         WHERE bs.BOOKING_ID = ? AND bs.ACTIVE = 1
       `;
       const serviceRows = await queryDatabasePromise(serviceQuery, [bookingId]);
+      // a room transfer line: its details (rooms, price a night before / after, when and who) for the Extra Services list
+      const { transferDetailOf } = require('../helpers/roomTransferCharge');
+      serviceRows.forEach((row) => {
+        if (Number(row.SERVICE_ID) === -1) { const t = transferDetailOf(row); if (t) row.TRANSFER = t; }
+      });
 
       // Get extensions
       const extensionQuery = `
@@ -3406,7 +3432,7 @@ class BookingModel {
           COALESCE((
             SELECT SUM(p.AMOUNT_PAID) 
             FROM payments p 
-            WHERE (p.BILLING_ID = bill.IDNo OR p.BOOKING_ID = b.IDNo) 
+            WHERE p.BOOKING_ID = b.IDNo 
             AND p.PAYMENT_TYPE != 'discount'
           ), 0) as paidAmount
         FROM booking b
@@ -3617,11 +3643,31 @@ class BookingModel {
           const isLateCheckout = serviceId === 72;
           let refundProcessed = false;
 
-          // Prevent deletion of paid services, except Late Checkout (SERVICE_ID = 72)
-          // (a bed saved with no charge counts as settled, but nobody paid it)
-          if (isPaid && !isLateCheckout && Number(totalCost) > 0) {
-            throw new Error('Paid services cannot be removed. Only Late Checkout can be removed even when paid.');
+          // A paid (or part-paid) service can be removed too: the balance is worked out again from the money.
+          //  - paid from the guest's credit (helpers/applyGuestCredit.js): that move is undone (both of its rows go), so the
+          //    credit is the guest's again;
+          //  - paid with real money: the payment stays on record, on the line kept as cancelled (ACTIVE = 0); it now counts
+          //    as money paid above the bill, i.e. the guest's credit / refund due (and pays the next service added).
+          // Late Checkout keeps its own refund below.
+          const q = (sql, args) => new Promise((resolve, reject) => {
+            connection.query(sql, args, (err, rows) => (err ? reject(err) : resolve(rows)));
+          });
+          const removedLines = await q(
+            `SELECT IDNo FROM booking_service WHERE BOOKING_ID = ? AND SERVICE_ID = ? AND ACTIVE = 1${rowOnly}`,
+            [bookingId, serviceId, ...rowParam]);
+          const removedIds = removedLines.map((r) => r.IDNo);
+          if (removedIds.length && !isLateCheckout) {
+            const creditRows = await q(
+              `SELECT REMARKS FROM payments WHERE BOOKING_SERVICE_ID IN (?) AND PAYMENT_METHOD = 'guest_credit'`, [removedIds]);
+            const notes = [...new Set(creditRows.map((r) => r.REMARKS).filter(Boolean))];
+            if (notes.length) {
+              await q(`DELETE FROM payments WHERE BOOKING_ID = ? AND PAYMENT_METHOD = 'guest_credit' AND REMARKS IN (?)`,
+                [bookingId, notes]);
+            }
           }
+          const paidLineIds = removedIds.length
+            ? (await q('SELECT DISTINCT BOOKING_SERVICE_ID AS id FROM payments WHERE BOOKING_SERVICE_ID IN (?)', [removedIds])).map((r) => r.id)
+            : [];
 
           console.log('BookingModel.removeService - userId:', userId, 'removalReason:', removalReason);
 
@@ -3637,6 +3683,10 @@ class BookingModel {
               else resolve();
             });
           });
+          // a removed line that still has money on it is shown as cancelled (its payment stays on record)
+          if (paidLineIds.length && !isLateCheckout) {
+            await q(`UPDATE booking_service SET STATUS = 'cancelled' WHERE IDNo IN (?)`, [paidLineIds]);
+          }
 
           const updateBillingQuery = `
             UPDATE billing
@@ -3700,13 +3750,13 @@ class BookingModel {
 
               // Insert refund payment record (negative amount)
               const refundSql = billingId
-                ? `INSERT INTO payments (BOOKING_ID, BILLING_ID, AMOUNT_PAID, PAYMENT_METHOD, PAYMENT_TYPE, PAYMENT_DATE, ENCODED_BY, REMARKS)
-                   VALUES (?, ?, ?, 'cash', 'refund', NOW(), ?, 'Late Checkout service refund')`
+                ? `INSERT INTO payments (BOOKING_ID, AMOUNT_PAID, PAYMENT_METHOD, PAYMENT_TYPE, PAYMENT_DATE, ENCODED_BY, REMARKS)
+                   VALUES (?, ?, 'cash', 'refund', NOW(), ?, 'Late Checkout service refund')`
                 : `INSERT INTO payments (BOOKING_ID, AMOUNT_PAID, PAYMENT_METHOD, PAYMENT_TYPE, PAYMENT_DATE, ENCODED_BY, REMARKS)
                    VALUES (?, ?, 'cash', 'refund', NOW(), ?, 'Late Checkout service refund')`;
 
               const refundParams = billingId
-                ? [bookingId, billingId, -totalCost, userId || 'system']
+                ? [bookingId, -totalCost, userId || 'system']
                 : [bookingId, -totalCost, userId || 'system'];
 
               await new Promise((resolve, reject) => {
@@ -3867,7 +3917,7 @@ class BookingModel {
 
       // Get actual payments made for this booking
       const paymentsQuery = `
-        SELECT AMOUNT_PAID, PAYMENT_TYPE
+        SELECT AMOUNT_PAID, PAYMENT_TYPE, PAYMENT_METHOD
         FROM payments 
         WHERE BOOKING_ID = ?
       `;
@@ -3876,7 +3926,7 @@ class BookingModel {
       const masterMates = groupAwareRoomAmount !== null ? await getMasterGroupMates(bookingId) : { isMain: false, mates: [] };
       if (masterMates.allMates && masterMates.allMates.length) {
         const matePaid = await queryDatabasePromise(
-          "SELECT AMOUNT_PAID, PAYMENT_TYPE FROM payments WHERE BOOKING_ID IN (?) AND PAYMENT_TYPE IN ('service', 'extended', 'cancellation_fee', 'refund')",
+          "SELECT AMOUNT_PAID, PAYMENT_TYPE, PAYMENT_METHOD FROM payments WHERE BOOKING_ID IN (?) AND PAYMENT_TYPE IN ('service', 'extended', 'cancellation_fee', 'refund')",
           [masterMates.allMates.map((x) => x.id)]
         );
         paymentsData.push(...matePaid);
@@ -3902,7 +3952,8 @@ class BookingModel {
         if (
           payment.PAYMENT_TYPE === 'reservation_fee' ||
           payment.PAYMENT_TYPE === 'discount' ||
-          payment.PAYMENT_TYPE === 'refund'
+          payment.PAYMENT_TYPE === 'refund' ||
+          String(payment.PAYMENT_METHOD || '').toLowerCase() === 'guest_credit'   // money already counted, only moved
         ) {
           return sum;
         }
@@ -4005,7 +4056,10 @@ class BookingModel {
           bs.STATUS,
           bs.PER_NIGHT_PRICE,
           bs.NIGHTS,
-          bs.NIGHTS_OFFSET
+          bs.NIGHTS_OFFSET,
+          bs.REMARKS,
+          bs.ENCODED_DT,
+          (SELECT COALESCE(u.FULLNAME, u.USERNAME) FROM user_info u WHERE u.IDno = bs.ENCODED_BY) AS ENCODED_BY_NAME
         FROM booking_service bs
         LEFT JOIN services s ON bs.SERVICE_ID = s.IDNo
         WHERE bs.ACTIVE = 1 AND bs.BOOKING_ID = ?
@@ -4137,6 +4191,7 @@ class BookingModel {
       const lateCheckoutChargeFromBilling = parseFloat(b.LATE_CHECKOUT_CHARGE) || 0;
 
       // Format services
+      const perNightPriceOf = (service) => (service.PER_NIGHT_PRICE === null || service.PER_NIGHT_PRICE === undefined ? null : parseFloat(service.PER_NIGHT_PRICE));
       const serviceItems = serviceData.filter(service => !isUnpricedBed(service.SERVICE_NAME, service.TOTAL_COST)).map(service => {
         const isLateCheckout = service.SERVICE_ID === 72;
         const isEarlyCheckIn = service.SERVICE_ID === 70;
@@ -4145,7 +4200,8 @@ class BookingModel {
         const catalogCost = parseFloat(service.SERVICE_COST) || 0;
         const qty = parseInt(service.QTY, 10) || 1;
 
-        let basePrice = catalogCost;
+        // the price per unit is what the line was saved at (a price typed in, a changed service price), not today's catalog price
+        let basePrice = (perNightPriceOf(service) === null && totalCost > 0 && qty > 0) ? Math.round((totalCost / qty) * 100) / 100 : catalogCost;
         let subTotal = totalCost;
 
         if (isFlatFee) {
@@ -4175,6 +4231,8 @@ class BookingModel {
           subTotal,
           status: service.STATUS,
           serviceId: service.SERVICE_ID,
+          // a room transfer line: rooms, price a night before / after, when and who (the Guest Bill shows them)
+          transfer: Number(service.SERVICE_ID) === -1 ? require('../helpers/roomTransferCharge').transferDetailOf(service) : null,
           // only the booking's own lines: the check-out window uses this to take off the nights not stayed
           perNight: perNightPrice === null || service.BOOKING_ID ? null
             : { qty, price: perNightPrice, nights: nightsCharged, offset: parseInt(service.NIGHTS_OFFSET, 10) || 0 }
@@ -4664,9 +4722,9 @@ class BookingModel {
 
           await new Promise((resolve, reject) => {
             connection.query(
-              `INSERT INTO payments (BOOKING_ID, BILLING_ID, AMOUNT_PAID, PAYMENT_METHOD, PAYMENT_TYPE, PAYMENT_DATE, ENCODED_BY, REMARKS)
-              VALUES (?, ?, ?, ?, 'room', NOW(), ?, ?)`,
-                                [bookingId, billingId, roomPaymentAmount, paymentMethod, encodedBy, paymentNotes || null],
+              `INSERT INTO payments (BOOKING_ID, AMOUNT_PAID, PAYMENT_METHOD, PAYMENT_TYPE, PAYMENT_DATE, ENCODED_BY, REMARKS)
+              VALUES (?, ?, ?, 'room', NOW(), ?, ?)`,
+                                [bookingId, roomPaymentAmount, paymentMethod, encodedBy, paymentNotes || null],
               (err) => {
                 if (err) reject(err);
                 else resolve();
@@ -4855,9 +4913,9 @@ class BookingModel {
 
           await new Promise((resolve, reject) => {
             connection.query(
-              `INSERT INTO payments (BOOKING_ID, BILLING_ID, AMOUNT_PAID, PAYMENT_METHOD, PAYMENT_TYPE, PAYMENT_DATE, ENCODED_BY, REMARKS)
-              VALUES (?, ?, ?, ?, 'cancellation_fee', NOW(), ?, ?)`,
-              [bookingId, billingId, penaltyPaymentAmount, paymentMethod, encodedBy, paymentNotes],
+              `INSERT INTO payments (BOOKING_ID, AMOUNT_PAID, PAYMENT_METHOD, PAYMENT_TYPE, PAYMENT_DATE, ENCODED_BY, REMARKS)
+              VALUES (?, ?, ?, 'cancellation_fee', NOW(), ?, ?)`,
+              [bookingId, penaltyPaymentAmount, paymentMethod, encodedBy, paymentNotes],
               (err) => {
                 if (err) reject(err);
                 else resolve();
@@ -4875,9 +4933,9 @@ class BookingModel {
           const pay = Math.min(remainingPayment, parseFloat(mp.remainingAmount));
           await new Promise((resolve, reject) => {
             connection.query(
-              `INSERT INTO payments (BOOKING_ID, BILLING_ID, AMOUNT_PAID, PAYMENT_METHOD, PAYMENT_TYPE, PAYMENT_DATE, ENCODED_BY, REMARKS)
-               VALUES (?, ?, ?, ?, 'cancellation_fee', NOW(), ?, ?)`,
-              [mp.BOOKING_ID, mp.billingId, pay, paymentMethod, encodedBy, paymentNotes || 'Paid through the main booking (Master Billing)'],
+              `INSERT INTO payments (BOOKING_ID, AMOUNT_PAID, PAYMENT_METHOD, PAYMENT_TYPE, PAYMENT_DATE, ENCODED_BY, REMARKS)
+               VALUES (?, ?, ?, 'cancellation_fee', NOW(), ?, ?)`,
+              [mp.BOOKING_ID, pay, paymentMethod, encodedBy, paymentNotes || 'Paid through the main booking (Master Billing)'],
               (err) => (err ? reject(err) : resolve())
             );
           });
@@ -4940,7 +4998,7 @@ class BookingModel {
             COALESCE(SUM(p.AMOUNT_PAID), 0) as servicePaid
           FROM booking_service bs
           LEFT JOIN payments p ON p.BOOKING_SERVICE_ID = bs.IDNo AND p.PAYMENT_TYPE = 'service'
-          WHERE bs.BOOKING_ID = ?
+          WHERE bs.BOOKING_ID = ? AND bs.ACTIVE = 1
           GROUP BY bs.IDNo, bs.TOTAL_COST
         `;
         const remainingServiceRows = await new Promise((resolve, reject) => {
@@ -5810,7 +5868,7 @@ class BookingModel {
         LEFT JOIN customer c ON b.CUSTOMER_ID = c.IDNo
         JOIN room r ON b.ROOM_ID = r.IDNo
         LEFT JOIN billing bill ON b.IDNo = bill.BOOKING_ID
-        LEFT JOIN booking_service bs ON b.IDNo = bs.BOOKING_ID
+        LEFT JOIN booking_service bs ON b.IDNo = bs.BOOKING_ID AND bs.ACTIVE = 1
         LEFT JOIN services s ON bs.SERVICE_ID = s.IDNo AND bs.SERVICE_ID != -1 -- Fetch the correct service name (exclude custom services from join)
         WHERE b.GROUP_BOOKING_ID = ? ${propertyId ? 'AND b.PROPERTY_ID = ?' : ''}
         GROUP BY b.IDNo, c.NAME, r.ROOM_NUMBER, b.CHECK_IN_DATE, b.CHECK_OUT_DATE, b.BOOKING_STATUS
@@ -6676,12 +6734,11 @@ class BookingModel {
           }
           // The money already paid on a removed room stays the group's: its payments move to the main room (with their own
           // date, method and who took them) instead of being deleted, so the group's Paid stays right
-          const [[mainBill]] = await connection.promise().query('SELECT IDNo FROM billing WHERE BOOKING_ID = ? ORDER BY IDNo LIMIT 1', [firstBookingId]);
           await connection.promise().query(
-            `UPDATE payments SET BOOKING_ID = ?, BILLING_ID = IF(BILLING_ID IS NULL, NULL, ?), BOOKING_SERVICE_ID = NULL,
+            `UPDATE payments SET BOOKING_ID = ?, BOOKING_SERVICE_ID = NULL,
                     BOOKING_EXTENSION_ID = NULL, ROOM_BOOKING_ID = IF(ROOM_BOOKING_ID IN (?), NULL, ROOM_BOOKING_ID)
               WHERE BOOKING_ID IN (?)`,
-            [firstBookingId, mainBill ? mainBill.IDNo : null, removeBookingIds, removeBookingIds]);
+            [firstBookingId, removeBookingIds, removeBookingIds]);
           // Delete booking services
           const servicePlaceholders = removeBookingIds.map(() => '?').join(',');
           await connection.promise().query(`DELETE FROM booking_service WHERE BOOKING_ID IN (${servicePlaceholders})`, removeBookingIds);
@@ -7200,7 +7257,8 @@ class BookingModel {
             bfPaidQty.set(key, (bfPaidQty.get(key) || 0) + (parseInt(row.QTY, 10) || 0));
             continue;
           }
-          await connection.promise().query('DELETE FROM booking_service WHERE IDNo = ?', [row.IDNo]);
+          // an unpaid line is deleted; one with a part payment on it is kept as cancelled with that payment (no orphan payment)
+          await removeBookingServices(connection, 'bs.IDNo = ?', [row.IDNo], encodedBy);
           bfAddDelta(row.BOOKING_ID, -(parseFloat(row.TOTAL_COST) || 0));
         }
       }
@@ -7215,13 +7273,14 @@ class BookingModel {
             'SELECT IDNo, BOOKING_ID, SERVICE_ID FROM booking_service WHERE BOOKING_ID IN (?) AND SERVICE_ID IN (72, 74, 75, 76, 77)',
             [targetBookingIds])
         : [[]];
-      for (const bookingId of targetBookingIds) {
-        // Delete only form-managed services (72, 74, 75, 76, 77)
-        // 72 = Late Checkout, 74 = Breakfast Adult, 75 = Breakfast Kid, 76 = Pick-up, 77 = Drop-off
-        await connection.promise().query(
-          'DELETE FROM booking_service WHERE BOOKING_ID = ? AND SERVICE_ID IN (72, 74, 75, 76, 77)',
-          [bookingId]
-        );
+      // Take off only form-managed services (72, 74, 75, 76, 77)
+      // 72 = Late Checkout, 74 = Breakfast Adult, 75 = Breakfast Kid, 76 = Pick-up, 77 = Drop-off
+      // A line nobody paid for is deleted; a line with a payment is kept as cancelled (ACTIVE = 0) so the payment never points
+      // at a deleted row. Below, its service payments move to the new line of the same room and service, and a cancelled
+      // line left with no payment at all is then deleted.
+      if (targetBookingIds.length > 0) {
+        await removeBookingServices(connection,
+          'bs.BOOKING_ID IN (?) AND bs.SERVICE_ID IN (72, 74, 75, 76, 77)', [targetBookingIds], encodedBy);
       }
 
       if (targetBookingIds.length > 0) {
@@ -7323,6 +7382,14 @@ class BookingModel {
             await connection.promise().query(
               "UPDATE payments SET BOOKING_SERVICE_ID = ? WHERE BOOKING_SERVICE_ID = ? AND PAYMENT_TYPE = 'service'", [line.IDNo, old.IDNo]);
           }
+        }
+        // a cancelled form line whose payments all moved to the new line has nothing left on it
+        if (oldFormLines.length) {
+          await connection.promise().query(
+            `DELETE FROM booking_service
+              WHERE IDNo IN (?) AND ACTIVE = 0
+                AND NOT EXISTS (SELECT 1 FROM payments p WHERE p.BOOKING_SERVICE_ID = booking_service.IDNo)`,
+            [oldFormLines.map((o) => o.IDNo)]);
         }
         // each form-service line's status follows the money on it (a free line keeps its own status)
         await connection.promise().query(
@@ -7484,13 +7551,10 @@ class BookingModel {
         );
         const toAdd = Math.round((paidAmount - parseFloat(recorded)) * 100) / 100;
         if (toAdd > 0) {
-          const [[mainBill]] = await connection.promise().query(
-            'SELECT IDNo FROM billing WHERE BOOKING_ID = ? ORDER BY IDNo LIMIT 1', [firstBookingId]);
-          await connection.promise().query(
-            `INSERT INTO payments (BOOKING_ID, BILLING_ID, AMOUNT_PAID, PAYMENT_METHOD, PAYMENT_TYPE, PAYMENT_DATE, ENCODED_BY)
-             VALUES (?, ?, ?, 'cash', 'room', ?, ?)`,
-            [firstBookingId, mainBill ? mainBill.IDNo : null, toAdd, date, encodedBy]
-          );
+          // a correction of the group's last payment on the main room (see correctLastPayment), or a first one
+          await correctLastPayment(connection, {
+            bookingId: firstBookingId, delta: toAdd, method: data.paymentMethod, userId: encodedBy, date, propertyId
+          });
         }
       }
 
@@ -7565,12 +7629,11 @@ class BookingModel {
                    
                    if (roomPaymentAmount > 0) {
                      const roomPaymentQuery = `
-                       INSERT INTO payments (BOOKING_ID, BILLING_ID, AMOUNT_PAID, PAYMENT_METHOD, PAYMENT_TYPE, PAYMENT_DATE, ENCODED_BY)
-                       VALUES (?, ?, ?, ?, 'room', ?, ?)
+                       INSERT INTO payments (BOOKING_ID, AMOUNT_PAID, PAYMENT_METHOD, PAYMENT_TYPE, PAYMENT_DATE, ENCODED_BY)
+                       VALUES (?, ?, ?, 'room', ?, ?)
                      `;
                      await connection.promise().query(roomPaymentQuery, [
                        billing.BOOKING_ID,
-                       billing.IDNo,
                        roomPaymentAmount,
                        'cash',
                        date,
@@ -7615,12 +7678,11 @@ class BookingModel {
                      
                      if (roomPaymentAmount > 0) {
                        const roomPaymentQuery = `
-                         INSERT INTO payments (BOOKING_ID, BILLING_ID, AMOUNT_PAID, PAYMENT_METHOD, PAYMENT_TYPE, PAYMENT_DATE, ENCODED_BY)
-                         VALUES (?, ?, ?, ?, 'room', ?, ?)
+                         INSERT INTO payments (BOOKING_ID, AMOUNT_PAID, PAYMENT_METHOD, PAYMENT_TYPE, PAYMENT_DATE, ENCODED_BY)
+                         VALUES (?, ?, ?, 'room', ?, ?)
                        `;
                        await connection.promise().query(roomPaymentQuery, [
                          billing.BOOKING_ID,
-                         billing.IDNo,
                          roomPaymentAmount,
                          'cash',
                          date,
@@ -7666,12 +7728,11 @@ class BookingModel {
                    
                    if (roomPaymentAmount > 0) {
                      const roomPaymentQuery = `
-                       INSERT INTO payments (BOOKING_ID, BILLING_ID, AMOUNT_PAID, PAYMENT_METHOD, PAYMENT_TYPE, PAYMENT_DATE, ENCODED_BY)
-                       VALUES (?, ?, ?, ?, 'room', ?, ?)
+                       INSERT INTO payments (BOOKING_ID, AMOUNT_PAID, PAYMENT_METHOD, PAYMENT_TYPE, PAYMENT_DATE, ENCODED_BY)
+                       VALUES (?, ?, ?, 'room', ?, ?)
                      `;
                      await connection.promise().query(roomPaymentQuery, [
                        billing.BOOKING_ID,
-                       billing.IDNo,
                        roomPaymentAmount,
                        'cash',
                        date,
@@ -8513,7 +8574,7 @@ class BookingModel {
         const serviceQuery = `
           SELECT IDNo, BOOKING_ID, TOTAL_COST 
           FROM booking_service 
-          WHERE BOOKING_ID IN (?) AND STATUS != 'paid'
+          WHERE BOOKING_ID IN (?) AND ACTIVE = 1 AND STATUS != 'paid'
         `;
         const serviceResults = await queryDatabasePromise(serviceQuery, [bookingIDs], connection);
 
@@ -8524,13 +8585,12 @@ class BookingModel {
 
         // Insert payment record for room
         const paymentInsertQuery = `
-          INSERT INTO payments (BOOKING_ID, BILLING_ID, AMOUNT_PAID, PAYMENT_METHOD, PAYMENT_TYPE, PAYMENT_DATE, ENCODED_BY) 
-          VALUES (?, ?, ?, ?, 'room', NOW(), ?)
+          INSERT INTO payments (BOOKING_ID, AMOUNT_PAID, PAYMENT_METHOD, PAYMENT_TYPE, PAYMENT_DATE, ENCODED_BY) 
+          VALUES (?, ?, ?, 'room', NOW(), ?)
         `;
         
         await queryDatabasePromise(paymentInsertQuery, [
           bill.BOOKING_ID, 
-          bill.IDNo, 
           amountToPay, 
           paymentMethod, 
           encodedBy
@@ -9211,7 +9271,7 @@ class BookingModel {
       `SELECT b.IDNo, b.CUSTOMER_ID, b.ROOM_ID, b.CHECK_IN_DATE, b.CHECK_OUT_DATE,
               b.CHECK_IN_STATUS, b.BOOKING_CHANNEL, b.AGENCY_ID,
               c.NAME AS CUSTOMER_NAME,
-              r.ROOM_NUMBER, r.ROOM_STATUS, r.ROOM_MAINTENANCE_STATUS,
+              r.ROOM_NUMBER, r.ROOM_STATUS, r.ROOM_MAINTENANCE_STATUS, r.PROPERTY_ID AS ROOM_PROPERTY_ID,
               a.NAME AS AGENCY_NAME
        FROM booking b
        LEFT JOIN customer c ON c.IDNo = b.CUSTOMER_ID
@@ -9244,15 +9304,20 @@ class BookingModel {
 
     if (!guestName && booking.ROOM_NUMBER) {
       const receiptRows = await queryDatabasePromise(
-        `SELECT RECEIVED_FROM
-         FROM payment_receipt
-         WHERE ROOM_NO = ?
-           AND RECEIVED_FROM IS NOT NULL
-           AND TRIM(RECEIVED_FROM) <> ''
-           AND LOWER(TRIM(RECEIVED_FROM)) <> 'maintenance'
-         ORDER BY RECEIPT_DATE DESC, IDNo DESC
+        // a manual receipt: its money in payments (PAYMENT_TYPE 'receipt'), what is printed on it in payment_receipt;
+        // a room number is only unique inside its property
+        `SELECT pr.RECEIVED_FROM
+         FROM payments p
+         JOIN payment_receipt pr ON pr.PAYMENT_ID = p.IDNo
+         WHERE p.PAYMENT_TYPE = 'receipt'
+           AND pr.ROOM_NO = ?
+           AND p.PROPERTY_ID = ?
+           AND pr.RECEIVED_FROM IS NOT NULL
+           AND TRIM(pr.RECEIVED_FROM) <> ''
+           AND LOWER(TRIM(pr.RECEIVED_FROM)) <> 'maintenance'
+         ORDER BY p.PAYMENT_DATE DESC, p.IDNo DESC
          LIMIT 1`,
-        [String(booking.ROOM_NUMBER)],
+        [String(booking.ROOM_NUMBER), booking.ROOM_PROPERTY_ID],
         connection
       );
       if (receiptRows.length) {
@@ -9998,7 +10063,7 @@ class BookingModel {
 
         (COALESCE((SELECT SUM(p.AMOUNT_PAID) 
                    FROM payments p 
-                   WHERE p.BILLING_ID = bill.IDNo), 0) +
+                   WHERE p.BOOKING_ID = b.IDNo AND p.PAYMENT_TYPE IN ('room', 'refund', 'cancellation_fee')), 0) +
          COALESCE((SELECT SUM(p2.AMOUNT_PAID) 
                    FROM payments p2 
                    WHERE p2.BOOKING_EXTENSION_ID IN (
@@ -10006,7 +10071,7 @@ class BookingModel {
 
         ((COALESCE((SELECT SUM(p.AMOUNT_PAID) 
                     FROM payments p 
-                    WHERE p.BILLING_ID = bill.IDNo), 0) +
+                    WHERE p.BOOKING_ID = b.IDNo AND p.PAYMENT_TYPE IN ('room', 'refund', 'cancellation_fee')), 0) +
           COALESCE((SELECT SUM(p2.AMOUNT_PAID) 
                     FROM payments p2 
                     WHERE p2.BOOKING_EXTENSION_ID IN (
@@ -10032,7 +10097,7 @@ class BookingModel {
           COALESCE(bill.DISCOUNT_AMOUNT, 0)) -
          ((COALESCE((SELECT SUM(p.AMOUNT_PAID) 
                      FROM payments p 
-                     WHERE p.BILLING_ID = bill.IDNo), 0) +
+                     WHERE p.BOOKING_ID = b.IDNo AND p.PAYMENT_TYPE IN ('room', 'refund', 'cancellation_fee')), 0) +
            COALESCE((SELECT SUM(p2.AMOUNT_PAID) 
                      FROM payments p2 
                      WHERE p2.BOOKING_EXTENSION_ID IN (
@@ -10977,7 +11042,7 @@ class BookingModel {
         pickupServiceId, pickupPrice, dropoffServiceId, dropoffPrice,
         flightNumber, dropoffFlightNumber, pickupDate, passengerCount,
         discount, seniorPwdDiscountPercent = 0, lateCheckoutFee, editedBy,
-        channelBookingId, propertyId
+        channelBookingId, propertyId, paymentMethod   // (Mode of Payment of a Paid Amount raised in this edit - see correctLastPayment)
       } = params;
 
       const holdPendingFlag = (holdPending === true || holdPending === 1 || holdPending === '1' || holdPending === 'true') ? 1 : 0;
@@ -11214,10 +11279,7 @@ class BookingModel {
             //     services (SERVICE_ID = 72). A free (0) late check-out still keeps
             //     its line - it's re-created in 4C below.
             if (checkOutStatus != 1) {
-              await connection.promise().query(
-                'DELETE FROM booking_service WHERE BOOKING_ID = ? AND SERVICE_ID = 72',
-                [bookingId]
-              );
+              await removeBookingServices(connection, 'bs.BOOKING_ID = ? AND bs.SERVICE_ID = 72', [bookingId], editedBy);
             }
 
             // 4B. Sync BREAKFAST services with the form.
@@ -11226,47 +11288,29 @@ class BookingModel {
             const adultQtyNum = parseInt(breakfastAdultQty) || 0;
             const kidQtyNum = parseInt(breakfastKidQty) || 0;
             if (adultQtyNum === 0 && kidQtyNum === 0) {
-              await connection.promise().query(
-                `DELETE FROM booking_service 
-                 WHERE BOOKING_ID = ? 
-                   AND SERVICE_ID IN (
-                     SELECT IDNo FROM services 
-                     WHERE SERVICE_NAME LIKE '%Breakfast%'
-                   )`,
-                [bookingId]
-              );
+              await removeBookingServices(connection,
+                `bs.BOOKING_ID = ? AND bs.SERVICE_ID IN (SELECT IDNo FROM services WHERE SERVICE_NAME LIKE '%Breakfast%')`,
+                [bookingId], editedBy);
             }
 
             // 4C. Sync PICK-UP services with the form.
             //     Kapag walang pickupServiceId (checkbox unchecked),
             //     burahin lahat ng pick-up services for this booking.
             if (!pickupServiceId) {
-              await connection.promise().query(
-                `DELETE FROM booking_service 
-                 WHERE BOOKING_ID = ? 
-                   AND SERVICE_ID IN (
-                     SELECT IDNo FROM services 
-                     WHERE LOWER(SERVICE_NAME) LIKE '%pick-up%' 
-                        OR LOWER(SERVICE_NAME) LIKE '%pick up%'
-                   )`,
-                [bookingId]
-              );
+              await removeBookingServices(connection,
+                `bs.BOOKING_ID = ? AND bs.SERVICE_ID IN (SELECT IDNo FROM services
+                   WHERE LOWER(SERVICE_NAME) LIKE '%pick-up%' OR LOWER(SERVICE_NAME) LIKE '%pick up%')`,
+                [bookingId], editedBy);
             }
 
             // 4D. Sync DROPOFF services with the form.
             //     Kapag walang dropoffServiceId (checkbox unchecked),
             //     burahin lahat ng drop-off services for this booking.
             if (!dropoffServiceId) {
-              await connection.promise().query(
-                `DELETE FROM booking_service 
-                 WHERE BOOKING_ID = ? 
-                   AND SERVICE_ID IN (
-                     SELECT IDNo FROM services 
-                     WHERE LOWER(SERVICE_NAME) LIKE '%drop-off%' 
-                        OR LOWER(SERVICE_NAME) LIKE '%drop off%'
-                   )`,
-                [bookingId]
-              );
+              await removeBookingServices(connection,
+                `bs.BOOKING_ID = ? AND bs.SERVICE_ID IN (SELECT IDNo FROM services
+                   WHERE LOWER(SERVICE_NAME) LIKE '%drop-off%' OR LOWER(SERVICE_NAME) LIKE '%drop off%')`,
+                [bookingId], editedBy);
             }
 
             // 5. Insert (or update) services from edit form
@@ -11286,6 +11330,24 @@ class BookingModel {
               existingByServiceId.set(String(row.SERVICE_ID), row.IDNo);
             }
 
+            // A paid line that an earlier edit removed is kept as cancelled (ACTIVE = 0) with its payment on it.
+            // When the same service comes back, that line is brought back instead of adding a new unpaid one,
+            // so the guest is not charged twice. PAID_SUM is what was already paid on it.
+            const [cancelledPaidRows] = await connection.promise().query(
+              `SELECT bs.IDNo, bs.SERVICE_ID,
+                      (SELECT COALESCE(SUM(p.AMOUNT_PAID), 0) FROM payments p WHERE p.BOOKING_SERVICE_ID = bs.IDNo) AS PAID_SUM
+                 FROM booking_service bs
+                WHERE bs.BOOKING_ID = ? AND bs.ACTIVE = 0 AND bs.STATUS = 'cancelled'
+                  AND EXISTS (SELECT 1 FROM payments p WHERE p.BOOKING_SERVICE_ID = bs.IDNo)
+                ORDER BY bs.IDNo DESC`,
+              [bookingId]
+            );
+            const cancelledByServiceId = new Map();
+            for (const row of cancelledPaidRows) {
+              const key = String(row.SERVICE_ID);
+              if (!cancelledByServiceId.has(key)) cancelledByServiceId.set(key, row);
+            }
+
             // Helper para mag-update o mag-queue for insert
             async function upsertService(serviceId, qty, totalCost) {
               // one-bill group room: the form's Payment Status is this room's alone, not the group bill's - a line keeps
@@ -11302,6 +11364,19 @@ class BookingModel {
                    WHERE IDNo = ?`,
                   [qty, totalCost, statusValue, editedBy, editDate, existingId]
                 );
+              } else if (cancelledByServiceId.has(key)) {
+                // Bring back the cancelled paid line (its payment stays on it)
+                const prev = cancelledByServiceId.get(key);
+                cancelledByServiceId.delete(key);
+                const paidEnough = Number(prev.PAID_SUM) >= Number(totalCost) - 0.005;
+                const reStatus = statusValue === 'paid' ? 'paid' : (paidEnough ? 'paid' : 'unpaid');
+                await connection.promise().query(
+                  `UPDATE booking_service
+                   SET ACTIVE = 1, QTY = ?, TOTAL_COST = ?, STATUS = ?, EDITED_BY = ?, EDITED_DT = ?
+                   WHERE IDNo = ?`,
+                  [qty, totalCost, reStatus, editedBy, editDate, prev.IDNo]
+                );
+                existingByServiceId.set(key, prev.IDNo);
               } else {
                 // Queue for INSERT (bagong service)
                 servicesToInsert.push([
@@ -11402,14 +11477,11 @@ class BookingModel {
                 throw new Error(`This room is paid on its group's one bill. Take the payment on the main room${mainRoom && mainRoom.ROOM_NUMBER ? ` (Room ${mainRoom.ROOM_NUMBER})` : ''} instead, and leave Paid Amount as it was.`);
               }
               if (deltaToInsert > 0) {
-                const paymentQuery = `
-                  INSERT INTO payments
-                  (BOOKING_ID, BOOKING_SERVICE_ID, AMOUNT_PAID, PAYMENT_METHOD, PAYMENT_TYPE, PAYMENT_DATE, ENCODED_BY)
-                  VALUES (?, ?, ?, ?, ?, ?, ?)
-                `;
-                await connection.promise().query(paymentQuery, [
-                  bookingId, null, deltaToInsert, 'cash', 'room', editDate, editedBy
-                ]);
+                // A higher Paid Amount in Edit CORRECTS the booking's last payment (a downpayment typed as 2,000 that was
+                // 3,000 becomes 3,000 - one payment, not 2,000 + 1,000); with no payment yet, it is a new one.
+                await correctLastPayment(connection, {
+                  bookingId, delta: deltaToInsert, method: paymentMethod, userId: editedBy, date: editDate, propertyId
+                });
               }
             }
 
@@ -11571,7 +11643,10 @@ class BookingModel {
   // property.
   static async getAvailableRoomsByFloor(params) {
     try {
-      const { floor, checkInDate, checkOutDate, excludeBookingId, propertyId } = params;
+      const { floor, checkInDate, checkOutDate, excludeBookingId, propertyId, checkInStatus, lateCheckout } = params;
+      // Edit Booking (a booking id): the bookings in the way are checked below by the Move Rooms rules - the same ones
+      // the dashboard Move room uses - so both offer the same rooms. Without one, the old date check here.
+      const byMoveRules = !!excludeBookingId;
 
       let query = `
         SELECT
@@ -11591,7 +11666,7 @@ class BookingModel {
         ${propertyId ? 'AND r.PROPERTY_ID = ?' : ''}
         -- not an Out of order (3) or Tenant (5) room: they cannot be booked (the booking's own room stays in the list)
         AND (r.ROOM_STATUS NOT IN (3, 5) OR r.IDNo IN (SELECT bo.ROOM_ID FROM booking bo WHERE bo.IDNo = ? AND bo.ACTIVE = 1))
-        AND (
+        ${byMoveRules ? '' : `AND (
           r.IDNo NOT IN (
             SELECT DISTINCT b.ROOM_ID
             FROM booking b
@@ -11609,22 +11684,28 @@ class BookingModel {
             WHERE b.IDNo = ?
             AND b.ACTIVE = 1
           )
-        )
+        )`}
         ORDER BY r.ROOM_NUMBER ASC
       `;
 
       const queryParams = [floor];
       if (propertyId) queryParams.push(propertyId);
       queryParams.push(excludeBookingId);
-      queryParams.push(checkInDate, checkInDate, checkOutDate, checkOutDate, checkInDate, checkOutDate, excludeBookingId);
-
-      console.log('Executing query:', query);
-      console.log('With parameters:', queryParams);
+      if (!byMoveRules) queryParams.push(checkInDate, checkInDate, checkOutDate, checkOutDate, checkInDate, checkOutDate, excludeBookingId);
 
       const results = await queryDatabasePromise(query, queryParams);
+      if (!byMoveRules || !results.length) return results;
 
-      console.log('Query results:', results);
-      return results;
+      // the booking's own room always stays in the list (Edit warns when it no longer fits)
+      const [own] = await queryDatabasePromise('SELECT ROOM_ID FROM booking WHERE IDNo = ? AND ACTIVE = 1', [excludeBookingId]);
+      const fit = await require('./roomMoveModel').checkRoomsFor({
+        bookingId: excludeBookingId,
+        roomIds: results.map((r) => Number(r.room_id)),
+        propertyId,
+        stay: { inDay: checkInDate, outDay: checkOutDate, checkInStatus, lateCheckout }
+      });
+      return results.filter((r) => (own && Number(own.ROOM_ID) === Number(r.room_id))
+        || (fit.get(Number(r.room_id)) || []).length === 0);
 
     } catch (error) {
       console.error('Error fetching available rooms by floor:', error);
@@ -12365,6 +12446,30 @@ class BookingModel {
         });
       }
 
+      // The rooms of other guests: also by the Move Rooms rules (RoomMoveModel.checkRoomsFor), so Edit Group, Edit Booking,
+      // the dashboard Move room and the calendar Move Rooms offer the same rooms. The group's own rooms always stay
+      // (IS_OWN_ROOM: Edit Group counts only the others as Available, like Move room).
+      if (currentGroupBookingId && filteredRooms.length) {
+        const [groupRows] = await connection.query(
+          `SELECT IDNo, ROOM_ID FROM booking
+            WHERE GROUP_BOOKING_ID = ? AND ACTIVE = 1 AND BOOKING_STATUS NOT IN ('cancelled', 'void', 'no-show')
+            ORDER BY IDNo`,
+          [currentGroupBookingId]);
+        if (groupRows.length) {
+          const own = new Set(groupRows.map((b) => Number(b.ROOM_ID)));
+          const others = filteredRooms.filter((r) => !own.has(Number(r.IDNo))).map((r) => Number(r.IDNo));
+          const fit = await require('./roomMoveModel').checkRoomsFor({
+            bookingId: groupRows[0].IDNo,
+            roomIds: others,
+            propertyId,
+            stay: { inDay: formattedStartDate, outDay: formattedEndDate, checkInStatus, lateCheckout: checkOutStatus }
+          });
+          filteredRooms = filteredRooms
+            .filter((r) => own.has(Number(r.IDNo)) || (fit.get(Number(r.IDNo)) || []).length === 0)
+            .map((r) => ({ ...r, IS_OWN_ROOM: own.has(Number(r.IDNo)) ? 1 : 0 }));
+        }
+      }
+
       if (!filteredRooms.length) {
         return {
           success: false,
@@ -12641,8 +12746,12 @@ class BookingModel {
       seniorPwdDiscountPercent = 0,
       seniorPwdRoomCount = 0,
       existingGroupId = null, // ID of existing group to join
-      propertyId
+      propertyId,
+      paymentMethod
     } = data;
+    // Mode of Payment of the money paid now (Paid Amount / reservation fee) - every peso in says how it came in; same
+    // allow-list as Add Booking, anything else is cash. (Discount lines are not money in and keep their own rows.)
+    const groupPayMethod = BOOKING_PAY_METHODS.includes(String(paymentMethod || '').toLowerCase()) ? String(paymentMethod).toLowerCase() : 'cash';
 
     const holdPendingFlag = (holdPending === true || holdPending === 1 || holdPending === '1' || holdPending === 'true') ? 1 : 0;
 
@@ -13123,7 +13232,7 @@ class BookingModel {
           0.00,
           quantityForBilling,        // QTY should be number of nights
           paymentStatus,
-          'cash',
+          groupPayMethod,
           billingRemarksText,
           encodedBy,
           date,
@@ -13180,7 +13289,7 @@ class BookingModel {
               bookingId,
               null,
               reservationFeeForBilling,
-              'cash',
+              groupPayMethod,
               'reservation_fee',
               date,
               encodedBy
@@ -13203,7 +13312,7 @@ class BookingModel {
               bookingId,
               null,
               reservationFeeForBilling,
-              'cash',
+              groupPayMethod,
               'reservation_fee',
               date,
               encodedBy
@@ -13464,14 +13573,13 @@ class BookingModel {
                
                if (roomPaymentAmount > 0) {
                  const roomPaymentQuery = `
-                   INSERT INTO payments (BOOKING_ID, BILLING_ID, AMOUNT_PAID, PAYMENT_METHOD, PAYMENT_TYPE, PAYMENT_DATE, ENCODED_BY)
-                   VALUES (?, ?, ?, ?, 'room', NOW(), ?)
+                   INSERT INTO payments (BOOKING_ID, AMOUNT_PAID, PAYMENT_METHOD, PAYMENT_TYPE, PAYMENT_DATE, ENCODED_BY)
+                   VALUES (?, ?, ?, 'room', NOW(), ?)
                  `;
                  await connection.promise().query(roomPaymentQuery, [
                    billing.BOOKING_ID,
-                   billing.IDNo,
                    roomPaymentAmount,
-                   'cash',
+                   groupPayMethod,
                    encodedBy
                  ]);
                  
@@ -13513,14 +13621,13 @@ class BookingModel {
                  
                  if (roomPaymentAmount > 0) {
                    const roomPaymentQuery = `
-                     INSERT INTO payments (BOOKING_ID, BILLING_ID, AMOUNT_PAID, PAYMENT_METHOD, PAYMENT_TYPE, PAYMENT_DATE, ENCODED_BY)
-                     VALUES (?, ?, ?, ?, 'room', NOW(), ?)
+                     INSERT INTO payments (BOOKING_ID, AMOUNT_PAID, PAYMENT_METHOD, PAYMENT_TYPE, PAYMENT_DATE, ENCODED_BY)
+                     VALUES (?, ?, ?, 'room', NOW(), ?)
                    `;
                    await connection.promise().query(roomPaymentQuery, [
                      billing.BOOKING_ID,
-                     billing.IDNo,
                      roomPaymentAmount,
-                     'cash',
+                     groupPayMethod,
                      encodedBy
                    ]);
                    
@@ -13562,14 +13669,13 @@ class BookingModel {
                
                if (roomPaymentAmount > 0) {
                  const roomPaymentQuery = `
-                   INSERT INTO payments (BOOKING_ID, BILLING_ID, AMOUNT_PAID, PAYMENT_METHOD, PAYMENT_TYPE, PAYMENT_DATE, ENCODED_BY)
-                   VALUES (?, ?, ?, ?, 'room', NOW(), ?)
+                   INSERT INTO payments (BOOKING_ID, AMOUNT_PAID, PAYMENT_METHOD, PAYMENT_TYPE, PAYMENT_DATE, ENCODED_BY)
+                   VALUES (?, ?, ?, 'room', NOW(), ?)
                  `;
                  await connection.promise().query(roomPaymentQuery, [
                    billing.BOOKING_ID,
-                   billing.IDNo,
                    roomPaymentAmount,
-                   'cash',
+                   groupPayMethod,
                    encodedBy
                  ]);
                  
@@ -13621,7 +13727,7 @@ class BookingModel {
                 service.BOOKING_ID,
                 service.IDNo,
                 servicePaymentAmount,
-                'cash',
+                groupPayMethod,
                 encodedBy
               ]);
               

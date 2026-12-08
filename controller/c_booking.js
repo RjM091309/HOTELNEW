@@ -1,4 +1,5 @@
 const BookingModel = require('../models/bookingModel');
+const { applyGuestCreditToServices } = require('../helpers/applyGuestCredit');
 const GroupRoomPayment = require('../models/groupRoomPaymentModel');
 const { queryDatabasePromise: queryDb } = require('../config/database');
 const { loadPropertyLogoDataUri, loadPropertyInfo } = require('../helpers/propertyBranding');
@@ -1237,8 +1238,18 @@ class BookingController {
         userId: req.user.userId // Use JWT user ID instead of session
       });
 
+      // a guest with a credit (paid above the bill): the new service is paid from it (helpers/applyGuestCredit.js)
+      let creditApplied = 0;
+      try {
+        const credit = await applyGuestCreditToServices({ bookingId, propertyId: req.propertyId, userId: req.user.userId });
+        creditApplied = credit.applied || 0;
+      } catch (creditError) {
+        console.error('Guest credit not applied to the new service:', creditError.message);
+      }
+
       res.json({
         success: true,
+        creditApplied,
         message: 'Booking services saved and billing updated successfully!'
       });
 
@@ -1540,10 +1551,23 @@ class BookingController {
 
       console.log('Remove service - User ID:', req.user?.userId, 'Removal reason:', removalReason);
 
+      // what the removed line had paid (or the credit it gave back) is the guest's credit now: it pays the services still
+      // owing first (helpers/applyGuestCredit.js); what is left shows as refund due
+      let creditApplied = 0;
+      if (!isExtension) {
+        try {
+          const credit = await applyGuestCreditToServices({ bookingId, propertyId: req.propertyId, userId: req.user?.userId });
+          creditApplied = credit.applied || 0;
+        } catch (creditError) {
+          console.error('Guest credit not applied after removing a service:', creditError.message);
+        }
+      }
+
       res.json({
         success: true,
         message: result.message,
-        totalCost: result.totalCost
+        totalCost: result.totalCost,
+        creditApplied
       });
 
     } catch (error) {
@@ -2236,7 +2260,8 @@ class BookingController {
         directReservationFlag,
         lateCheckoutFee = 0,
         isContractedRate,
-        existingGroupId = null // ID of existing group to join (if joining)
+        existingGroupId = null, // ID of existing group to join (if joining)
+        paymentMethod           // Mode of Payment of the money paid now (checked in the model, falls back to cash)
       } = req.body;
 
       // Convert individualBilling checkbox value to boolean (inverted logic)
@@ -2398,6 +2423,7 @@ class BookingController {
         date,
         isDirectReservation: directReservationFlag === 'true',
         existingGroupId: existingGroupId ? parseInt(existingGroupId, 10) : null, // Pass existing group ID if joining
+        paymentMethod,
         propertyId: req.propertyId
       });
 
@@ -2523,7 +2549,8 @@ class BookingController {
         perRoomDiscounts,
         lateCheckoutFee = 0,
         isContractedRate,
-        individualBookingDates = null // Individual booking dates if they differ from main date range
+        individualBookingDates = null, // Individual booking dates if they differ from main date range
+        paymentMethod   // Mode of Payment of an amount added in the edit (checked in the model, falls back to cash)
       } = req.body;
 
       if (!groupBookingId) {
@@ -2619,6 +2646,7 @@ class BookingController {
         isContractedRate: isContractedRate == 1 || isContractedRate === 'true' || isContractedRate === true,
         encodedBy,
         date,
+        paymentMethod,
         propertyId: req.propertyId
       });
 
@@ -4035,7 +4063,8 @@ class BookingController {
         lateCheckoutFee,
         // Frontend already computes paymentStatus (unpaid/partial/paid)
         paymentStatus,
-        channelBookingId
+        channelBookingId,
+        paymentMethod   // Mode of Payment of an amount added in the edit (checked in the model, falls back to cash)
       } = req.body;
 
       const editedBy = req.user.userId; // Use JWT user ID
@@ -4177,6 +4206,7 @@ class BookingController {
         lateCheckoutFee,
         editedBy,
         channelBookingId: String(channelBookingId || '').trim() || null,
+        paymentMethod,
         propertyId: req.propertyId
       });
 
@@ -4215,6 +4245,10 @@ class BookingController {
   static async getAvailableRoomsByFloor(req, res) {
     try {
       const { floor, checkInDate, checkOutDate, excludeBookingId } = req.body;
+      // the form's Check-In status (0 Late, 1 Regular, 2 Early) and Check-Out status (1 = Late); anything else = as saved
+      const pick = (v, allowed) => (allowed.includes(String(v)) ? Number(v) : undefined);
+      const checkInStatus = pick(req.body.checkInStatus, ['0', '1', '2']);
+      const lateCheckout = pick(req.body.checkOutStatus, ['0', '1']);
 
       console.log('getAvailableRoomsByFloor request:', { floor, checkInDate, checkOutDate, excludeBookingId });
 
@@ -4223,12 +4257,18 @@ class BookingController {
           error: 'Floor, check-in date, and check-out date are required'
         });
       }
+      const day = /^\d{4}-\d{2}-\d{2}$/;
+      if (!day.test(String(checkInDate)) || !day.test(String(checkOutDate))) {
+        return res.status(400).json({ error: 'Dates must be YYYY-MM-DD' });
+      }
 
       const availableRooms = await BookingModel.getAvailableRoomsByFloor({
         floor,
         checkInDate,
         checkOutDate,
         excludeBookingId,
+        checkInStatus,
+        lateCheckout,
         propertyId: req.propertyId
       });
 

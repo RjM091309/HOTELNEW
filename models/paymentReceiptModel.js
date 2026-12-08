@@ -1,90 +1,99 @@
-const { queryDatabasePromise } = require('../config/database');
+const { queryDatabasePromise, pool } = require('../config/database');
+
+// A receipt (Payment > Receipt) is two rows, as resto-sanwol keeps money apart from the paper:
+//   payments        - the money: PAYMENT_TYPE = 'receipt', BOOKING_ID NULL, PROPERTY_ID, AMOUNT_PAID, PAYMENT_METHOD,
+//                     PAYMENT_DATE, REMARKS (the purpose), ENCODED_BY. Every peso received is in this one table.
+//   payment_receipt - what is printed on the receipt: PAYMENT_ID (-> payments.IDNo), RECEIPT_NO, ROOM_NO, RECEIVED_FROM,
+//                     RECEIVED_BY, PAYMENT_METHOD_OTHER, SIGNATURE.
+// A receipt's id (in the page and its links) is its payments.IDNo. The column names the Receipt page and the printed
+// receipt use are kept as aliases.
+const RECEIPT_FIELDS = `
+  p.IDNo,
+  pr.RECEIPT_NO,
+  pr.ROOM_NO,
+  p.PAYMENT_DATE AS RECEIPT_DATE,
+  pr.RECEIVED_FROM,
+  p.AMOUNT_PAID,
+  p.PAYMENT_METHOD,
+  pr.PAYMENT_METHOD_OTHER,
+  p.REMARKS AS PURPOSE,
+  pr.RECEIVED_BY,
+  p.ENCODED_BY,
+  p.PAYMENT_DATE AS ENCODED_DT,
+  p.PROPERTY_ID`;
+const FROM_RECEIPTS = `payments p JOIN payment_receipt pr ON pr.PAYMENT_ID = p.IDNo`;
+const IS_RECEIPT = "p.PAYMENT_TYPE = 'receipt'";
 
 class PaymentReceiptModel {
   static async getAll(propertyId) {
     return await queryDatabasePromise(
-      `SELECT
-        pr.IDNo,
-        pr.RECEIPT_NO,
-        pr.ROOM_NO,
-        pr.RECEIPT_DATE,
-        pr.RECEIVED_FROM,
-        pr.AMOUNT_PAID,
-        pr.PAYMENT_METHOD,
-        pr.PAYMENT_METHOD_OTHER,
-        pr.PURPOSE,
-        pr.RECEIVED_BY,
-        pr.ENCODED_BY,
-        pr.ENCODED_DT,
-        pr.EDITED_BY,
-        pr.EDITED_DT,
+      `SELECT ${RECEIPT_FIELDS},
         u.FULLNAME AS ENCODED_BY_NAME
-      FROM payment_receipt pr
-      LEFT JOIN user_info u ON u.IDNo = pr.ENCODED_BY
-      WHERE pr.ACTIVE = 1 AND pr.PROPERTY_ID = ?
-      ORDER BY pr.RECEIPT_DATE DESC, pr.IDNo DESC`,
+      FROM ${FROM_RECEIPTS}
+      LEFT JOIN user_info u ON u.IDNo = p.ENCODED_BY
+      WHERE ${IS_RECEIPT} AND p.PROPERTY_ID = ?
+      ORDER BY p.PAYMENT_DATE DESC, p.IDNo DESC`,
       [propertyId]
     );
   }
 
   static async getById(id, propertyId) {
     const rows = await queryDatabasePromise(
-      `SELECT *
-       FROM payment_receipt
-       WHERE IDNo = ? AND PROPERTY_ID = ? AND ACTIVE = 1`,
+      `SELECT ${RECEIPT_FIELDS}, pr.SIGNATURE
+       FROM ${FROM_RECEIPTS}
+       WHERE p.IDNo = ? AND ${IS_RECEIPT} AND p.PROPERTY_ID = ?`,
       [id, propertyId]
     );
     return rows[0] || null;
   }
 
+  // the money and its receipt are one transaction: never a payment without its receipt, or the other way round
   static async create(data) {
-    const query = `
-      INSERT INTO payment_receipt
-      (RECEIPT_NO, ROOM_NO, RECEIPT_DATE, RECEIVED_FROM, AMOUNT_PAID, PAYMENT_METHOD,
-       PAYMENT_METHOD_OTHER, PURPOSE, RECEIVED_BY, SIGNATURE, ENCODED_BY, ENCODED_DT, ACTIVE, PROPERTY_ID)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)
-    `;
-    const result = await queryDatabasePromise(query, [
-      data.RECEIPT_NO,
-      data.ROOM_NO,
-      data.RECEIPT_DATE,
-      data.RECEIVED_FROM,
-      data.AMOUNT_PAID,
-      data.PAYMENT_METHOD,
-      data.PAYMENT_METHOD_OTHER,
-      data.PURPOSE,
-      data.RECEIVED_BY,
-      data.SIGNATURE || null,
-      data.ENCODED_BY,
-      data.ENCODED_DT,
-      data.PROPERTY_ID
-    ]);
-    return { id: result.insertId, ...data };
+    const conn = await pool.promise().getConnection();
+    try {
+      await conn.beginTransaction();
+      const [paid] = await conn.query(
+        `INSERT INTO payments (BOOKING_ID, PAYMENT_TYPE, PAYMENT_DATE, AMOUNT_PAID, PAYMENT_METHOD, REMARKS, ENCODED_BY, PROPERTY_ID)
+         VALUES (NULL, 'receipt', ?, ?, ?, ?, ?, ?)`,
+        [data.RECEIPT_DATE, data.AMOUNT_PAID, data.PAYMENT_METHOD, data.PURPOSE, data.ENCODED_BY, data.PROPERTY_ID]
+      );
+      await conn.query(
+        `INSERT INTO payment_receipt (PAYMENT_ID, RECEIPT_NO, ROOM_NO, RECEIVED_FROM, RECEIVED_BY, PAYMENT_METHOD_OTHER, SIGNATURE)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        [paid.insertId, data.RECEIPT_NO, data.ROOM_NO, data.RECEIVED_FROM, data.RECEIVED_BY, data.PAYMENT_METHOD_OTHER, data.SIGNATURE || null]
+      );
+      await conn.commit();
+      return { id: paid.insertId, ...data };
+    } catch (error) {
+      await conn.rollback();
+      throw error;
+    } finally {
+      conn.release();
+    }
   }
 
   static async updateReceiptNo(id, receiptNo) {
     return await queryDatabasePromise(
-      `UPDATE payment_receipt SET RECEIPT_NO = ? WHERE IDNo = ? AND ACTIVE = 1`,
+      `UPDATE payment_receipt SET RECEIPT_NO = ? WHERE PAYMENT_ID = ?`,
       [receiptNo, id]
     );
   }
 
+  // one statement updates both rows
   static async update(data) {
     const query = `
-      UPDATE payment_receipt
-      SET RECEIPT_NO = ?,
-          ROOM_NO = ?,
-          RECEIPT_DATE = ?,
-          RECEIVED_FROM = ?,
-          AMOUNT_PAID = ?,
-          PAYMENT_METHOD = ?,
-          PAYMENT_METHOD_OTHER = ?,
-          PURPOSE = ?,
-          RECEIVED_BY = ?,
-          SIGNATURE = ?,
-          EDITED_BY = ?,
-          EDITED_DT = ?
-      WHERE IDNo = ? AND ACTIVE = 1
+      UPDATE ${FROM_RECEIPTS}
+      SET pr.RECEIPT_NO = ?,
+          pr.ROOM_NO = ?,
+          p.PAYMENT_DATE = ?,
+          pr.RECEIVED_FROM = ?,
+          p.AMOUNT_PAID = ?,
+          p.PAYMENT_METHOD = ?,
+          pr.PAYMENT_METHOD_OTHER = ?,
+          p.REMARKS = ?,
+          pr.RECEIVED_BY = ?,
+          pr.SIGNATURE = ?
+      WHERE p.IDNo = ? AND ${IS_RECEIPT} AND p.PROPERTY_ID = ?
     `;
     return await queryDatabasePromise(query, [
       data.RECEIPT_NO,
@@ -97,18 +106,19 @@ class PaymentReceiptModel {
       data.PURPOSE,
       data.RECEIVED_BY,
       data.SIGNATURE || null,
-      data.EDITED_BY,
-      data.EDITED_DT,
-      data.IDNo
+      data.IDNo,
+      data.PROPERTY_ID
     ]);
   }
 
+  // payments has no ACTIVE flag: a deleted receipt is removed (its money row and its receipt row together), as a deleted
+  // booking payment is
   static async delete(id, editedBy, propertyId) {
     return await queryDatabasePromise(
-      `UPDATE payment_receipt
-       SET ACTIVE = 0, EDITED_BY = ?, EDITED_DT = NOW()
-       WHERE IDNo = ? AND PROPERTY_ID = ? AND ACTIVE = 1`,
-      [editedBy, id, propertyId]
+      `DELETE p, pr
+       FROM payments p LEFT JOIN payment_receipt pr ON pr.PAYMENT_ID = p.IDNo
+       WHERE p.IDNo = ? AND ${IS_RECEIPT} AND p.PROPERTY_ID = ?`,
+      [id, propertyId]
     );
   }
 

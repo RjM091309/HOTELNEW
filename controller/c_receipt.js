@@ -38,7 +38,7 @@ function parseReceiptPayload(body) {
     AMOUNT_PAID: Number(body.amountPaid || 0),
     PAYMENT_METHOD: paymentMethod,
     PAYMENT_METHOD_OTHER: paymentMethodOther,
-    PURPOSE: String(body.purpose || '').trim(),
+    PURPOSE: String(body.purpose || '').trim().slice(0, 1000), // payments.REMARKS is VARCHAR(1000)
     RECEIVED_BY: String(body.receivedBy || '').trim(),
     SIGNATURE: cleanSignature(body.signature)
   };
@@ -191,6 +191,7 @@ class ReceiptController {
       payload.RECEIPT_NO = existing.RECEIPT_NO || `${(await ReceiptSettingsModel.getOrCreate(req.propertyId)).RECEIPT_PREFIX || 'RCP'}-${id}`;
       payload.EDITED_BY = req.user?.userId || null;
       payload.EDITED_DT = new Date();
+      payload.PROPERTY_ID = req.propertyId;
 
       if (!payload.ROOM_NO) {
         return res.status(400).json({ success: false, message: 'Room No. is required' });

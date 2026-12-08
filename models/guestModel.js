@@ -184,7 +184,7 @@ class GuestModel {
               COALESCE((
                   SELECT SUM(p.AMOUNT_PAID) 
                   FROM payments p 
-                  WHERE p.BILLING_ID = bill.IDNo
+                  WHERE p.BOOKING_ID = b.IDNo AND p.PAYMENT_TYPE IN ('room', 'refund', 'cancellation_fee')
                     AND NOT (p.PAYMENT_METHOD IN ('credit', 'marker') AND p.SETTLED_DATE IS NULL)
               ), 0) +
               COALESCE((

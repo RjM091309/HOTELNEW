@@ -111,6 +111,16 @@
 		#lockScreenOverlay { position: fixed; inset: 0; opacity: 0; visibility: hidden; pointer-events: none; }
 		.modal:not(.show) { display: none; }
 	</style>
+	<!-- No up/down spinner arrows on number boxes that take money (price, amount, cost, fee, refund, discount, rate): those are typed, and an
+	     arrow only adds or takes 1 peso. Boxes for counts and percents (qty, guests, beds, days, %) keep their arrows. -->
+	<style>
+		input[type="number"]:is([id*="price" i], [id*="amount" i], [id*="amt" i], [id*="cost" i], [id*="fee" i], [id*="refund" i], [id$="rate" i], [name*="price" i], [class*="rate-input"], .pv-rate-row-amount-input)::-webkit-inner-spin-button,
+		input[type="number"]:is([id*="price" i], [id*="amount" i], [id*="amt" i], [id*="cost" i], [id*="fee" i], [id*="refund" i], [id$="rate" i], [name*="price" i], [class*="rate-input"], .pv-rate-row-amount-input)::-webkit-outer-spin-button,
+		input[type="number"][id*="discount" i]:not([id*="percent" i]):not([id*="pct" i])::-webkit-inner-spin-button,
+		input[type="number"][id*="discount" i]:not([id*="percent" i]):not([id*="pct" i])::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+		input[type="number"]:is([id*="price" i], [id*="amount" i], [id*="amt" i], [id*="cost" i], [id*="fee" i], [id*="refund" i], [id$="rate" i], [name*="price" i], [class*="rate-input"], .pv-rate-row-amount-input),
+		input[type="number"][id*="discount" i]:not([id*="percent" i]):not([id*="pct" i]) { -moz-appearance: textfield; appearance: textfield; }
+	</style>
 	<!-- connect to the CDNs the pages use right away, so their files do not wait for a new connection on every page change -->
 	<link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 	<link rel="preconnect" href="https://cdnjs.cloudflare.com" crossorigin>

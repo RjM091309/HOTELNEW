@@ -11,15 +11,16 @@ const countedRoom = (alias) => `(COALESCE(${alias}.IS_CANCELLED, 0) = 0 OR NOT E
 
 // One-bill group: main ROOM_CHARGE x main nights = the room money of the rooms the main booking carries (itself and the
 // rooms saved with ROOM_CHARGE 0). Calendar, lists and payment screens read that column.
-async function syncMasterRoomCharge(bookingId) {
+// connection (optional): run inside the caller's transaction (check-out changes the nights first, then this follows them).
+async function syncMasterRoomCharge(bookingId, connection = null) {
   const [info] = await queryDatabasePromise(
-    `SELECT b.GROUP_BOOKING_ID AS g, gb.BILLING_TYPE AS bt FROM booking b JOIN group_booking gb ON gb.IDNo = b.GROUP_BOOKING_ID WHERE b.IDNo = ?`, [bookingId]);
+    `SELECT b.GROUP_BOOKING_ID AS g, gb.BILLING_TYPE AS bt FROM booking b JOIN group_booking gb ON gb.IDNo = b.GROUP_BOOKING_ID WHERE b.IDNo = ?`, [bookingId], connection);
   if (!info || Number(info.bt) !== 1) return false;
   const rooms = await queryDatabasePromise(
     `SELECT b.IDNo AS id, bill.IDNo AS billId, bill.ROOM_CHARGE AS charge, bill.ROOM_PRICE AS price, bill.QTY AS qty, ${countedRoom('b')} AS counted,
             COALESCE(b.IS_CANCELLED, 0) AS cancelled
        FROM booking b JOIN billing bill ON bill.BOOKING_ID = b.IDNo AND bill.ACTIVE = 1
-      WHERE b.GROUP_BOOKING_ID = ? AND b.ACTIVE = 1 ORDER BY b.IDNo`, [info.g]);
+      WHERE b.GROUP_BOOKING_ID = ? AND b.ACTIVE = 1 ORDER BY b.IDNo`, [info.g], connection);
   if (!rooms.length || rooms.every((r) => Number(r.cancelled) === 1)) return false;   // a fully cancelled group keeps its figures
   const main = rooms[0];
   const carried = rooms.filter((r) => r === main || Number(r.charge) === 0);
@@ -27,7 +28,7 @@ async function syncMasterRoomCharge(bookingId) {
   // a group without per-room prices (saved by an old version) is left as it is
   if (!carried.every((r) => Number(r.price) > 0)) return false;
   const charge = Math.round((total / (Number(main.qty) || 1)) * 100) / 100;
-  await queryDatabasePromise('UPDATE billing SET ROOM_CHARGE = ? WHERE IDNo = ?', [charge, main.billId]);
+  await queryDatabasePromise('UPDATE billing SET ROOM_CHARGE = ? WHERE IDNo = ?', [charge, main.billId], connection);
   return true;
 }
 

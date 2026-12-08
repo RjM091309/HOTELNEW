@@ -3,6 +3,7 @@ const { RESTRICTIONS_ENABLED, notOverdueSql, checkInBlockedBy, listOverdue, list
 const { syncPerNightServices } = require('../utils/perNightServices');
 const { restoreCancelledBooking, countedRoom } = require('../utils/cancelledRooms');
 const { followGuest, occupyRoom } = require('../helpers/roomOccupancy');
+const { quoteRoomTransfer, addRoomTransferLine } = require('../helpers/roomTransferCharge');
 
 class CalendarModel {
   // Get all bookings for calendar display
@@ -219,7 +220,8 @@ class CalendarModel {
           -- one-bill group: what the main booking shows is the whole group's bill (the other rooms' services, extensions, balance)
           SELECT gm.MAIN_BOOKING_ID AS BOOKING_ID,
                  IF(SUM(obx.OWED) < 1, 0, SUM(obx.OWED)) AS BALANCE,   -- less than a peso is settled
-                 SUM(obx.BILLED) AS BILLED
+                 SUM(obx.BILLED) AS BILLED,
+                 SUM(obx.BILLED - obx.OWED) AS PAID
           FROM booking bk2
           INNER JOIN group_main_booking_for_ob gm ON gm.GROUP_BOOKING_ID = bk2.GROUP_BOOKING_ID
           INNER JOIN outstanding_balance obx ON obx.BOOKING_ID = bk2.IDNo
@@ -286,6 +288,8 @@ class CalendarModel {
           COALESCE(ob.BILLED, 0) AS billedTotal,
           COALESCE(ob.BALANCE, 0) + COALESCE(cus.AMT, 0) AS outstandingBalance,
           COALESCE(cus.AMT, 0) AS creditBalance,
+          -- money really held (an unsettled credit / marker is owed, not paid); can be above the bill (the guest's credit)
+          COALESCE(ob.PAID, 0) - COALESCE(cus.AMT, 0) AS paidTotal,
           CASE WHEN pe.PAYMENT_EVAL_BOOKING_ID <> b.IDNo THEN 1 ELSE 0 END AS balanceIsGroup,
           CASE
             WHEN COALESCE(ob.BALANCE, 0) + COALESCE(cus.AMT, 0) <= 0.009 THEN 'paid'
@@ -401,7 +405,8 @@ class CalendarModel {
         LEFT JOIN (
           SELECT o1.BOOKING_ID,
                  COALESCE(go.BALANCE, IF(o1.OWED < 1, 0, o1.OWED)) AS BALANCE,
-                 COALESCE(go.BILLED, o1.BILLED) AS BILLED
+                 COALESCE(go.BILLED, o1.BILLED) AS BILLED,
+                 COALESCE(go.PAID, o1.BILLED - o1.OWED) AS PAID
           FROM outstanding_balance o1
           LEFT JOIN group_outstanding go ON go.BOOKING_ID = o1.BOOKING_ID
         ) ob ON ob.BOOKING_ID = pe.PAYMENT_EVAL_BOOKING_ID
@@ -457,6 +462,7 @@ class CalendarModel {
             billedTotal: Number(row.billedTotal) || 0,
             outstandingBalance: Number(row.outstandingBalance) || 0,
             creditBalance: Number(row.creditBalance) || 0,
+            paidTotal: Number(row.paidTotal) || 0,
             balanceIsGroup: Number(row.balanceIsGroup) === 1,
             paymentStatus: row.paymentStatus,
             totalDays: row.totalDays,
@@ -548,10 +554,12 @@ class CalendarModel {
         extensionDate = null,
         oldRoomNumber = null,
         newRoomId = null,
-        userId = null
+        userId = null,
+        newRoomPrice = null
       } = options || {};
 
       let isRoomTransfer = false;
+      let priceDifference = 0;
       // OPTIMIZATION: Single query to get both room IDs at once
       // r1.PROPERTY_ID filter matters here: ROOM_NUMBER isn't unique system-wide
       // (Pool Villa can have its own Room "3"), so without it this could match
@@ -575,49 +583,47 @@ class CalendarModel {
       // Check if this is a room transfer (different room)
       isRoomTransfer = currentRoom !== targetRoom;
 
-      // OPTIMIZATION: Execute base updates using Promise.all
-      // (The two room statuses used to be forced here - old room 1, new room 2 - whatever was really in the rooms: moving a future booking inside a
-      // room that has a guest in-house made that room "vacant". They are now worked out from the bookings, after the booking has moved: see below.)
-      const updatePromises = [
-        Promise.resolve(null),
-        Promise.resolve(null)
-      ];
-
-      // If it's a room transfer, add transfer-specific updates
       if (isRoomTransfer) {
-        updatePromises.push(
-          // Update booking with transfer information
-          queryDatabasePromise(`
-            UPDATE booking 
-            SET ROOM_ID = ?, CHECK_IN_DATE = ?, CHECK_OUT_DATE = ?, 
-                TRANSFER = 1, TRANSFER_FROM = ?, EDITED_DT = NOW()
-            WHERE IDNo = ? AND ACTIVE = 1
-          `, [targetRoom, checkIn, checkOut, currentRoom, id]),
-          
-          // Log the transfer
-          queryDatabasePromise(`
+        // Another room (and maybe other days): one real transaction - the move, its log and the price difference line
+        // (helpers/roomTransferCharge.js, priced for the NEW dates) all go in, or none of it does.
+        // newRoomPrice = the price of the nights in the new room as confirmed in the transfer window; without it the price stays.
+        const quote = await quoteRoomTransfer({ bookingId: id, newRoomId: targetRoom, transferDate: new Date(), propertyId, checkIn, checkOut });
+        if (!quote) return false;
+        const conn = await pool.promise().getConnection();
+        try {
+          await conn.beginTransaction();
+          const [upd] = await conn.query(`
+            UPDATE booking
+            SET ROOM_ID = ?, CHECK_IN_DATE = ?, CHECK_OUT_DATE = ?,
+                TRANSFER = 1, TRANSFER_FROM = ?, EDITED_BY = ?, EDITED_DT = NOW()
+            WHERE IDNo = ? AND ROOM_ID = ? AND ACTIVE = 1
+          `, [targetRoom, checkIn, checkOut, currentRoom, userId, id, currentRoom]);
+          if (!upd.affectedRows) { await conn.rollback(); return false; }
+          await conn.query(`
             INSERT INTO room_transfer_logs (
               BOOKING_ID, OLD_ROOM_ID, NEW_ROOM_ID, TRANSFER_DATE, TRANSFERRED_BY
             ) VALUES (?, ?, ?, NOW(), ?)
-          `, [id, currentRoom, targetRoom, userId])
-        );
+          `, [id, currentRoom, targetRoom, userId]);
+          const line = await addRoomTransferLine(conn, { quote, newPart: newRoomPrice, userId });
+          priceDifference = line ? line.difference : 0;
+          await conn.commit();
+        } catch (txError) {
+          await conn.rollback();
+          throw txError;
+        } finally {
+          conn.release();
+        }
       } else {
         // Just update dates if same room
-        updatePromises.push(
-          queryDatabasePromise(`
-            UPDATE booking 
-            SET CHECK_IN_DATE = ?, CHECK_OUT_DATE = ?
-            WHERE IDNo = ? AND ACTIVE = 1
-          `, [checkIn, checkOut, id])
-        );
-      }
-
-      const results = await Promise.all(updatePromises);
-
-      // Check if booking update was successful
-      const bookingUpdateIndex = isRoomTransfer ? 2 : 2; // Index depends on whether it's a transfer
-      if (results[bookingUpdateIndex].affectedRows === 0) {
-        return false;
+        // (The room statuses are worked out from the bookings after the move: see below.)
+        const upd = await queryDatabasePromise(`
+          UPDATE booking 
+          SET CHECK_IN_DATE = ?, CHECK_OUT_DATE = ?
+          WHERE IDNo = ? AND ACTIVE = 1
+        `, [checkIn, checkOut, id]);
+        if (upd.affectedRows === 0) {
+          return false;
+        }
       }
 
       // A checked-in guest dragged to another room: new room Occupied, the room they left Cleaning (logged). A reservation changes nothing.
@@ -657,7 +663,7 @@ class CalendarModel {
       }
 
       console.log('🎯 Calendar model update result:', { success: true, isRoomTransfer, isExtended, daysAdded: isExtended ? 'calculated' : 'N/A' });
-      return { success: true, isRoomTransfer };
+      return { success: true, isRoomTransfer, priceDifference };
     } catch (error) {
       throw error;
     }
@@ -950,72 +956,49 @@ class CalendarModel {
   }
 
   // Transfer room (copied from dashboard logic)
-  static async transferRoom(bookingId, oldRoomNumber, newRoomId, transferDate, propertyId, userId = null) {
+  // Moves a booking to another room (drag on the Calendar). One real transaction (before, START TRANSACTION / COMMIT were sent
+  // through the pool, so each statement could run on another connection and nothing could be rolled back).
+  // newRoomPrice: the price of the remaining nights in the new room as confirmed in the transfer window
+  // (helpers/roomTransferCharge.js); the difference with the old price becomes its own line. Without it the price stays.
+  static async transferRoom(bookingId, oldRoomNumber, newRoomId, transferDate, propertyId, userId = null, newRoomPrice = null) {
+    // ROOM_NUMBER isn't unique system-wide: the property matters
+    const oldRoomResult = await queryDatabasePromise(
+      'SELECT IDNo FROM room WHERE ROOM_NUMBER = ? AND PROPERTY_ID = ?', [oldRoomNumber, propertyId]
+    );
+    if (oldRoomResult.length === 0) return { success: false, error: 'Old room not found' };
+    const oldRoomId = oldRoomResult[0].IDNo;
+
+    const quote = await quoteRoomTransfer({ bookingId, newRoomId, transferDate, propertyId });
+    if (!quote) return { success: false, error: 'Booking or new room not found' };
+    if (Number(quote.oldRoomId) !== Number(oldRoomId)) return { success: false, error: 'The booking is no longer in that room. Refresh the calendar.' };
+
+    const conn = await pool.promise().getConnection();
+    let line = null;
     try {
-      console.log('🔄 Calendar transfer started:', { bookingId, oldRoomNumber, newRoomId, transferDate });
-
-      // Get the old room ID from room number - PROPERTY_ID filter matters since
-      // ROOM_NUMBER isn't unique system-wide (see updateBooking's same lookup).
-      const oldRoomResult = await queryDatabasePromise(`
-        SELECT IDNo FROM room WHERE ROOM_NUMBER = ? AND PROPERTY_ID = ?
-      `, [oldRoomNumber, propertyId]);
-
-      if (oldRoomResult.length === 0) {
-        console.log('❌ Old room not found:', oldRoomNumber);
-        return { success: false, error: 'Old room not found' };
-      }
-
-      const oldRoomId = oldRoomResult[0].IDNo;
-      console.log('✅ Old room ID found:', oldRoomId);
-
-      // Start transaction
-      await queryDatabasePromise('START TRANSACTION');
-      console.log('🔄 Transaction started');
-
-      // Step 1: Update booking with new room
-      console.log('🔄 Updating booking with new room:', { newRoomId, oldRoomId, bookingId });
-      await queryDatabasePromise(`
-        UPDATE booking 
-        SET ROOM_ID = ?, TRANSFER = 1, TRANSFER_FROM = ?, 
-            EDITED_DT = NOW() 
-        WHERE IDNo = ?
-      `, [newRoomId, oldRoomId, bookingId]);
-      console.log('✅ Booking updated successfully');
-
-      // Step 2: a checked-in guest takes the status along: new room Occupied, the room they left Cleaning.
-      // A reservation that is only moved changes no room. Every change is in the Activity Log (see helpers/roomOccupancy.js).
-      await followGuest({ bookingId, fromRoomId: oldRoomId, toRoomId: newRoomId, userId, via: 'Move room · Calendar' });
-
-      // Step 3: Log the transfer
-      console.log('📝 Calendar transfer logging:', {
-        bookingId,
-        oldRoomId,
-        newRoomId,
-        transferDate
-      });
-      
-      await queryDatabasePromise(`
-        INSERT INTO room_transfer_logs (
-          BOOKING_ID, OLD_ROOM_ID, NEW_ROOM_ID, TRANSFER_DATE, TRANSFERRED_BY
-        ) VALUES (?, ?, ?, ?, ?)
-      `, [bookingId, oldRoomId, newRoomId, transferDate, userId]);
-      
-      console.log('✅ Transfer log inserted successfully');
-
-      // Commit transaction
-      await queryDatabasePromise('COMMIT');
-      console.log('✅ Transaction committed successfully');
-
-      return { 
-        success: true, 
-        message: "Room transfer successful." 
-      };
+      await conn.beginTransaction();
+      const [upd] = await conn.query(
+        `UPDATE booking SET ROOM_ID = ?, TRANSFER = 1, TRANSFER_FROM = ?, EDITED_BY = ?, EDITED_DT = NOW()
+          WHERE IDNo = ? AND ROOM_ID = ? AND ACTIVE = 1`,
+        [newRoomId, oldRoomId, userId, bookingId, oldRoomId]
+      );
+      if (!upd.affectedRows) throw new Error('The booking is no longer in that room. Refresh the calendar.');
+      await conn.query(
+        'INSERT INTO room_transfer_logs (BOOKING_ID, OLD_ROOM_ID, NEW_ROOM_ID, TRANSFER_DATE, TRANSFERRED_BY) VALUES (?, ?, ?, ?, ?)',
+        [bookingId, oldRoomId, newRoomId, transferDate, userId]
+      );
+      line = await addRoomTransferLine(conn, { quote, newPart: newRoomPrice, userId });
+      await conn.commit();
     } catch (error) {
-      // Rollback on error
-      console.error('❌ Calendar transfer error, rolling back transaction:', error);
-      await queryDatabasePromise('ROLLBACK');
+      await conn.rollback();
       throw error;
+    } finally {
+      conn.release();
     }
+
+    // a checked-in guest takes the status along: new room Occupied, the room they left Cleaning (logged, helpers/roomOccupancy.js)
+    await followGuest({ bookingId, fromRoomId: oldRoomId, toRoomId: newRoomId, userId, via: 'Move room · Calendar' });
+
+    return { success: true, message: 'Room transfer successful.', priceDifference: line ? line.difference : 0 };
   }
 
   // Get transfer logs for a specific booking (copied from dashboard logic)

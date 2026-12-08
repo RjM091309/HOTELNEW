@@ -3874,6 +3874,9 @@ const findHeader = setInterval(() => {
           // Reload from the server so the checked-out booking really turns grey/dark
           // (patching the event only moved its end date, not its colour).
           scheduleCalendarRefresh();
+        } else if (data.action === 'booking-billing-changed') {
+          // a service or payment changed somewhere: reload, so the tooltip's Total / Paid / Balance and the colours follow
+          scheduleCalendarRefresh();
         } else if (data.action === 'booking-updated' || data.action === 'booking-extended') {
           // Update calendar event for general booking updates (including checkout date changes)
           updateCalendarEventForBooking(data.data);

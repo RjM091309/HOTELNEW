@@ -328,6 +328,7 @@ function formatPaymentMethodLabel(method) {
     check: 'Check',
     bank_transfer: 'Bank Transfer',
     korean_bank: 'Korean Bank',
+    guest_credit: 'Guest credit',
     agoda: 'AGODA',
     expedia: 'EXPEDIA'
   };
@@ -2697,6 +2698,8 @@ modalStyle.textContent = `
     #dynamicRoomModal_${bookingId} .guest-bill-section .gb-neg { color: #a12b2b; }
     #dynamicRoomModal_${bookingId} .guest-bill-section .gb-pay .gb-label { color: #2f7d32; }
     #dynamicRoomModal_${bookingId} .guest-bill-section .gb-pay .gb-amt { color: #2f7d32; }
+    #dynamicRoomModal_${bookingId} .guest-bill-section .gb-credit-move .gb-label,
+    #dynamicRoomModal_${bookingId} .guest-bill-section .gb-credit-move .gb-amt { color: #6a4fb3; }
     #dynamicRoomModal_${bookingId} .guest-bill-section .gb-state { font-weight: 700; }
     #dynamicRoomModal_${bookingId} .guest-bill-section .gb-state.owed { color: #a12b2b; }
     #dynamicRoomModal_${bookingId} .guest-bill-section .gb-state.paid { color: #2f7d32; }
@@ -3972,13 +3975,16 @@ if (roomServices.length === 0) {
 
         // Allow deletion if unpaid OR if it's Late Checkout (SERVICE_ID = 72) even if paid
         const isLateCheckout = service.SERVICE_ID === 72;
-        const isDeletable = service.STATUS !== 'paid' || isLateCheckout || unpricedBed;
+        // every line can be removed; a paid one: its money becomes the guest's credit (a line paid from credit gives it back)
+        const isDeletable = true;
         const deleteButtonTitle = isLateCheckout && service.STATUS === 'paid' 
             ? 'Remove Late Checkout (refund will be processed)' 
-            : isDeletable 
-                ? 'Remove Order' 
-                : 'Paid item cannot be removed';
-        const deleteButton = isDeletable
+            : service.STATUS === 'paid' || service.STATUS === 'partial'
+                ? 'Remove (what was paid becomes the guest\'s credit)'
+                : 'Remove Order';
+        // A room transfer line is part of the room price: it changes only by moving the room (the server refuses removing it)
+        const transfer = service.TRANSFER || null;
+        const deleteButton = transfer ? '' : isDeletable
             ? `<button class="btn btn-sm" onclick="removeService(${index}, '${bookingId}')" title="${deleteButtonTitle}" style="background-color: #f96332; border: none; border-radius: 50%; width: 28px; height: 28px; padding: 0; color: #fff; box-shadow: 0px 2px 8px rgba(249, 99, 50, 0.3); display: flex; align-items: center; justify-content: center; transition: all 0.2s ease;">
                 <i class="fa fa-trash-alt" style="font-size: 10px;"></i>
                </button>`
@@ -4013,6 +4019,24 @@ if (roomServices.length === 0) {
             paidInfo = `<div class="svc-paid-info" style="font-size: 0.72rem; line-height: 1.3; color: #6c757d; margin-top: 2px;">${part}${service.PAID_BY ? ' by <b>' + escT(service.PAID_BY) + '</b>' : ''}${when ? ' &middot; ' + escT(when) : ''}${how ? ' &middot; ' + escT(how) : ''}${service.PAID_REMARKS ? '<br><i>&ldquo;' + escT(service.PAID_REMARKS) + '&rdquo;</i>' : ''}</div>`;
         }
 
+        // Under a room transfer line: the rooms, the price a night before and after, and when / who moved the guest
+        let transferInfo = '';
+        if (transfer) {
+            const escT = (t) => String(t == null ? '' : t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+            const pm = (n) => '₱' + Number(n || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+            const sign = transfer.difference >= 0 ? '+' : '-';
+            const dt = transfer.movedAt ? new Date(transfer.movedAt) : null;
+            const when = dt && !isNaN(dt) ? dt.toLocaleString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' }) : '';
+            const rates = transfer.oldRate != null && transfer.newRate != null
+                ? `${pm(transfer.oldRate)}/night (room ${escT(transfer.fromRoom)}) &rarr; ${pm(transfer.newRate)}/night (room ${escT(transfer.toRoom)})<br>`
+                : '';
+            transferInfo = `<div class="svc-transfer-info" style="font-size: 0.72rem; line-height: 1.35; color: #6c757d; margin-top: 2px;">`
+                + rates
+                + `Difference: <b>${sign}${pm(Math.abs(transfer.perNight))}/night &times; ${transfer.nights} night${transfer.nights === 1 ? '' : 's'} = ${sign}${pm(Math.abs(transfer.difference))}</b>`
+                + (when || transfer.movedBy ? `<br>Moved${transfer.movedBy ? ' by <b>' + escT(transfer.movedBy) + '</b>' : ''}${when ? ' &middot; ' + escT(when) : ''}` : '')
+                + `<br><i>Part of the room price: changes only by moving the room</i></div>`;
+        }
+
         const serviceRow = document.createElement('div');
         serviceRow.className = 'service-item mb-1';
         serviceRow.style.cssText = 'background: #ffffff; color: #333333; border: 1px solid #e9ecef; border-radius: 6px; padding: 8px; transition: all 0.2s ease; box-shadow: 0 1px 3px rgba(0,0,0,0.05);';
@@ -4032,6 +4056,7 @@ if (roomServices.length === 0) {
                 <div class="col-4">
                     <div class="d-flex flex-column">
                         <span style="font-weight: 600; color: #495057; font-size: 0.9rem;">${service.SERVICE_NAME || 'Unknown Service'}</span>
+                        ${transferInfo}
                         ${paidInfo}
                     </div>
                 </div>
@@ -4637,8 +4662,23 @@ fetch('/booking/save-booking-services', {
     // Reload services from database to update addedServicesMap with fresh data
     // This prevents duplicate saves when adding new services
     if (data.success) {
-        // Reload services to get fresh data from database
-        fetch(`/booking/get-booking-services/${bookingId}`)
+        reloadRoomServicesFromDb(bookingId);
+    }
+    resolve(data);
+})
+.catch(error => {
+        console.error('❌ Error saving services:', error);
+    toastError('Error', 'Failed to save services. Please try again.');
+        reject(error);
+    });
+});
+}
+
+// Remove service
+// The Extra Services list of a booking, read again from the database (after a save or a removal: the statuses may have changed,
+// e.g. a new service paid from the guest's credit, or a removed paid service giving that credit back).
+function reloadRoomServicesFromDb(bookingId) {
+        return fetch(`/booking/get-booking-services/${bookingId}`)
             .then(response => response.json())
             .then(response => {
                 const services = response.data || response;
@@ -4669,7 +4709,7 @@ fetch('/booking/save-booking-services', {
                             STATUS: service.STATUS || "unpaid",
                             IS_CUSTOM: service.SERVICE_ID === -1,
                             BS_ID: service.BS_ID,
-                            PAID_BY: service.PAID_BY, PAID_DT: service.PAID_DT, PAID_METHOD: service.PAID_METHOD, PAID_REMARKS: service.PAID_REMARKS, PAID_AMOUNT: service.PAID_AMOUNT,
+                            PAID_BY: service.PAID_BY, PAID_DT: service.PAID_DT, PAID_METHOD: service.PAID_METHOD, PAID_REMARKS: service.PAID_REMARKS, PAID_AMOUNT: service.PAID_AMOUNT, TRANSFER: service.TRANSFER || null,
                             ALREADY_SAVED: true // Mark as already saved to prevent duplicate saves
                         });
                     }
@@ -4681,18 +4721,8 @@ fetch('/booking/save-booking-services', {
             .catch(err => {
                 console.error('Error reloading services:', err);
             });
-    }
-    resolve(data);
-})
-.catch(error => {
-        console.error('❌ Error saving services:', error);
-    toastError('Error', 'Failed to save services. Please try again.');
-        reject(error);
-    });
-});
 }
 
-// Remove service
 function removeService(index, bookingId, opts) {
 const reopenExtraBf = !!(opts && opts.reopen);
 let roomServices = addedServicesMap[bookingId];
@@ -4774,11 +4804,18 @@ Swal.fire({
         })
         .then(response => response.json())
         .then(data => {
+            if (!data || !data.success) {
+                toastError('Error', (data && (data.error || data.message)) || 'Failed to remove the service.');
+                if (reopenExtraBf) openExtraBfPopup(bookingId);
+                return;
+            }
             roomServices.splice(index, 1);
             updateAddedServicesList(bookingId);
             calculateTotalCost(bookingId);
             calculateBalance(bookingId, bookingIdValue);
-            toastSuccess('Removed', 'Service removed successfully!');
+            // statuses may have changed (credit given back / used for another line): read the list again
+            reloadRoomServicesFromDb(bookingId);
+            toastSuccess('Removed', (data.message && data.message !== 'Service removed successfully!') ? data.message : 'Service removed successfully!');
             if (reopenExtraBf) openExtraBfPopup(bookingId);
         })
         .catch(error => {
@@ -4912,7 +4949,7 @@ window.reloadServiceStatuses = async function (bookingId) {
             const x = svc.BS_ID && byBs[svc.BS_ID];
             if (!x) return;
             svc.STATUS = x.STATUS || svc.STATUS;
-            svc.PAID_BY = x.PAID_BY; svc.PAID_DT = x.PAID_DT; svc.PAID_METHOD = x.PAID_METHOD; svc.PAID_REMARKS = x.PAID_REMARKS; svc.PAID_AMOUNT = x.PAID_AMOUNT;
+            svc.PAID_BY = x.PAID_BY; svc.PAID_DT = x.PAID_DT; svc.PAID_METHOD = x.PAID_METHOD; svc.PAID_REMARKS = x.PAID_REMARKS; svc.PAID_AMOUNT = x.PAID_AMOUNT; svc.TRANSFER = x.TRANSFER || null;
         });
         updateAddedServicesList(bookingId);
     } catch (e) { /* the list keeps what it had */ }
@@ -5555,6 +5592,14 @@ function renderGuestBill(bookingId, d) {
             return line(`Room (${n} × ${money(base)}) <small>· ${esc(desc)}</small>${stat(it.status)}`, money(sub));
         }
         if (/\(Extended\)$/i.test(desc)) return line(`Extended stay (${n} × ${money(base)})${stat(it.status)}`, money(sub));
+        if (it.transfer) {
+            // a room transfer: the price a night before / after and how many nights, not "2 × ₱100.00"
+            const t = it.transfer;
+            const sign = t.difference >= 0 ? '+' : '-';
+            const detail = (t.oldRate != null && t.newRate != null ? `${money(t.oldRate)} → ${money(t.newRate)} / night · ` : '')
+                + `${sign}${money(Math.abs(t.perNight))} × ${t.nights} night${t.nights === 1 ? '' : 's'}`;
+            return line(`Room transfer ${esc(t.fromRoom)} → ${esc(t.toRoom)} <small>· ${detail}</small>${stat(it.status)}`, money(sub), indent ? 'gb-child' : '', indent ? `data-gb-room="${esc(indent)}"` : '');
+        }
         return line(`${esc(desc || 'Service')}${hasQty ? ` <small>· ${n} × ${money(base)}</small>` : ''}${Number(it.subTotal) === 0 ? ' <small class="gb-st gb-st-paid">Free</small>' : stat(it.status)}`, money(sub), indent ? 'gb-child' : '', indent ? `data-gb-room="${esc(indent)}"` : '');
     };
 
@@ -5650,11 +5695,20 @@ function renderGuestBill(bookingId, d) {
         const when = dt && !isNaN(dt)
             ? dt.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) + ' ' + dt.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })
             : '';
+        // Guest credit used for a service (helpers/applyGuestCredit.js): two rows (+ on the service, - off the room side) that
+        // move money already paid - one line here, saying where it went. It does not change Total paid.
+        if (String(p.PAYMENT_METHOD || '').toLowerCase() === 'guest_credit') {
+            if (amt < 0) return;
+            html += line(`Guest credit used<small>${when ? ' · ' + esc(when) : ''}${p.NAME ? ' · ' + esc(p.NAME) : ''}</small>`
+                + (p.REMARKS ? `<div class="gb-note">${esc(p.REMARKS)}</div>` : ''), '↪ ' + money(amt), 'gb-credit-move');
+            return;
+        }
         const isRefund = p.PAYMENT_TYPE === 'refund' || amt < 0;
         const onCredit = isUnsettledCredit(p);
         const label = `${isRefund ? 'Refund' : (onCredit ? 'Credit (not paid yet)' : 'Payment')}${!onCredit && p.PAYMENT_METHOD ? ' · ' + esc(p.PAYMENT_METHOD) : ''}`
             + `${p.ROOM_NUMBER && String(p.BOOKING_ID) !== String(d.bookingId) ? ' · Room ' + esc(p.ROOM_NUMBER) : ''}`
-            + `<small>${p.PAYMENT_TYPE ? ' · ' + esc(String(p.PAYMENT_TYPE).replace(/_/g, ' ')) : ''}${when ? ' · ' + esc(when) : ''}${p.NAME ? ' · ' + esc(p.NAME) : ''}</small>`
+            + `<small>${p.PAYMENT_TYPE ? ' · ' + esc(String(p.PAYMENT_TYPE).replace(/_/g, ' ')) : ''}${p.SERVICE_NAME ? ' · ' + esc(p.SERVICE_NAME) : ''}${when ? ' · ' + esc(when) : ''}${p.NAME ? ' · ' + esc(p.NAME) : ''}</small>`
+            + (p.SERVICE_NAME && Number(p.SERVICE_ACTIVE) === 0 ? `<div class="gb-note">${esc(p.SERVICE_NAME)} was removed: this money is now the guest's credit</div>` : '')
             + (p.REMARKS ? `<div class="gb-note">${isRefund ? 'Reason: ' : 'Note: '}${esc(p.REMARKS)}</div>` : '');
         html += line(label, onCredit ? money(Math.abs(amt)) : ((isRefund ? '' : '-') + money(Math.abs(amt)).replace(/^/, isRefund ? '+' : '')), onCredit ? 'gb-penalty' : (isRefund ? 'gb-neg' : 'gb-pay'));
     });
@@ -6339,7 +6393,14 @@ async function computeCheckoutContext(bookingId) {
         const fullRoomAmount = roomRate * originalQty;
         const fullGrossTotal = fullRoomAmount + extensionAmount + servicesTotal;
         const grossTotal = roomAmountForActualDays + billedExtensionAmount + billedServicesTotal;
-        const earlyCheckoutAdjustment = Math.max(0, fullGrossTotal - grossTotal);
+        // A room of a one-bill (Master) group: the main room's bill rate carries EVERY room of the group and another room's
+        // is 0, so the nights THIS room did not stay are worth its own price (billing ROOM_PRICE) - the server takes off the
+        // same at check-out (syncMasterRoomCharge). Before, the main room alone took 3 nights x the whole group's rate off.
+        const ownNightRate = Number(bookingData && bookingData.ROOM_NIGHT_RATE) || 0;
+        const inOneBill = ownNightRate > 0 && Math.abs(ownNightRate - roomRate) > 0.005
+            && ((Array.isArray(billingData.masterRooms) && billingData.masterRooms.length > 0) || roomRate === 0);
+        const oneBillFix = inOneBill ? (roomRate - ownNightRate) * Math.max(0, originalQty - billedRoomDays) : 0;
+        const earlyCheckoutAdjustment = Math.max(0, fullGrossTotal - grossTotal - oneBillFix);
         const netBalance = grossTotal - reservationFee;
         const overpayment = Math.max(0, totalPaid - netBalance);
 
@@ -7383,6 +7444,8 @@ async function finalizeRoomMenuCheckoutAfterPayment() {
         try {
             const gs = await fetch(`/booking/group-summary/${pending.bookingId}?_=${Date.now()}`).then((x) => x.json());
             remainingBalance = Math.max(0, Math.round(((Number(gs && gs.balance) || 0) - (Number(gp.released) || 0)) * 100) / 100);
+            // one room leaving: only ITS share has to be settled now; what the other rooms owe stays on the group's bill
+            if (gp.leftForOthers != null) remainingBalance = Math.max(0, Math.round((remainingBalance - (Number(gp.leftForOthers) || 0)) * 100) / 100);
         } catch (e) { remainingBalance = 0; }
     }
 
@@ -7398,7 +7461,8 @@ async function finalizeRoomMenuCheckoutAfterPayment() {
             const pr = await fetch('/booking/process-payment', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ bookingId: pending.bookingId, paymentAmount: remainingBalance, paymentMethod: 'credit', paymentNotes: `Credit approved by: ${approver}.` })
+                // (on the group's bill - the main room - when one room of a one-bill group leaves)
+                body: JSON.stringify({ bookingId: (gp && gp.payBookingId) || pending.bookingId, paymentAmount: remainingBalance, paymentMethod: 'credit', paymentNotes: `Credit approved by: ${approver}.` })
             });
             const pj = await pr.json();
             if (!pr.ok || !(pj && pj.success)) throw new Error((pj && (pj.message || pj.error)) || 'Credit could not be recorded');
@@ -7450,10 +7514,13 @@ async function openRoomMenuCheckoutPaymentModal(bookingId, paymentBalance, check
         return;
     }
 
+    // One room of a one-bill group leaving (bd_checkout.js): the money goes on the group's bill, i.e. the MAIN room (the
+    // group's Paid counts the main room's room payments only); the room checked out afterwards is still this one.
+    const payTo = (window.__bdGroupPay && String(window.__bdGroupPay.bookingId) === String(bookingId) && window.__bdGroupPay.payBookingId) || bookingId;
     const hiddenBookingIdInput = document.getElementById('hiddenBookingId');
-    if (hiddenBookingIdInput) hiddenBookingIdInput.value = bookingId;
+    if (hiddenBookingIdInput) hiddenBookingIdInput.value = payTo;
     const bookingIdInput = document.getElementById('bookingID');
-    if (bookingIdInput) bookingIdInput.value = bookingId;
+    if (bookingIdInput) bookingIdInput.value = payTo;
 
     let roomNumber = '';
     try {
@@ -8342,23 +8409,13 @@ async function loadPaymentData(bookingId) {
                         // Use actual payment status from billing table
                         const roomStatus = breakdownData.booking.ROOM_PAYMENT_STATUS || 'unpaid';
                         
-                        // Find corresponding payment for room cost using BILLING_ID
+                        // The room payment of this booking: a payment of type room (payments no longer carry a BILLING_ID)
                         let roomPayment = null;
                         if (breakdownData.payments && breakdownData.payments.length > 0) {
-                            // First try to find by BILLING_ID if available
-                            if (breakdownData.booking.BILLING_ID) {
-                                roomPayment = breakdownData.payments.find(p => 
-                                    p.BILLING_ID && p.BILLING_ID == breakdownData.booking.BILLING_ID
-                                );
-                            }
-                            
-                            // If not found by BILLING_ID, try by PAYMENT_TYPE
-                            if (!roomPayment) {
-                                roomPayment = breakdownData.payments.find(p => 
-                                    p.PAYMENT_TYPE === 'room_payment' || 
-                                    p.PAYMENT_TYPE === 'room'
-                                );
-                            }
+                            roomPayment = breakdownData.payments.find(p => 
+                                p.PAYMENT_TYPE === 'room_payment' || 
+                                p.PAYMENT_TYPE === 'room'
+                            );
                         }
                         
                         allPaymentItems.push({
@@ -9933,14 +9990,12 @@ function initializeTransferModal() {
     searchContainer.className = "search-container transfer-filter-bar";
     searchContainer.style.cssText = "margin-bottom: 20px; padding: 15px; background: #495057; border-radius: 8px; border: 1px solid #6c757d;";
 
-    // Bed (King/Queen) + View (Condo/Mountain) filter groups
+    // Room type (King, Queen, 1 Queen VIP, 2 King VIP... - the types of the rooms found, as in Edit Group) + View (Condo/Mountain)
     const filterGroups = document.createElement("div");
     filterGroups.className = "transfer-filter-groups";
     filterGroups.innerHTML = `
-        <div class="transfer-filter-group" data-transfer-filter="bed">
-            <button type="button" class="transfer-filter-btn active" data-bed="all">All Beds</button>
-            <button type="button" class="transfer-filter-btn" data-bed="1" title="King Bedroom">K</button>
-            <button type="button" class="transfer-filter-btn" data-bed="2" title="Queen Bedroom">Q</button>
+        <div class="transfer-filter-group" data-transfer-filter="type">
+            <button type="button" class="transfer-filter-btn active" data-type="all">All Types</button>
         </div>
         <div class="transfer-filter-group" data-transfer-filter="view">
             <button type="button" class="transfer-filter-btn active" data-view="all">All Views</button>
@@ -9956,27 +10011,56 @@ function initializeTransferModal() {
     searchInput.placeholder = "Search Room #";
     searchInput.style.cssText = "width: 200px; background: #ffffff; color: #495057; border: 1px solid #ced4da; border-radius: 6px; padding: 8px 12px;";
 
+    // how many rooms the filters leave
+    const transferCount = document.createElement("span");
+    transferCount.className = "transfer-room-count";
+    transferCount.style.cssText = "color: #ffffff; font-weight: 600; font-size: 13px; white-space: nowrap; margin-left: auto;";
+
     searchContainer.appendChild(filterGroups);
+    searchContainer.appendChild(transferCount);
     searchContainer.appendChild(searchInput);
     const modalBody = modal.querySelector(".modal-body");
     modalBody.prepend(searchContainer);
 
     // Active filter state
-    let activeBedFilter = 'all';
+    let activeTypeFilter = 'all';
     let activeViewFilter = 'all';
 
-    // Show/hide rooms by search text + bed + view (all AND'd together)
+    // the type buttons: one per room type of the rooms found, in room-type order ("King Bedroom" shows as "King")
+    function renderTransferTypeFilter(rooms) {
+        const group = filterGroups.querySelector('[data-transfer-filter="type"]');
+        const types = [];
+        rooms.slice().sort((a, b) => (a.ROOM_TYPE_ID || 0) - (b.ROOM_TYPE_ID || 0)).forEach((room) => {
+            if (room.ROOM_TYPE && types.indexOf(room.ROOM_TYPE) < 0) types.push(room.ROOM_TYPE);
+        });
+        if (types.indexOf(activeTypeFilter) < 0) activeTypeFilter = 'all';
+        group.innerHTML = '';
+        ['all'].concat(types).forEach((type) => {
+            const b = document.createElement('button');
+            b.type = 'button';
+            b.className = 'transfer-filter-btn' + (type === activeTypeFilter ? ' active' : '');
+            b.dataset.type = type;
+            b.textContent = type === 'all' ? 'All Types' : type.replace(/\s*bedroom$/i, '');
+            group.appendChild(b);
+        });
+    }
+
+    // Show/hide rooms by search text + type + view (all AND'd together)
     function applyTransferFilters() {
         const searchQuery = searchInput.value.trim().toLowerCase();
+        let shown = 0;
         grid.querySelectorAll(".room-container").forEach((roomContainer) => {
             const roomNumber = (roomContainer.querySelector(".room-button")?.textContent || "").toLowerCase();
-            const bed = roomContainer.dataset.bed || "";
+            const type = roomContainer.dataset.type || "";
             const view = roomContainer.dataset.view || "";
             const matchesSearch = !searchQuery || roomNumber.includes(searchQuery);
-            const matchesBed = activeBedFilter === 'all' || bed === activeBedFilter;
+            const matchesType = activeTypeFilter === 'all' || type === activeTypeFilter;
             const matchesView = activeViewFilter === 'all' || view === activeViewFilter;
-            roomContainer.style.display = (matchesSearch && matchesBed && matchesView) ? "flex" : "none";
+            const show = matchesSearch && matchesType && matchesView;
+            roomContainer.style.display = show ? "flex" : "none";
+            if (show) shown++;
         });
+        transferCount.textContent = grid.querySelector(".room-container") ? `Available: ${shown}` : '';
         // Hide a floor block whose rooms are all filtered out
         grid.querySelectorAll(".room-grid").forEach((floorRow) => {
             const anyVisible = Array.from(floorRow.querySelectorAll(".room-container"))
@@ -9995,8 +10079,8 @@ function initializeTransferModal() {
         const group = btn.closest(".transfer-filter-group");
         group.querySelectorAll(".transfer-filter-btn").forEach((b) => b.classList.remove("active"));
         btn.classList.add("active");
-        if (group.dataset.transferFilter === "bed") {
-            activeBedFilter = btn.dataset.bed;
+        if (group.dataset.transferFilter === "type") {
+            activeTypeFilter = btn.dataset.type;
         } else {
             activeViewFilter = btn.dataset.view;
         }
@@ -10014,9 +10098,10 @@ function initializeTransferModal() {
         // Reset modal content
         grid.innerHTML = '<p class="text-center text-muted">Loading available rooms...</p>';
 
-        // Reset bed / view / search filters each time the modal opens
-        activeBedFilter = 'all';
+        // Reset type / view / search filters each time the modal opens
+        activeTypeFilter = 'all';
         activeViewFilter = 'all';
+        transferCount.textContent = '';
         searchInput.value = '';
         filterGroups.querySelectorAll('.transfer-filter-group').forEach((group) => {
             group.querySelectorAll('.transfer-filter-btn').forEach((b, i) => b.classList.toggle('active', i === 0));
@@ -10167,7 +10252,8 @@ function initializeTransferModal() {
 
                 const roomContainer = document.createElement("div");
                 roomContainer.className = "room-container";
-                // 1 = King, 2 = Queen ; view 1 = Condo, 2 = Mountain
+                // the room type (King Bedroom, 1 Queen VIP...) ; view 1 = Condo, 2 = Mountain
+                roomContainer.dataset.type = room.ROOM_TYPE || '';
                 roomContainer.dataset.bed = (room.ROOM_BED ?? '').toString();
                 roomContainer.dataset.view = (room.ROOM_VIEW ?? '').toString();
                 roomContainer.style.cssText = `
@@ -10214,7 +10300,8 @@ function initializeTransferModal() {
             grid.appendChild(floorRow);
         });
 
-        // Re-apply any active bed/view/search filter to the freshly rendered rooms
+        // Re-apply any active type/view/search filter to the freshly rendered rooms
+        renderTransferTypeFilter(rooms);
         applyTransferFilters();
     }
 
@@ -10248,16 +10335,22 @@ function initializeTransferModal() {
         
 
 
-        Swal.fire({
-            title: "Confirm Room Transfer",
-            html: `Are you sure you want to transfer to Room<b style="font-weight: bold; color: red;"> ${newRoomNumber}</b>?`,
-            icon: "warning",
-            showCancelButton: true,
-            confirmButtonText: "Yes, Transfer!",
-            cancelButtonText: "Cancel",
-            reverseButtons: true
-        }).then((result) => {
-            if (result.isConfirmed) {
+        // the price window (public/js/room_transfer_price.js): the new room's price for the nights left, changeable;
+        // the difference becomes the guest's balance or change. Falls back to the plain question without it.
+        const ask = typeof window.askRoomTransferPrice === 'function'
+            ? window.askRoomTransferPrice({ bookingId, newRoomId, transferDate })
+            : Swal.fire({
+                title: "Confirm Room Transfer",
+                html: `Are you sure you want to transfer to Room<b style="font-weight: bold; color: red;"> ${$('<div>').text(newRoomNumber).html()}</b>?`,
+                icon: "warning",
+                showCancelButton: true,
+                confirmButtonText: "Yes, Transfer!",
+                cancelButtonText: "Cancel",
+                reverseButtons: true
+            }).then((r) => ({ confirmed: r.isConfirmed, newRoomPrice: null }));
+
+        ask.then((choice) => {
+            if (choice.confirmed) {
                 fetch("/dashboard/transfer-room", {
                     method: "POST",
                     headers: { "Content-Type": "application/json" },
@@ -10266,6 +10359,7 @@ function initializeTransferModal() {
                         oldRoomId,
                         newRoomId,
                         transferDate,
+                        newRoomPrice: choice.newRoomPrice,
                     }),
                 })
                 .then((response) => response.json())
@@ -11768,7 +11862,7 @@ function loadExistingServicesForModal(bookingId) {
                         STATUS: service.STATUS || 'unpaid',
                         IS_CUSTOM: service.SERVICE_ID === -1,
                         BS_ID: service.BS_ID,
-                        PAID_BY: service.PAID_BY, PAID_DT: service.PAID_DT, PAID_METHOD: service.PAID_METHOD, PAID_REMARKS: service.PAID_REMARKS, PAID_AMOUNT: service.PAID_AMOUNT,
+                        PAID_BY: service.PAID_BY, PAID_DT: service.PAID_DT, PAID_METHOD: service.PAID_METHOD, PAID_REMARKS: service.PAID_REMARKS, PAID_AMOUNT: service.PAID_AMOUNT, TRANSFER: service.TRANSFER || null,
                         ALREADY_SAVED: true // Mark as already saved since it came from database
                     });
                 });

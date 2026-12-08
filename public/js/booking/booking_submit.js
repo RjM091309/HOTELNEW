@@ -48,6 +48,14 @@ $(document).ready(function () {
     // a Direct Reservation (no room) goes to the navbar's save, the one that knows that flow.
     window.bookingSubmitBound = true;
     $('#addbooking').off('submit').on('submit', function (e) {
+      // Manual Price: a price per night has to be typed in (it starts at 0)
+      if ($('#bookingRoute').val() === 'manual_rate' && !$('#groupBookingCheckbox').is(':checked')
+          && !(parseFloat(String($('#price').val() || '').replace(/,/g, '')) > 0)) {
+        e.preventDefault();
+        Swal.fire({ icon: 'warning', title: 'Rate / Per Night required', text: 'Manual Price is selected: type the price per night.' })
+          .then(() => $('#price').trigger('focus'));
+        return false;
+      }
       if ($('#directReservationFlag').val() === 'true' && typeof window.navbarAddBookingSubmit === 'function') {
         return window.navbarAddBookingSubmit.call(this, e);
       }

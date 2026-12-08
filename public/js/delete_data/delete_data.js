@@ -24,7 +24,7 @@ $(document).ready(function () {
 
       Swal.fire({
         title: 'Final Confirmation',
-        html: `All bookings, payments and expenses of <b>${safeName}</b> will be permanently deleted. This cannot be undone.`,
+        html: `All bookings and payments of <b>${safeName}</b> will be permanently deleted. Rooms, rates, settings and expenses are kept. This cannot be undone.`,
         icon: 'warning',
         showCancelButton: true,
         confirmButtonColor: '#d33',

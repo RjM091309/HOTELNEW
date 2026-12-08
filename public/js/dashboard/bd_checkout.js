@@ -244,6 +244,25 @@
         }
         const roomsLeft = (master && master.rooms ? master.rooms.filter(inHouse).length : 0);
 
+        // "This room only" in a one-bill group: the window shows THIS room's own bill (its price x the nights it stayed + its
+        // own services) and that is what it pays before leaving - never more than the group still owes. The rest stays on
+        // the group's bill, paid on the main room when the others check out.
+        let roomOwn = null;
+        if (grouped && !wholeGroup) {
+            const [det, svc] = await Promise.all([
+                getJson(`/booking/booking_details/${bookingId}?_=${Date.now()}`),
+                getJson(`/booking/get-booking-services/${bookingId}?_=${Date.now()}`)
+            ]);
+            const lines = (svc && Array.isArray(svc.data)) ? svc.data : [];
+            // (an extended stay line carries its price for one night: x its nights)
+            const services = lines.reduce((s, x) => s + (Number(x.SERVICE_ID) === -999
+                ? (Number(x.TOTAL_COST) || 0) * (Number(x.QTY) || 1) : (Number(x.TOTAL_COST) || 0)), 0);
+            const rate = Number(det && det.ROOM_NIGHT_RATE) || 0;
+            if (rate > 0) roomOwn = { rate, services: r2(services), roomNo: String((det && det.ROOM_NUMBER) || '') };
+        }
+        const roomNightsOf = (c) => (c.early ? ctx.calendarActualDays : ctx.originalQty) || 0;
+        const roomShareOf = (c) => r2(roomOwn.rate * roomNightsOf(c) + roomOwn.services + c.kept);
+
         const checkoutBtn = document.getElementById(`btnCheckout-${clickedId}`);
         const overdue = !!(checkoutBtn && checkoutBtn.getAttribute('data-ec-choice') === '1' && checkoutBtn.getAttribute('data-ec-overdue') === '1');
         const dateChoice = overdue ? { scheduled: checkoutBtn.getAttribute('data-ec-scheduled') || '', overdue: true } : null;
@@ -253,9 +272,14 @@
         const calc = () => compute(ctx, state);
         // Group with one shared bill: whatever the group still owes has to be settled (or left as credit) before a room leaves.
         // The group's balance follows the choice made here: nights not stayed that are released (or not kept) come off it.
-        const gBalOf = (c) => (grouped && master.isMain)
-            ? (() => { const b = Math.max(0, r2((Number(master.balance) || 0) - (c.unusedValue - c.kept) + (c.discountFull - c.discount))); return b < 1 ? 0 : b; })()   // under one peso = settled
-            : 0;
+        // what the group still owes after this check-out (the released nights come off)
+        const groupAfterOf = (c) => { const b = Math.max(0, r2((Number(master.balance) || 0) - (c.unusedValue - c.kept) + (c.discountFull - c.discount))); return b < 1 ? 0 : b; };   // under one peso = settled
+        // to pay now: one room leaving = its own share (at most what the group owes); the whole group = all it owes
+        const gBalOf = (c) => {
+            if (!grouped) return 0;
+            if (roomOwn) { const due = Math.min(roomShareOf(c), groupAfterOf(c)); return due < 1 ? 0 : r2(due); }
+            return master.isMain ? groupAfterOf(c) : 0;
+        };
         const gOwesOf = (c) => gBalOf(c) > 0.005;
         const methodHtml = () => `<div class="bdco-field"><label for="bdco-method">Payment method</label>
                     <select id="bdco-method">
@@ -286,8 +310,29 @@
             return r.map((x) => `<div class="bdco-row${x[2] ? ' strong' : ''}"><dt>${x[0]}</dt><dd>${x[1]}</dd></div>`).join('');
         };
 
+        // one room of a one-bill group leaving: its own bill first, then the group's bill below it
+        const roomRows = (c) => {
+            const nights = roomNightsOf(c);
+            const r = [['Room ' + esc(roomOwn.roomNo) + ' &middot; nights stayed (' + nights + ' × ' + money(roomOwn.rate) + ')', money(r2(roomOwn.rate * nights))]];
+            // the nights booked but not stayed: how many, what they are worth, and what the choice below does with them
+            const notStayed = c.early ? Math.max(0, (ctx.originalQty || 0) - nights) : 0;
+            if (notStayed > 0) {
+                const worth = r2(roomOwn.rate * notStayed);
+                const label = 'Nights not stayed (' + notStayed + ' × ' + money(roomOwn.rate) + ' = ' + money(worth) + ')';
+                if (c.mode === 'none') r.push([label + ' &middot; billed', money(worth)]);
+                else if (c.mode === 'penalty') {
+                    r.push([label + ' &middot; not billed', '<s>' + money(worth) + '</s>']);
+                    if (c.kept > 0) r.push(['Early check-out penalty', money(c.kept)]);
+                } else r.push([label + ' &middot; not billed', '<s>' + money(worth) + '</s>']);
+            } else if (c.kept > 0) r.push([c.mode === 'penalty' ? 'Early check-out penalty' : 'Nights not stayed, kept', money(c.kept)]);
+            if (roomOwn.services > 0) r.push(['Services of this room', money(roomOwn.services)]);
+            r.push(['This room\'s bill', money(roomShareOf(c)), true]);
+            return r.map((x) => `<div class="bdco-row${x[2] ? ' strong' : ''}"><dt>${x[0]}</dt><dd>${x[1]}</dd></div>`).join('');
+        };
+
         const rows = (c) => {
-            if (grouped) return groupRows(c);
+            // one room leaving: only its own bill (the group's bill is shown when the whole group checks out)
+            if (grouped) return roomOwn ? roomRows(c) : groupRows(c);
             const r = [];
             const early = c.early;
             const days = early ? ctx.actualDays : ctx.originalQty;
@@ -312,7 +357,11 @@
             ];
             return `<fieldset class="bdco-fieldset"><legend class="bdco-legend">The nights not stayed</legend>${defs.map(([key, title, desc]) => {
                 let res = '';
-                if (grouped) {
+                if (grouped && roomOwn) {
+                    // one room leaving: what this room's bill comes to with each choice
+                    const keptK = key === 'none' ? c.unusedValue : key === 'penalty' ? c.penalty : 0;
+                    res = `<span class="bdco-res-none">Room bill ${money(r2(roomOwn.rate * roomNightsOf(c) + roomOwn.services + keptK))}</span>`;
+                } else if (grouped) {
                     const rel = key === 'none' ? 0 : key === 'penalty' ? Math.max(0, c.unusedValue - c.penalty) : c.unusedValue;
                     res = rel > 0.005 ? `<span class="bdco-res-refund">Main bill -${money(rel)}</span>` : '<span class="bdco-res-none">Main bill unchanged</span>';
                 } else {
@@ -330,6 +379,12 @@
         const resultHtml = (c) => {
             if (grouped) {
                 const note = wholeGroup ? `<div class="bdco-note">All ${roomsLeft} rooms of the group check out together. The group has one shared bill.</div>` : `<div class="bdco-note">This room belongs to a group with one shared bill. ${master.isMain ? '' : `The main booking (room ${esc(String(master.mainRoomNo || ''))}) settles it &mdash; nothing to pay here.`}</div>`;
+                if (roomOwn) {
+                    // one room: its own bill now (recorded on the group's bill, the main room)
+                    if (!gOwesOf(c)) return '<div class="bdco-box paid"><div style="font-weight:700;">This room\'s bill is already covered: nothing to pay now.</div></div>';
+                    return `<div class="bdco-box owes"><div class="bdco-box-label">To pay for this room</div><div class="bdco-box-amt">${money(gBalOf(c))}</div>
+                        <small>Paid in the Payment window (cash, bank, card or credit). The room is checked out after the payment.</small></div>`;
+                }
                 if (!gOwesOf(c)) return note;
                 return `<div class="bdco-box owes"><div class="bdco-box-label">The group still owes</div><div class="bdco-box-amt">${money(gBalOf(c))}</div>
                     <small>Next you pay it in the Payment window (cash, bank, card or credit). The room is checked out after the payment.</small></div>${note}`;
@@ -465,6 +520,16 @@
                 breakdown = { roomAmount: room, extensionAmount: ext, serviceAmount: other, reservationFee: Number(bill && bill.reservationFee) || 0, discountAmount: Number(bill && bill.discountAmount) || 0, amountPaid: Number(master.paid) || 0 };
             } catch (e) { breakdown = {}; }
             window.__bdGroupPay = { bookingId, balance: gBalOf(c), released: releasedOf(c), breakdown };
+            if (roomOwn) {
+                // one room leaving: the Payment window shows this room's bill, the money goes on the group's bill (the main
+                // room - the group's Paid counts the main room's room payments only), and what the other rooms owe stays
+                window.__bdGroupPay.breakdown = {
+                    roomAmount: r2(roomOwn.rate * roomNightsOf(c) + c.kept), extensionAmount: 0, serviceAmount: roomOwn.services,
+                    reservationFee: 0, discountAmount: 0, amountPaid: Math.max(0, r2(roomShareOf(c) - gBalOf(c)))
+                };
+                window.__bdGroupPay.payBookingId = master.mainBookingId;
+                window.__bdGroupPay.leftForOthers = Math.max(0, r2(groupAfterOf(c) - gBalOf(c)));
+            }
             await beginCheckoutPaymentFlow(bookingId, {
                 hasRefund: false,
                 amount: 0,

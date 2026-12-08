@@ -781,6 +781,27 @@ function toggleBreakfastTotalDisplay() {
     }
 }
 
+// The ONE way the stay dates are put into Add Booking: the date picker here AND a drag on the Calendar
+// (public/js/calendar/calendar_modals.js, populateBookingModal) both call it, so a booking made either way gets the same
+// nights, "(N night/s)" text, weekend-rate choice, total and Long-Term Stay check.
+function applyAddBookingStayDates(startDate, endDate) {
+    const startDay = new Date(startDate.getFullYear(), startDate.getMonth(), startDate.getDate());
+    const endDay = new Date(endDate.getFullYear(), endDate.getMonth(), endDate.getDate());
+    const diffInDays = Math.max(Math.round((endDay - startDay) / (1000 * 3600 * 24)), 1);
+    const fmt = (d) => (typeof flatpickr !== 'undefined' && flatpickr.formatDate)
+        ? flatpickr.formatDate(d, 'M d, Y')
+        : d.toLocaleDateString('en-US', { month: 'short', day: '2-digit', year: 'numeric' });
+
+    window._addBookingSelectedDates = [startDay, endDay];
+    $('#diffindays').val(diffInDays);
+    $('#daterange').val(`${fmt(startDay)} to ${fmt(endDay)} (${diffInDays} night/s)`);
+
+    updateWeekendPriceUI();
+    computeTotal();
+    syncLongTermStayCheckbox();
+}
+window.applyAddBookingStayDates = applyAddBookingStayDates;
+
 // Function to initialize or re-initialize flatpickr
 function initializeFlatpickr() {
     if (flatpickrInstance) {
@@ -795,27 +816,9 @@ function initializeFlatpickr() {
             from: range.start,
             to: range.end
         })),
-        onClose: function(selectedDates, dateStr, instance) {
+        onClose: function(selectedDates) {
             if (selectedDates.length === 2) {
-                window._addBookingSelectedDates = selectedDates;
-                var startDate = selectedDates[0];
-                var endDate = selectedDates[1];
-                var startDay = new Date(startDate.getFullYear(), startDate.getMonth(), startDate.getDate());
-                var endDay = new Date(endDate.getFullYear(), endDate.getMonth(), endDate.getDate());
-                var diffInDays = Math.round((endDay - startDay) / (1000 * 3600 * 24));
-                if (diffInDays < 1) diffInDays = 1;
-
-                // Update the hidden input for diffindays
-                $('#diffindays').val(diffInDays);
-
-                // Update the visible input to show night count
-                var formattedDateRange = dateStr + ' (' + diffInDays + ' night/s)';
-                instance.input.value = formattedDateRange;
-
-                // Also update base price calculation if needed
-                updateWeekendPriceUI();
-                computeTotal();
-                syncLongTermStayCheckbox();
+                applyAddBookingStayDates(selectedDates[0], selectedDates[1]);
             }
         }
     });
@@ -1495,6 +1498,12 @@ document.addEventListener('show.bs.modal', (e) => {
     if (!e.target || e.target.id !== 'modal-addbooking') return;
     singlePriceOverride = null;
     nightPriceOverride = null;
+    // dates picked for an earlier booking must not price this one (they are set again by the picker or a Calendar drag)
+    window._addBookingSelectedDates = null;
+    ['#weekendPriceToggle', '#manualPriceToggle'].forEach((sel) => {
+        const $box = $(sel);
+        if ($box.length && $box.is(':checked')) $box.prop('checked', false).trigger('change');
+    });
     const $route = $('#bookingRoute');
     if ($route.val() !== 'walk-in' && $route.find('option[value="walk-in"]').length) $route.val('walk-in').trigger('change');
     // every add-on / option off - their own change handlers hide and clear what belongs to them
@@ -1510,8 +1519,29 @@ document.addEventListener('show.bs.modal', (e) => {
     showNationality('');
     clearFields();
     $('#bookingRemarks').val('');
-    $('#paidAmount').removeData('userEdited'); // back to "full amount" for the new booking
+    // the amount typed for the booking before (saved or closed) must not carry into this one
+    $('#paidAmount').removeData('userEdited').val('0.00'); // back to "full amount" for the new booking
+    $('#paidAmountHidden').val('0.00');
+    $('#computedPaidAmount').html('<b>0.00</b>');
     $('#paymentMethod').val('cash'); // Mode of Payment starts as Cash
+});
+
+// Closing the window lets go of the stay it was for: the dates, Room View, Bed Type, floor and room picked do not show again
+// the next time it opens. Done on close (not on 'show'): the Calendar, Room Checker and Unassigned Rooms fill these in right
+// after they open it. Values are set without "change", so no room list is fetched for a closed window.
+document.addEventListener('hidden.bs.modal', (e) => {
+    if (!e.target || e.target.id !== 'modal-addbooking') return;
+    const dr = document.getElementById('daterange');
+    if (dr && dr._flatpickr) { try { dr._flatpickr.clear(false); } catch (err) { /* no-op */ } }
+    $('#daterange, #diffindays').val('');
+    $('select#room_type, #roomTypeFilter').val('');
+    $('#addFloor').prop('selectedIndex', 0);
+    $('#addroom').empty().append('<option value="" disabled selected>Select Room</option>');
+    // the rate of the room that was picked goes too (it would come back as the price and the Paid Amount on opening)
+    window._updateSeasonalPrice = null;
+    $('#price').removeData('base-price');
+    $('#price, #baseprice, #weekdayRate, #weekendRate, #otherSeasonWeekdayRate, #otherSeasonWeekendRate, #walkinWeekdayRate, #walkinWeekendRate').val('');
+    $('#priceRateNote').text('');
 });
 
 // staff typed in Paid Amount themselves (a real key press, not a script) - keep their amount
@@ -1787,6 +1817,13 @@ $(document).ready(function () {
     // Booking route change handler
     $('#bookingRoute').on('change', function () {
         handleBookingRouteDependentFields(this.value);
+        // Manual Price: the box starts at 0 (not the previous room rate) and must be typed in before saving
+        const isManualPrice = this.value === 'manual_rate';
+        $('#price').prop('required', isManualPrice);
+        if (isManualPrice) {
+            $('#price').val('0.00').trigger('input');   // the totals follow the 0 at once
+            setTimeout(() => $('#price').trigger('focus').trigger('select'), 0);
+        }
         refreshSeasonalPrice();
     });
 
@@ -2234,6 +2271,9 @@ $(document).ready(function () {
                     }
                 }
                 function recalcRates() {
+                    // this room is no longer the one picked (the window was closed or another room chosen): its rate
+                    // must not fill the price / total / Paid Amount of the next booking
+                    if (String($('#addroom').val() || '') !== String(roomId)) return;
                     syncLongTermRateDropdown();
                     updateSeasonalPrice();
                     refreshRateOptionLabels();
@@ -2296,7 +2336,8 @@ $(document).ready(function () {
                     const isManualRateOpt = $('#bookingRoute').val() === 'manual_rate';
                     $('#priceRateNote').text(isManualRateOpt ? 'Manually entered (Manual Price)' : 'Manually entered (OTA / Channel rate)');
 
-                    if ((parseMoney($('#price').val()) || 0) <= 0) {
+                    // OTA / Channel starts from the Walk-in rate; Manual Price stays at 0 until a price is typed in
+                    if (!isManualRateOpt && (parseMoney($('#price').val()) || 0) <= 0) {
                         const refSeason = countNightBreakdown().refSeason || 'lean';
                         const fallback = rateForCatDay('walk_in', 'weekday', refSeason) || rateForCatDay('walk_in', 'weekend', refSeason) || 0;
                         if (fallback > 0) $('#price').val(fallback.toFixed(2));

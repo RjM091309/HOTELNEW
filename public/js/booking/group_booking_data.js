@@ -806,31 +806,32 @@ function viewGroupBilling(groupId) {
             
             // Use backend totals directly
             const finalTotal = totalAmount;
-            const appliedPaidAmount = Math.min(totalPaid, finalTotal);
-            const balance = Math.max(0, finalTotal - appliedPaidAmount);
-            const totalPaidBeforeRefund = Math.max(0, parseFloat(data.totalPaidBeforeRefund || 0));
+            const balance = Math.max(0, finalTotal - totalPaid);
+            // paid above the bill and not refunded yet = the group's credit (Total Paid is shown as it is, not cut to the bill)
+            const guestCredit = Math.max(0, totalPaid - finalTotal);
             const refundAmount = Math.max(0, parseFloat(data.refundAmount || 0));
             
             // Update display values
             $('#totalAmount').text(finalTotal.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
-            $('#totalPaid').text(appliedPaidAmount.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
+            $('#totalPaid').text(totalPaid.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
             $('#balanceAmount').text(balance.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
             
-            // Total paid before cancellation (show only if refund exists)
-            if (refundAmount > 0 && totalPaidBeforeRefund > 0) {
-                $('#totalPaidBeforeRefund').text(totalPaidBeforeRefund.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
-                $('#totalPaidBeforeRefundRow').show();
+            // Something refunded: Total Received - Already Refunded = Total Paid (net). Total Paid already has the refund
+            // taken off, so the refund is a minus line above it (as in the single Billing modal), not one more amount below.
+            // "Total Paid (Before Cancelled)" said the same as Total Received, so it is no longer shown.
+            const fmt = (n) => n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+            $('#totalPaidBeforeRefundRow').hide();
+            if (refundAmount > 0.005) {
+                $('#totalReceived').text(fmt(totalPaid + refundAmount));
+                $('#refundAmount').text(`-${fmt(refundAmount)}`);
+                $('#totalReceivedRow, #refundAmountRow').show();
+                $('#paidAmountLabel').text('Total Paid (net):');
             } else {
-                $('#totalPaidBeforeRefundRow').hide();
+                $('#totalReceivedRow, #refundAmountRow').hide();
+                $('#paidAmountLabel').text('Total Paid:');
             }
-            
-            // Refund amount
-            if (refundAmount > 0) {
-                $('#refundAmount').text(refundAmount.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
-                $('#refundAmountRow').show();
-            } else {
-                $('#refundAmountRow').hide();
-            }
+            $('#guestCreditAmount').text(fmt(guestCredit));
+            $('#guestCreditRow').toggle(guestCredit > 0.005);
             
             // Update reservation fee and discount fields
             if (reservationFee > 0) {
@@ -893,7 +894,7 @@ function viewGroupBilling(groupId) {
             }
 
             // Check if fully paid based on balance (not just PAYMENT_STATUS, since penalty items might have different status)
-            const isFullyPaid = balance <= 0 && appliedPaidAmount > 0 && finalTotal > 0;
+            const isFullyPaid = balance <= 0 && totalPaid > 0 && finalTotal > 0;
             const billingType = parseInt(data.billingType || 0); // 1 = Consolidated/Master, 0 = Individual
             const paymentBtn = $('#groupProceedPaymentButton');
             
@@ -1276,7 +1277,11 @@ function computeEditGroupTotal() {
     $('#modal-edit-group-booking').data('editGroupTotals', { total: finalBalance, paid: paidAmount });
     
     // Update balance display (format without currency symbol)
-    $('#editGroupComputedBalance').html('<b>' + balance.toLocaleString(undefined, { minimumFractionDigits: 2 }) + '</b>');
+    // paid above the total (a lower rate after paying): not a debt - Balance 0 and the extra shown as the group's credit
+    // (refunded or kept on save, see overpay_refund.js)
+    $('#editGroupComputedBalance').html('<b>' + Math.max(0, balance).toLocaleString(undefined, { minimumFractionDigits: 2 }) + '</b>');
+    $('#editGroupCreditAmount').text('₱' + Math.abs(Math.min(0, balance)).toLocaleString(undefined, { minimumFractionDigits: 2 }));
+    $('#editGroupCreditDisplay').toggle(balance < -0.005);
 
     if (isConsolidated) {
         // Show consolidated total with indicator

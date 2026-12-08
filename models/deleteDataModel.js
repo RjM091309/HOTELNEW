@@ -13,13 +13,12 @@ const PURGE_STEPS = [
   ['booking_service', `DELETE FROM booking_service WHERE BOOKING_ID IN (${BOOKINGS})`, 1],
   ['booking_extension', `DELETE FROM booking_extension WHERE BOOKING_ID IN (${BOOKINGS})`, 1],
   ['booking_cancellation', `DELETE FROM booking_cancellation WHERE BOOKING_ID IN (${BOOKINGS})`, 1],
-  ['booking_pick_drop', `DELETE FROM booking_pick_drop WHERE BOOKING_ID IN (${BOOKINGS})`, 1],
   ['remarks', `DELETE FROM remarks WHERE BOOKING_ID IN (${BOOKINGS})`, 1],
   ['room_transfer_logs', `DELETE FROM room_transfer_logs WHERE BOOKING_ID IN (${BOOKINGS})`, 1],
   ['room_clearance', `DELETE FROM room_clearance WHERE BOOKING_ID IN (${BOOKINGS}) OR ROOM_ID IN (${ROOMS})`, 2],
   ['complaint_request', `DELETE FROM complaint_request WHERE BOOKING_ID IN (${BOOKINGS})`, 1],
-  ['cleanup_notifications', `DELETE FROM cleanup_notifications WHERE room_id IN (${ROOMS})`, 1],
-  ['expenses', 'DELETE FROM expenses WHERE PROPERTY_ID = ?', 1]
+  ['cleanup_notifications', `DELETE FROM cleanup_notifications WHERE room_id IN (${ROOMS})`, 1]
+  // expenses are not booking data: they are kept
 ];
 
 class DeleteDataModel {

@@ -93,10 +93,8 @@ const paymentsModel = {
     const sql = `SELECT 
         p.IDNo,
         p.BOOKING_ID,
-        p.BILLING_ID,
         p.BOOKING_EXTENSION_ID,
         p.BOOKING_SERVICE_ID,
-        p.BOOKING_PICKDROP_ID,
         p.AMOUNT_PAID,
         p.PAYMENT_METHOD,
         p.PAYMENT_TYPE,
@@ -108,12 +106,17 @@ const paymentsModel = {
         b.CONFIRMATION_NUMBER,
         c.NAME AS GUEST_NAME,
         r.ROOM_NUMBER,
-        u.FULLNAME AS NAME
+        u.FULLNAME AS NAME,
+        -- the service a payment is on, and whether that line was removed since (its money is then the guest's credit)
+        COALESCE(NULLIF(bsx.CUSTOM_NAME, ''), svx.SERVICE_NAME) AS SERVICE_NAME,
+        bsx.ACTIVE AS SERVICE_ACTIVE
       FROM payments p
       LEFT JOIN booking b ON b.IDNo = p.BOOKING_ID
       LEFT JOIN customer c ON c.IDNo = b.CUSTOMER_ID
       LEFT JOIN room r ON r.IDNo = b.ROOM_ID
       LEFT JOIN user_info u ON u.IDNo = p.ENCODED_BY
+      LEFT JOIN booking_service bsx ON bsx.IDNo = p.BOOKING_SERVICE_ID
+      LEFT JOIN services svx ON svx.IDNo = bsx.SERVICE_ID
       ${whereSql}
       ORDER BY p.PAYMENT_DATE DESC, p.IDNo DESC
       LIMIT ?`;
@@ -225,23 +228,24 @@ const paymentsModel = {
 
   // Standalone receipts (Receipt menu) collected in the same period, for the "Collected Sales" pop-up.
   getCollectedReceipts: async (dateSql, dateParams, propertyId) => {
-    const dateCondition = dateSql ? dateSql('pr.RECEIPT_DATE') : '1 = 1';
+    const dateCondition = dateSql ? dateSql('p.PAYMENT_DATE') : '1 = 1';
     const params = [...dateParams, propertyId];
 
     const [rows] = await pool.promise().query(
       `SELECT
-         pr.IDNo,
+         p.IDNo,
          pr.RECEIPT_NO,
          pr.ROOM_NO AS ROOM_NUMBER,
          pr.RECEIVED_FROM AS GUEST_NAME,
-         pr.AMOUNT_PAID,
-         pr.PAYMENT_METHOD,
-         pr.RECEIPT_DATE AS PAYMENT_DATE,
+         p.AMOUNT_PAID,
+         p.PAYMENT_METHOD,
+         p.PAYMENT_DATE,
          pr.RECEIVED_BY AS PROCESSED_BY_NAME,
-         pr.PURPOSE
-       FROM payment_receipt pr
-       WHERE pr.ACTIVE = 1 AND ${dateCondition} AND pr.PROPERTY_ID = ?
-       ORDER BY pr.IDNo DESC`,
+         p.REMARKS AS PURPOSE
+       FROM payments p
+       LEFT JOIN payment_receipt pr ON pr.PAYMENT_ID = p.IDNo
+       WHERE p.PAYMENT_TYPE = 'receipt' AND ${dateCondition} AND p.PROPERTY_ID = ?
+       ORDER BY p.IDNo DESC`,
       params
     );
     return rows;
@@ -293,22 +297,22 @@ const paymentsModel = {
     // Standalone receipts (Receipt menu) — income only, not guest booking balance
     const [dailyReceipts] = await pool.promise().query(
       `SELECT COALESCE(SUM(AMOUNT_PAID), 0) AS amount
-       FROM payment_receipt
-       WHERE ACTIVE = 1 AND DATE(RECEIPT_DATE) = ? AND PROPERTY_ID = ?`,
+       FROM payments
+       WHERE PAYMENT_TYPE = 'receipt' AND DATE(PAYMENT_DATE) = ? AND PROPERTY_ID = ?`,
       [todayStr, propertyId]
     );
 
     const [weeklyReceipts] = await pool.promise().query(
       `SELECT COALESCE(SUM(AMOUNT_PAID), 0) AS amount
-       FROM payment_receipt
-       WHERE ACTIVE = 1 AND DATE(RECEIPT_DATE) >= ? AND PROPERTY_ID = ?`,
+       FROM payments
+       WHERE PAYMENT_TYPE = 'receipt' AND DATE(PAYMENT_DATE) >= ? AND PROPERTY_ID = ?`,
       [weekStartStr, propertyId]
     );
 
     const [monthlyReceipts] = await pool.promise().query(
       `SELECT COALESCE(SUM(AMOUNT_PAID), 0) AS amount
-       FROM payment_receipt
-       WHERE ACTIVE = 1 AND DATE(RECEIPT_DATE) >= ? AND PROPERTY_ID = ?`,
+       FROM payments
+       WHERE PAYMENT_TYPE = 'receipt' AND DATE(PAYMENT_DATE) >= ? AND PROPERTY_ID = ?`,
       [monthStartStr, propertyId]
     );
 
@@ -428,7 +432,7 @@ const paymentsModel = {
     );
 
     const [payments] = await pool.promise().query(
-      `SELECT p.IDNo, p.AMOUNT_PAID, p.PAYMENT_METHOD, p.PAYMENT_TYPE, p.PAYMENT_DATE, p.SETTLED_DATE, p.REMARKS, p.BILLING_ID, p.BOOKING_SERVICE_ID, u.FULLNAME AS NAME
+      `SELECT p.IDNo, p.AMOUNT_PAID, p.PAYMENT_METHOD, p.PAYMENT_TYPE, p.PAYMENT_DATE, p.SETTLED_DATE, p.REMARKS, p.BOOKING_SERVICE_ID, u.FULLNAME AS NAME
        FROM payments p
        LEFT JOIN user_info u ON u.IDNo = p.ENCODED_BY
        WHERE p.BOOKING_ID = ?
@@ -468,7 +472,7 @@ const paymentsModel = {
       const [matePen] = await pool.promise().query(
         `SELECT COALESCE(SUM(bill.CANCELLATION_PENALTY), 0) AS pen FROM billing bill WHERE bill.BOOKING_ID IN (?) AND bill.ACTIVE = 1`, [allIds]);
       const [matePay] = await pool.promise().query(
-        `SELECT p.IDNo, p.AMOUNT_PAID, p.PAYMENT_METHOD, p.PAYMENT_TYPE, p.PAYMENT_DATE, p.REMARKS, p.BILLING_ID, p.BOOKING_SERVICE_ID, p.SETTLED_DATE, u.FULLNAME AS NAME, r.ROOM_NUMBER
+        `SELECT p.IDNo, p.AMOUNT_PAID, p.PAYMENT_METHOD, p.PAYMENT_TYPE, p.PAYMENT_DATE, p.REMARKS, p.BOOKING_SERVICE_ID, p.SETTLED_DATE, u.FULLNAME AS NAME, r.ROOM_NUMBER
            FROM payments p
            LEFT JOIN user_info u ON u.IDNo = p.ENCODED_BY
            JOIN booking mb ON mb.IDNo = p.BOOKING_ID
@@ -606,7 +610,7 @@ const paymentsModel = {
 
     // Get all payments for all bookings in the group
     const [payments] = await pool.promise().query(
-      `SELECT p.AMOUNT_PAID, p.PAYMENT_METHOD, p.PAYMENT_TYPE, p.PAYMENT_DATE, p.REMARKS, p.BILLING_ID, p.BOOKING_SERVICE_ID, p.BOOKING_ID, u.FULLNAME AS NAME, r.ROOM_NUMBER
+      `SELECT p.AMOUNT_PAID, p.PAYMENT_METHOD, p.PAYMENT_TYPE, p.PAYMENT_DATE, p.REMARKS, p.BOOKING_SERVICE_ID, p.BOOKING_ID, u.FULLNAME AS NAME, r.ROOM_NUMBER
        FROM payments p
        JOIN booking b ON p.BOOKING_ID = b.IDNo
        LEFT JOIN user_info u ON u.IDNo = p.ENCODED_BY
@@ -632,8 +636,8 @@ const paymentsModel = {
   // FO-controlled payment shifts. Shift 1/2/3 are no longer fixed clock
   // hours - the front office ends a shift manually (End Shift button)
   // and the next one opens immediately. A shift's totals/table rows
-  // are computed by filtering existing payments/payment_receipt rows
-  // by PAYMENT_DATE/RECEIPT_DATE falling within [STARTED_AT, ENDED_AT].
+  // are computed by filtering existing payments rows (receipts included)
+  // by PAYMENT_DATE falling within [STARTED_AT, ENDED_AT].
   // ------------------------------------------------------------------
 
   // Hotel day rolls over at 6 AM, not midnight (same convention as the
@@ -695,7 +699,7 @@ const paymentsModel = {
   getPeriodTotals: async (dateSql, dateParams, propertyId) => {
     const collectedCase = `CASE WHEN p.PAYMENT_METHOD NOT IN ('credit', 'marker') OR p.SETTLED_DATE IS NOT NULL THEN p.AMOUNT_PAID ELSE 0 END`;
     const payCond = dateSql ? `AND ${dateSql('p.PAYMENT_DATE')}` : '';
-    const recCond = dateSql ? `AND ${dateSql('RECEIPT_DATE')}` : '';
+    const recCond = dateSql ? `AND ${dateSql('PAYMENT_DATE')}` : '';
 
     const [paymentRows] = await pool.promise().query(
       `SELECT
@@ -713,8 +717,8 @@ const paymentsModel = {
       `SELECT
          COALESCE(SUM(AMOUNT_PAID), 0) AS total,
          COALESCE(SUM(CASE WHEN PAYMENT_METHOD = 'cash' THEN AMOUNT_PAID ELSE 0 END), 0) AS cash
-       FROM payment_receipt
-       WHERE ACTIVE = 1 AND PROPERTY_ID = ? ${recCond}`,
+       FROM payments
+       WHERE PAYMENT_TYPE = 'receipt' AND PROPERTY_ID = ? ${recCond}`,
       [propertyId, ...dateParams]
     );
 
@@ -866,7 +870,7 @@ const paymentsModel = {
 
   // Totals collected during a given shift window (Total / Cash / Non-cash),
   // combining booking payments (`payments`) and standalone receipts
-  // (`payment_receipt`) - same two sources the sales-summary cards combine.
+  // (`payments` with PAYMENT_TYPE = 'receipt') - same two sources the sales-summary cards combine.
   getShiftTotals: async (shift) => {
     const endExpr = shift.ENDED_AT ? '?' : 'NOW()';
     const windowParams = shift.ENDED_AT ? [shift.STARTED_AT, shift.ENDED_AT] : [shift.STARTED_AT];
@@ -889,8 +893,8 @@ const paymentsModel = {
       `SELECT
          COALESCE(SUM(AMOUNT_PAID), 0) AS total,
          COALESCE(SUM(CASE WHEN PAYMENT_METHOD = 'cash' THEN AMOUNT_PAID ELSE 0 END), 0) AS cash
-       FROM payment_receipt
-       WHERE ACTIVE = 1 AND RECEIPT_DATE >= ? AND RECEIPT_DATE < ${endExpr} AND PROPERTY_ID = ?`,
+       FROM payments
+       WHERE PAYMENT_TYPE = 'receipt' AND PAYMENT_DATE >= ? AND PAYMENT_DATE < ${endExpr} AND PROPERTY_ID = ?`,
       [...windowParams, shift.PROPERTY_ID]
     );
 
@@ -922,11 +926,12 @@ const paymentsModel = {
       [...windowParams, shift.PROPERTY_ID]
     );
     const [rec] = await pool.promise().query(
-      `SELECT RECEIPT_DATE AS paidAt, RECEIVED_FROM AS name, ROOM_NO AS roomNumber, RECEIPT_NO AS code,
-              PAYMENT_METHOD AS method, AMOUNT_PAID AS amount, RECEIVED_BY AS processedBy, PURPOSE AS remarks
-       FROM payment_receipt
-       WHERE ACTIVE = 1 AND RECEIPT_DATE >= ? AND RECEIPT_DATE < ${endExpr} AND PROPERTY_ID = ?
-       ORDER BY RECEIPT_DATE ASC, IDNo ASC`,
+      `SELECT p.PAYMENT_DATE AS paidAt, pr.RECEIVED_FROM AS name, pr.ROOM_NO AS roomNumber, pr.RECEIPT_NO AS code,
+              p.PAYMENT_METHOD AS method, p.AMOUNT_PAID AS amount, pr.RECEIVED_BY AS processedBy, p.REMARKS AS remarks
+       FROM payments p
+       LEFT JOIN payment_receipt pr ON pr.PAYMENT_ID = p.IDNo
+       WHERE p.PAYMENT_TYPE = 'receipt' AND p.PAYMENT_DATE >= ? AND p.PAYMENT_DATE < ${endExpr} AND p.PROPERTY_ID = ?
+       ORDER BY p.PAYMENT_DATE ASC, p.IDNo ASC`,
       [...windowParams, shift.PROPERTY_ID]
     );
     return [...pay, ...rec]

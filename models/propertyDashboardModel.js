@@ -40,8 +40,8 @@ class PropertyDashboardModel {
     let recRows = [];
     try {
       recRows = await queryDatabasePromise(
-        `SELECT DATE_FORMAT(DATE(RECEIPT_DATE), '%Y-%m-%d') AS d, SUM(AMOUNT_PAID) AS amt
-           FROM payment_receipt WHERE ACTIVE = 1 AND PROPERTY_ID = ? AND DATE(RECEIPT_DATE) >= DATE_SUB(CURDATE(), INTERVAL 29 DAY) GROUP BY d`, [propertyId]);
+        `SELECT DATE_FORMAT(DATE(PAYMENT_DATE), '%Y-%m-%d') AS d, SUM(AMOUNT_PAID) AS amt
+           FROM payments WHERE PAYMENT_TYPE = 'receipt' AND PROPERTY_ID = ? AND DATE(PAYMENT_DATE) >= DATE_SUB(CURDATE(), INTERVAL 29 DAY) GROUP BY d`, [propertyId]);
     } catch (e) { /* receipts are optional */ }
     const money = new Map();
     [...payRows, ...recRows].forEach((r) => money.set(r.d, (money.get(r.d) || 0) + num(r.amt)));

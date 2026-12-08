@@ -95,11 +95,21 @@ function renderBillingPaymentBreakdown(paymentsArray) {
 
     visiblePayments.forEach((payment) => {
         const amount = parseFloat(payment.AMOUNT_PAID) || 0;
-        const isRefund = payment.PAYMENT_TYPE === 'refund' || amount < 0;
-        const statusLabel = formatBillingPaymentStatusLabel(isRefund, payment.REMARKS);
-        const methodLabel = formatBillingPaymentMethod(payment.PAYMENT_METHOD);
+        // guest credit used for a service (helpers/applyGuestCredit.js): money already paid, moved - one row, not a refund
+        const creditMove = String(payment.PAYMENT_METHOD || '').toLowerCase() === 'guest_credit';
+        if (creditMove && amount < 0) return;
+        const isRefund = !creditMove && (payment.PAYMENT_TYPE === 'refund' || amount < 0);
+        let statusLabel = creditMove ? (payment.REMARKS || 'Guest credit used') : formatBillingPaymentStatusLabel(isRefund, payment.REMARKS);
+        // which service a payment was for; a line removed since: its money is now the guest's credit
+        if (!creditMove && payment.SERVICE_NAME) {
+            statusLabel += ` · ${payment.SERVICE_NAME}`
+                + (Number(payment.SERVICE_ACTIVE) === 0 ? ' (removed → now guest credit)' : '');
+        }
+        const methodLabel = creditMove ? 'Guest credit' : formatBillingPaymentMethod(payment.PAYMENT_METHOD);
         const amountClass = isRefund ? 'payment-refund' : 'payment-received';
-        const amountDisplay = isRefund
+        const amountDisplay = creditMove
+            ? `↪ ${formatBillingMoney(amount)}`
+            : isRefund
             ? `-${formatBillingMoney(Math.abs(amount))}`
             : formatBillingMoney(amount);
 
@@ -245,7 +255,7 @@ function printDiv(divId) {
 
     clone.querySelectorAll('.payment-received-by').forEach((el) => el.remove());
 
-    ['reservationFeeRow', 'discountRow', 'refundAmountRow', 'totalPaidBeforeRefundRow'].forEach((id) => {
+    ['totalReceivedRow', 'reservationFeeRow', 'discountRow', 'refundAmountRow', 'totalPaidBeforeRefundRow', 'guestCreditRow'].forEach((id) => {
         const row = clone.querySelector(`#${id}`);
         if (!row) return;
         if (row.style.display === 'none') {
@@ -889,12 +899,23 @@ window.showBilling = async function (bookingID) {
                 if (refundAmountRow) {
                     refundAmountRow.style.display = shouldShowRefundInfo ? 'flex' : 'none';
                 }
+                // "Refund Amount" read like money still to give back: it is what WAS given back (refund lines)
+                const refundAmountLabel = document.getElementById('refundAmountLabel');
+                if (refundAmountLabel) refundAmountLabel.textContent = isCancelled ? 'Refund Amount:' : 'Already Refunded:';
+                // "Total Paid (Before Cancelled)" only means something on a cancelled booking
                 if (totalPaidBeforeRefundRow) {
-                    totalPaidBeforeRefundRow.style.display = shouldShowRefundInfo ? 'flex' : 'none';
+                    totalPaidBeforeRefundRow.style.display = isCancelled ? 'flex' : 'none';
                 }
+                // not cancelled + something refunded: Total Received - Already Refunded = Total Paid (the refund is
+                // already taken off Total Paid, so it is shown as a minus line above it, not as one more amount below)
+                const showReceived = !isCancelled && refundAmount > 0.005;
+                const totalReceivedRow = document.getElementById('totalReceivedRow');
+                if (totalReceivedRow) totalReceivedRow.style.display = showReceived ? 'flex' : 'none';
+                setText('totalReceived', roundPeso(totalPaymentsMade + refundAmount).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
                 if (shouldShowRefundInfo) {
                     if (refundAmountElement) {
-                        refundAmountElement.textContent = roundPeso(refundAmount).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+                        const refundText = roundPeso(refundAmount).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+                        refundAmountElement.textContent = showReceived ? `-${refundText}` : refundText;
                     }
                     if (totalPaidBeforeRefundElement) {
                         totalPaidBeforeRefundElement.textContent = roundPeso(totalPaidBeforeRefund).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -920,12 +941,19 @@ window.showBilling = async function (bookingID) {
                 
                 const paidAmountLabel = document.getElementById('paidAmountLabel');
                 if (paidAmountLabel) {
-                    paidAmountLabel.textContent = isCancelled ? 'Total Paid (After Cancellation):' : 'Total Paid:';
+                    paidAmountLabel.textContent = isCancelled ? 'Total Paid (After Cancellation):' : (refundAmount > 0.005 ? 'Total Paid (net):' : 'Total Paid:');
                 }
                 
                 // Display Paid Amount & Balance
                 setText('totalPaid', roundPeso(paidAmountToShow).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
                 setText('balanceAmount', roundPeso(balanceToShow).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
+                const balanceEl = document.getElementById('balanceAmount');
+                if (balanceEl) balanceEl.style.color = balanceToShow > 0.005 ? '' : '#2f7d32';
+                // paid above the bill and not refunded yet = the guest's credit (the Guest Bill's "Refund due to the guest")
+                const guestCredit = isCancelled ? 0 : roundPeso(Math.max(0, totalPaymentsMade - netBalance));
+                const guestCreditRow = document.getElementById('guestCreditRow');
+                if (guestCreditRow) guestCreditRow.style.display = guestCredit > 0.005 ? 'flex' : 'none';
+                setText('guestCreditAmount', guestCredit.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
                 // Total Amount handling
                 let totalAmount = grossTotal - reservationFee - discountAmount;
                 if (isCancelled) {

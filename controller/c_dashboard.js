@@ -636,6 +636,12 @@ class DashboardController {
   static async transferRoom(req, res) {
     try {
       const { bookingId, oldRoomId, newRoomId, transferDate } = req.body;
+      // the price of the remaining nights in the new room, as confirmed in the transfer window (empty = the price stays)
+      const rawPrice = req.body.newRoomPrice;
+      const newRoomPrice = rawPrice === undefined || rawPrice === null || rawPrice === '' ? null : Number(String(rawPrice).replace(/,/g, ''));
+      if (newRoomPrice !== null && (!Number.isFinite(newRoomPrice) || newRoomPrice < 0)) {
+        return res.status(400).json({ success: false, message: 'The new room price is not a valid amount.' });
+      }
       
       if (!bookingId || !oldRoomId || !newRoomId || !transferDate) {
         return res.status(400).json({
@@ -653,7 +659,7 @@ class DashboardController {
         const leaveMsg = await require('../helpers/overdueRooms').leaveBlockedBy(bookingId);
         if (leaveMsg) return res.status(409).json({ success: false, message: leaveMsg });
       }
-      const success = await DashboardModel.transferRoom(bookingId, oldRoomId, newRoomId, transferDate, req.user?.userId || null);
+      const success = await DashboardModel.transferRoom(bookingId, oldRoomId, newRoomId, transferDate, req.user?.userId || null, req.propertyId, newRoomPrice);
       
       if (success) {
         // Get the io instance from the app

@@ -126,6 +126,20 @@
     return `${general}<div style="max-height:50vh;overflow-y:auto;"><table class="table table-sm align-middle" style="font-size:14px;margin:0;"><tbody>${lines}</tbody></table></div>`;
   }
 
+  // the price of each move: what the nights left cost now, and in the new room (from Room Rates, changeable)
+  function priceTable(rows) {
+    const money = (n) => '₱' + (Number(n) || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const lines = (rows || []).filter((m) => m.price && m.price.nights > 0).map((m) => `<tr>
+        <td style="text-align:left;">${esc(m.guest)} <span style="color:#777;">(${m.price.nights} night/s)</span></td>
+        <td style="white-space:nowrap;">${money(m.price.oldPart)}</td>
+        <td><input class="form-control form-control-sm mr-new-price" data-booking="${esc(m.bookingId)}" inputmode="decimal"
+             value="${(Number(m.price.newPart) || 0).toFixed(2)}" title="${esc(m.price.rateNote)}" style="width:120px;"></td></tr>`).join('');
+    if (!lines) return '';
+    return `<div style="margin-top:10px;text-align:left;font-weight:600;">Price of the nights left</div>
+      <table class="table table-sm align-middle" style="font-size:13px;margin:0;"><thead><tr><th style="text-align:left;">Guest</th><th>Now</th><th>New room</th></tr></thead>
+      <tbody>${lines}</tbody></table>`;
+  }
+
   async function moveBy(offset) {
     const calendar = getCal();
     const order = roomsInOrder();
@@ -152,10 +166,21 @@
       }
       const answer = await Swal.fire({
         icon: 'question', title: `Move ${check.moves.length} booking${check.moves.length === 1 ? '' : 's'}?`,
-        html: table(check.moves) + '<div style="margin-top:8px;font-size:13px;">Dates and prices stay the same.</div>',
-        width: 620, showCancelButton: true, confirmButtonText: 'Move all', cancelButtonText: 'Cancel', heightAuto: false
+        html: table(check.moves) + priceTable(check.moves) + '<div style="margin-top:8px;font-size:13px;">Dates stay the same. The price difference of the nights left becomes the guest\'s balance (dearer room) or change (cheaper room).</div>',
+        width: 680, showCancelButton: true, confirmButtonText: 'Move all', cancelButtonText: 'Cancel', heightAuto: false,
+        preConfirm: () => {
+          const prices = {};
+          for (const input of document.querySelectorAll('.mr-new-price')) {
+            const v = parseFloat(String(input.value).replace(/,/g, ''));
+            if (!Number.isFinite(v) || v < 0) { Swal.showValidationMessage('Enter the price of the nights left (0 or more)'); return false; }
+            prices[input.dataset.booking] = Math.round(v * 100) / 100;
+          }
+          return prices;
+        }
       });
       if (!answer.isConfirmed) return null;
+      // the confirmed price of each move goes with it (helpers/roomTransferCharge.js adds the difference as its own line)
+      moves.forEach((m) => { if (answer.value && answer.value[m.bookingId] !== undefined) m.newRoomPrice = answer.value[m.bookingId]; });
       const done = await send(moves, false); // checked again on the server: someone else may have booked a room meanwhile
       if (!done.success) {
         await Swal.fire({ icon: 'error', title: 'Not moved', html: table(done.moves, done.problems), width: 620, heightAuto: false });

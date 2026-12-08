@@ -128,8 +128,28 @@ function proceedWithUpdate(info, newStart, newEnd, targetRoom, bookingId) {
         oldRoomNumber: oldResource.title, // For logging purposes
         newRoomId: newResource.id // For logging purposes
       };
-      
-      fetch('/calendar/api/update-booking', {
+
+      // Same price window as a room-only move: the nights in the new room (for the NEW dates) from Room Rates, editable;
+      // the difference becomes a balance or change. Cancel = the drop is put back.
+      const askPrice = typeof window.askRoomTransferPrice === 'function'
+        ? (Swal.close(), window.askRoomTransferPrice({
+            bookingId: bookingId,
+            newRoomId: newResource.id,
+            transferDate: formatMySQLDateTime(new Date()),
+            checkIn: updateData.checkIn,
+            checkOut: updateData.checkOut
+          }))
+        : Promise.resolve({ confirmed: true, newRoomPrice: null });
+
+      askPrice.then(function (choice) {
+        if (!choice || !choice.confirmed) {
+          const cancelled = new Error('Transfer cancelled');
+          cancelled.cancelled = true;
+          throw cancelled;
+        }
+        updateData.newRoomPrice = choice.newRoomPrice;
+        Swal.fire({ title: 'Updating Booking...', allowOutsideClick: false, didOpen: () => Swal.showLoading() });
+        return fetch('/calendar/api/update-booking', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -141,6 +161,7 @@ function proceedWithUpdate(info, newStart, newEnd, targetRoom, bookingId) {
           ...updateData,
           _csrf: getCSRFToken()
         })
+      });
       })
       .then(response => response.json())
       .then(data => {
@@ -217,6 +238,11 @@ function proceedWithUpdate(info, newStart, newEnd, targetRoom, bookingId) {
         }
       })
       .catch(error => {
+        // Cancelled in the price window: put the booking back, no error
+        if (error && error.cancelled) {
+          info.revert();
+          return;
+        }
         console.error('Error transferring room and updating dates:', error);
         
         // Close the loading modal first
@@ -249,18 +275,36 @@ function proceedWithUpdate(info, newStart, newEnd, targetRoom, bookingId) {
       const oldRoomNumber = oldResource.title; // Room number (e.g., "301")
       const newRoomId = newResource.id; // Room ID (e.g., "123")
       
-      // Use the calendar transfer endpoint
-      fetch('/calendar/transfer-room', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          bookingId: bookingId,
-          oldRoomNumber: oldRoomNumber,
-          newRoomId: newRoomId,
-          transferDate: transferDate
-        })
+      // First the price window (public/js/room_transfer_price.js): the new room's price for the nights left, changeable;
+      // the difference becomes the guest's balance or change. Cancel = the booking goes back.
+      const askPrice = typeof window.askRoomTransferPrice === 'function'
+        ? (Swal.close(), window.askRoomTransferPrice({ bookingId: bookingId, newRoomId: newRoomId, transferDate: transferDate }))
+        : Promise.resolve({ confirmed: true, newRoomPrice: null });
+
+      askPrice.then(choice => {
+        if (!choice.confirmed) {
+          const cancelled = new Error('cancelled');
+          cancelled.cancelled = true;
+          throw cancelled;
+        }
+        Swal.fire({ title: 'Updating Booking...', allowOutsideClick: false, didOpen: () => Swal.showLoading() });
+        // Use the calendar transfer endpoint
+        return fetch('/calendar/transfer-room', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-CSRF-Token': typeof getCSRFToken === 'function' ? getCSRFToken() : '',
+            'X-Requested-With': 'XMLHttpRequest'
+          },
+          credentials: 'include',
+          body: JSON.stringify({
+            bookingId: bookingId,
+            oldRoomNumber: oldRoomNumber,
+            newRoomId: newRoomId,
+            transferDate: transferDate,
+            newRoomPrice: choice.newRoomPrice
+          })
+        });
       })
     .then(response => response.json())
     .then(data => {
@@ -318,6 +362,12 @@ function proceedWithUpdate(info, newStart, newEnd, targetRoom, bookingId) {
       }
     })
     .catch(error => {
+      // staff cancelled in the price window: the booking simply goes back, no error
+      if (error && error.cancelled) {
+        info.revert();
+        if (typeof clearDragPreviews === 'function') clearDragPreviews();
+        return;
+      }
       console.error('Error transferring room:', error);
       
       // Close the loading modal first

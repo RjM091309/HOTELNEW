@@ -203,7 +203,22 @@
                 <div id="groupPaidOverNote" class="small" style="display:none;color:#ef4444;margin-top:2px;"></div>
               </div>
             </div>
-            
+
+            <!-- how the money paid now came in (downpayment / reservation fee), same choices as Add Booking -->
+            <div class="col-lg-3">
+              <div class="form-group">
+                <label class="form-label">Mode of Payment</label>
+                <select class="form-select" id="groupPaymentMethod" name="groupPaymentMethod">
+                  <option value="cash" selected>Cash</option>
+                  <option value="bank_transfer">Bank transfer</option>
+                  <option value="credit_card">Credit card</option>
+                  <option value="korean_bank">Korean bank</option>
+                  <option value="agoda">Agoda</option>
+                  <option value="expedia">Expedia</option>
+                </select>
+              </div>
+            </div>
+
             <div class="col-lg-3">
               <div class="form-group">
                 <label class="form-label">Payment Status</label>
@@ -3473,6 +3488,7 @@ html[data-theme] #modal-add-group-booking #groupPaidAmount.is-invalid { border-c
     const viewFilter = $('input[name="groupViewFilter"]:checked').val() || 'all';
     const roomsContainer = $('.manual-rooms-container');
     let visibleCount = 0;
+    let selectedCount = 0;
 
     if (!roomsContainer.length) return;
 
@@ -3498,14 +3514,16 @@ html[data-theme] #modal-add-group-booking #groupPaidAmount.is-invalid { border-c
 
       if (shouldShow) {
         $room.show();
-        visibleCount++; // Count ALL rooms regardless of disabled state
+        // Available = every free room shown, greyed (other bed count) or not - as Edit Group and Move room count them
+        if ($checkbox.is(':checked')) selectedCount++;
+        visibleCount++;
       } else {
         $room.hide();
       }
     });
 
     // Update count badge
-    $('#groupRoomCount').text(`Available: ${visibleCount}`);
+    $('#groupRoomCount').text(`Available: ${visibleCount} · Selected: ${selectedCount}`);
   }
 
   function computeGroupTotal() {
@@ -5073,9 +5091,8 @@ html[data-theme] #modal-add-group-booking #groupPaidAmount.is-invalid { border-c
       updateGroupRoomCountDisplay();
       computeGroupTotal();
 
-      if (groupShowAvailableOnly) {
-        updateRoomFilterAndCount();
-      }
+      // also the Available / Selected count, which picking changes
+      updateRoomFilterAndCount();
     });
 
   }
@@ -5775,5 +5792,5 @@ html[data-theme] #modal-add-group-booking #groupPaidAmount.is-invalid { border-c
   setup('groupDropoffFlightNumber', 'groupDropoffFlightNumberDropdown', 'DEPARTURE');
 })();
 </script>
-<script src="/js/booking/group_booking_submit.js?v=paid-over-1"></script>
+<script src="/js/booking/group_booking_submit.js?v=pay-method-1"></script>
 

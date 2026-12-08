@@ -196,6 +196,20 @@
                 <input class="form-control" type="number" id="editGroupPaidAmount" name="groupPaidAmount" placeholder="Enter paid amount" step="1" min="0" value="0">
               </div>
             </div>
+            <!-- how an amount added to Paid Amount here was paid (a downpayment...), same choices as Add Booking -->
+            <div class="col-lg-4">
+              <div class="form-group">
+                <label class="form-label">Mode of Payment</label>
+                <select class="form-select" id="editGroupPaymentMethod" name="groupPaymentMethod">
+                  <option value="cash" selected>Cash</option>
+                  <option value="bank_transfer">Bank transfer</option>
+                  <option value="credit_card">Credit card</option>
+                  <option value="korean_bank">Korean bank</option>
+                  <option value="agoda">Agoda</option>
+                  <option value="expedia">Expedia</option>
+                </select>
+              </div>
+            </div>
             <div class="col-lg-4">
               <div class="form-group">
                 <label class="form-label">Payment Status</label>
@@ -413,8 +427,8 @@
                 <h5 class="mb-0">Available Rooms</h5>
               </div>
               <div class="room-filter-section mb-3">
-                <div class="d-flex align-items-center w-100" style="display:flex; justify-content: space-between; width:100%;">
-                  <div class="d-flex align-items-center">
+                <div class="edit-group-filter-row">
+                  <div class="d-flex align-items-center flex-wrap">
                     <label class="text-white mb-0 me-3">Filter:</label>
                     <!-- one choice per room type of the rooms found (King, Queen, 1 Queen VIP, 2 King VIP...), see renderEditGroupTypeFilter -->
                     <div class="filter-radio-group" id="editGroupTypeFilter">
@@ -424,8 +438,8 @@
                       </div>
                     </div>
                   </div>
-                  <div class="text-white">
-                    <span id="editGroupRoomCount" style="margin-left: 24px;">&nbsp;&nbsp;&nbsp;&nbsp;Available: 0</span>
+                  <div class="text-white edit-group-room-count">
+                    <span id="editGroupRoomCount">Available: 0</span>
                   </div>
                 </div>
               </div>
@@ -887,14 +901,33 @@
   margin-bottom: 16px;
 }
 
+/* the type choices on the left, the count on the right; when they do not fit, they wrap whole - a label never breaks */
+#modal-edit-group-booking .edit-group-filter-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  width: 100%;
+}
+
+#modal-edit-group-booking .edit-group-room-count {
+  margin-left: auto;
+  white-space: nowrap;
+  font-weight: 600;
+}
+
 #modal-edit-group-booking .filter-radio-group {
   display: flex;
-  gap: 16px;
+  flex-wrap: wrap;
+  gap: 6px 16px;
   align-items: center;
 }
 
 #modal-edit-group-booking .filter-radio-group .form-check {
   margin-bottom: 0;
+  margin-right: 0;
+  white-space: nowrap;
 }
 
 #modal-edit-group-booking .filter-radio-group .form-check-input {
@@ -1958,7 +1991,8 @@ window.editGroupAddedServicesMap = {};
     const filter = $('input[name="editGroupRoomFilter"]:checked').val();
     const roomsContainer = $('#editGroupRoomsList .manual-rooms-container'); // Make selector specific to edit modal
     let visibleCount = 0;
-    
+    let selectedCount = 0;
+
     if (!roomsContainer.length) return;
     
     roomsContainer.find('.room-option').each(function() {
@@ -1976,15 +2010,17 @@ window.editGroupAddedServicesMap = {};
         
       if (shouldShow) {
         $room.show();
-        visibleCount++; // Count ALL rooms regardless of disabled state
+        // Available = the free rooms that are not this group's - greyed (other bed count) or not, picked or not - the
+        // same rooms the dashboard Move room lists. (An older server sends no IS_OWN_ROOM: the rooms that can still be picked.)
+        if ($checkbox.is(':checked')) selectedCount++;
+        if (room.IS_OWN_ROOM !== undefined ? !Number(room.IS_OWN_ROOM) : (!$checkbox.is(':checked') && !$checkbox.prop('disabled'))) visibleCount++;
       } else {
         $room.hide();
       }
     });
-    
+
     // Update count badge
-    const filterText = filter === 'all' ? 'rooms' : filter + ' rooms';
-    $('#editGroupRoomCount').text(`Available: ${visibleCount}`);
+    $('#editGroupRoomCount').text(`Available: ${visibleCount} · Selected: ${selectedCount}`);
   }
 
   function getSeasonIdForDate(checkInDate, seasonalPrices) {
@@ -2394,6 +2430,8 @@ window.editGroupAddedServicesMap = {};
       checkInStatus: $('#editGroupCheckInStatus').val(),
       checkOutStatus: $('#editGroupCheckOutStatus').val(),
       holdPending: $('#editGroupHoldPendingCheckbox').is(':checked') ? 'true' : 'false',
+      // Mode of Payment of a raised Paid Amount: only when staff picked one ('' = the corrected payment keeps its own)
+      paymentMethod: $('#editGroupPaymentMethod').data('picked') ? ($('#editGroupPaymentMethod').val() || '') : '',
       remarks: $('#editGroupRemarks').val(),
       agencyId: $('#editGroupBookingRoute').val() === 'agency' ? $('#editGroupAgencySelect').val() : null,
       agencyPayer: $('#editGroupBookingRoute').val() === 'agency'
@@ -2612,6 +2650,8 @@ window.editGroupAddedServicesMap = {};
         $(this).prop('disabled', false);
       }
     });
+    // picking / unpicking changes what can still be picked
+    updateEditRoomFilterAndCount();
   }
 
   // The rooms' own prices per night when the server did not send them (an older server: no selectedRoomOwnPrices, and under
@@ -2763,6 +2803,8 @@ window.editGroupAddedServicesMap = {};
     $('#editGroupHoldPendingCheckbox').prop('disabled', inHouse).attr('title', inHouse ? 'A room of this group is already checked in' : '');
     if (inHouse) $('#editGroupHoldPendingCheckbox').prop('checked', false);
     $('#editGroupHoldPendingCheckbox').closest('.form-check').css('opacity', inHouse ? 0.5 : '');
+    $('#editGroupPaymentMethod').val('cash').removeData('picked');   // nothing picked yet in this edit
+    $('#editGroupPaymentMethod').off('change.picked').on('change.picked', function () { $(this).data('picked', true); });
   });
 
   // A price typed in the Summary: that room keeps it (it wins over Room Rates, see resolveEditGroupRoomPrice); an empty box

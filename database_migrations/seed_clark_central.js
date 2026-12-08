@@ -29,8 +29,19 @@ async function exportSeed() {
   console.log(`Exported: ${roomTypes.length} room types, ${rooms.length} rooms, ${rates.length} rates -> ${FILE}`);
 }
 
+// only the columns the table still has: a column dropped later (schema cleanup) is skipped instead of failing the insert
+const columnCache = {};
+async function tableColumns(table) {
+  if (!columnCache[table]) {
+    const rows = await q('SELECT COLUMN_NAME AS c FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ?', [table]);
+    columnCache[table] = new Set(rows.map((r) => r.c));
+  }
+  return columnCache[table];
+}
+
 async function insert(conn, table, row) {
-  const cols = Object.keys(row);
+  const known = await tableColumns(table);
+  const cols = Object.keys(row).filter((c) => known.has(c));
   const [res] = await conn.query(
     `INSERT INTO \`${table}\` (${cols.map((c) => `\`${c}\``).join(', ')}) VALUES (${cols.map(() => '?').join(', ')})`,
     cols.map((c) => row[c])
@@ -109,7 +120,8 @@ async function ensureFloor11() {
       ENCODED_DT: new Date(), EDITED_BY: null, EDITED_DT: null, ACTIVE: 1, REQ_CLEANING: 0,
       CLEAN_UP_DEVICE_ID: null, DND_DEVICE_ID: null, HSENSOR_DEVICE_ID: null, CHOLDER_DEVICE_ID: null
     };
-    const cols = Object.keys(row);
+    const known = await tableColumns('room');
+    const cols = Object.keys(row).filter((c) => known.has(c));
     await q(`INSERT INTO room (${cols.map((c) => `\`${c}\``).join(', ')}) VALUES (${cols.map(() => '?').join(', ')})`, cols.map((c) => row[c]));
     created++;
   }

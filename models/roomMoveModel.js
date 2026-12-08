@@ -2,6 +2,7 @@
 // Only the room changes - dates, prices and payments stay as they are.
 const { pool } = require('../config/database');
 const ActivityLogModel = require('./activityLogModel');
+const { quoteRoomTransfer, addRoomTransferLine } = require('../helpers/roomTransferCharge');
 const { RESTRICTIONS_ENABLED, notifiesProperty, findOverdueRoom, leaveMessage, settleLock, settleFirst } = require('../helpers/overdueRooms');
 
 const MOVABLE = ['pending', 'check-In'];
@@ -77,6 +78,13 @@ class RoomMoveModel {
     try {
       await conn.beginTransaction();
       const wanted = new Map(moves.map((m) => [Number(m.bookingId), Number(m.newRoomId)]));
+      // the price of the remaining nights in the new room, as confirmed in the Move Rooms window (none = the price stays)
+      const priceWanted = new Map(moves
+        .filter((m) => m.newRoomPrice !== undefined && m.newRoomPrice !== null && m.newRoomPrice !== '')
+        .map((m) => [Number(m.bookingId), Number(String(m.newRoomPrice).replace(/,/g, ''))]));
+      for (const v of priceWanted.values()) {
+        if (!Number.isFinite(v) || v < 0) { await conn.rollback(); return { success: false, moves: [], problems: [{ message: 'A new room price is not a valid amount.' }] }; }
+      }
       const roomIds = [...new Set(wanted.values())];
 
       // the target rooms are locked first, so two people moving into the same rooms are handled one after the other
@@ -121,6 +129,11 @@ class RoomMoveModel {
         const hit = await findOverdueRoom({ roomIds: [b.roomId], excludeBookingId: b.id, propertyId });
         if (hit) problems.push({ bookingId: b.id, guest: b.guest, message: leaveMessage(hit) });
       }
+      // what each move costs (helpers/roomTransferCharge.js), worked out before any booking changes room
+      const quotes = new Map();
+      for (const b of moving) {
+        quotes.set(Number(b.id), await quoteRoomTransfer({ bookingId: b.id, newRoomId: b.newRoomId, transferDate: new Date(), propertyId }));
+      }
       const summary = moving.map((b) => ({
         bookingId: b.id,
         guest: b.guest,
@@ -130,7 +143,9 @@ class RoomMoveModel {
         toRoomId: b.newRoomId,
         toRoom: rooms.get(Number(b.newRoomId))?.ROOM_NUMBER ?? '?',
         checkIn: b.inDay,
-        checkOut: b.outDay
+        checkOut: b.outDay,
+        price: quotes.get(Number(b.id)) ? (({ nights, oldRate, oldPart, newPart, suggestedNewPart, difference, rateNote }) =>
+          ({ nights, oldRate, oldPart, newPart, suggestedNewPart, difference, rateNote }))(quotes.get(Number(b.id))) : null
       }));
 
       if (problems.length || dryRun) {
@@ -140,9 +155,10 @@ class RoomMoveModel {
 
       for (const b of moving) {
         await conn.query(
-          'UPDATE booking SET ROOM_ID = ?, TRANSFER = 1, TRANSFER_FROM = ?, EDITED_DT = NOW() WHERE IDNo = ?',
-          [b.newRoomId, b.roomId, b.id]
+          'UPDATE booking SET ROOM_ID = ?, TRANSFER = 1, TRANSFER_FROM = ?, EDITED_BY = ?, EDITED_DT = NOW() WHERE IDNo = ?',
+          [b.newRoomId, b.roomId, userId, b.id]
         );
+        await addRoomTransferLine(conn, { quote: quotes.get(Number(b.id)), newPart: priceWanted.get(Number(b.id)), userId });
         await conn.query(
           'INSERT INTO room_transfer_logs (BOOKING_ID, OLD_ROOM_ID, NEW_ROOM_ID, TRANSFER_DATE, TRANSFERRED_BY) VALUES (?, ?, ?, NOW(), ?)',
           [b.id, b.roomId, b.newRoomId, userId]
@@ -219,6 +235,50 @@ RoomMoveModel.checkEditedStay = async function ({ bookingId, roomId, inDay, outD
   const rooms = new Map(roomRows.map((r) => [Number(r.IDNo), Number(r.IDNo) === Number(me.roomId) ? { ...r, ROOM_STATUS: '2' } : r]));
   const problems = findProblems([stay], staying, rooms, propertyId, await notifiesProperty(propertyId));
   return problems.map((p) => p.message);
+};
+
+// Dashboard "Move room": which of roomIds the booking can move to, keeping its own days - the same rules as Move Rooms and as
+// Edit (nights by day, Early Check-In / Late Check-Out next to it, Out of order / Tenant, blocked rooms), so a room offered in
+// one is offered in the other. Returns Map roomId -> problems ([] = fits).
+// stay: Edit Booking's room list - the days / Check-In status / Late Check-Out as they are in the form, not yet saved.
+RoomMoveModel.checkRoomsFor = async function ({ bookingId, roomIds, propertyId, stay = null }) {
+  const result = new Map();
+  if (!roomIds.length) return result;
+  const q = (sql, params) => pool.promise().query(sql, params).then(([rows]) => rows);
+  const [me] = await q(
+    `SELECT ${BOOKING_COLUMNS} FROM booking b
+       LEFT JOIN customer c ON c.IDNo = b.CUSTOMER_ID
+       LEFT JOIN room r ON r.IDNo = b.ROOM_ID
+      WHERE b.IDNo = ? AND b.ACTIVE = 1`, [bookingId]);
+  if (!me) {
+    roomIds.forEach((id) => result.set(Number(id), ['This booking no longer exists.']));
+    return result;
+  }
+  const roomRows = await q('SELECT IDNo, ROOM_NUMBER, ROOM_STATUS, PROPERTY_ID, ACTIVE FROM room WHERE IDNo IN (?)', [roomIds]);
+  const staying = await q(
+    `SELECT ${BOOKING_COLUMNS} FROM booking b
+       LEFT JOIN customer c ON c.IDNo = b.CUSTOMER_ID
+       LEFT JOIN room r ON r.IDNo = b.ROOM_ID
+      WHERE b.ROOM_ID IN (?) AND b.IDNo <> ? AND b.ACTIVE = 1 AND COALESCE(b.IS_CANCELLED, 0) = 0
+        AND LOWER(COALESCE(b.BOOKING_STATUS, '')) NOT IN ('cancelled', 'canceled', 'void', 'no-show')`,
+    [roomIds, bookingId]);
+  // a room the guest stays in is not "Out of order" for them (as in checkEditedStay)
+  const rooms = new Map(roomRows.map((r) => [Number(r.IDNo), Number(r.IDNo) === Number(me.roomId) ? { ...r, ROOM_STATUS: '2' } : r]));
+  const missedOn = await notifiesProperty(propertyId);
+  const base = stay ? {
+    ...me,
+    // a booking Edit can open that is not reserved / checked in is checked as a reservation
+    status: MOVABLE.includes(me.status) ? me.status : 'pending',
+    inDay: stay.inDay || me.inDay,
+    outDay: stay.outDay || me.outDay,
+    checkInStatus: stay.checkInStatus === undefined || stay.checkInStatus === '' ? me.checkInStatus : Number(stay.checkInStatus),
+    lateCheckout: stay.lateCheckout === undefined || stay.lateCheckout === '' ? me.lateCheckout : Number(stay.lateCheckout)
+  } : me;
+  roomIds.forEach((id) => {
+    const problems = findProblems([{ ...base, newRoomId: Number(id) }], staying, rooms, propertyId, missedOn);
+    result.set(Number(id), problems.map((p) => p.message));
+  });
+  return result;
 };
 
 module.exports = RoomMoveModel;

@@ -280,7 +280,11 @@ function computeEditGroupTotal() {
     $('#modal-edit-group-booking').data('editGroupTotals', { total: finalBalance, paid: paidAmount });
     
     // Update balance display (format without currency symbol)
-    $('#editGroupComputedBalance').html('<b>' + balance.toLocaleString(undefined, { minimumFractionDigits: 2 }) + '</b>');
+    // paid above the total (a lower rate after paying): not a debt - Balance 0 and the extra shown as the group's credit
+    // (refunded or kept on save, see overpay_refund.js)
+    $('#editGroupComputedBalance').html('<b>' + Math.max(0, balance).toLocaleString(undefined, { minimumFractionDigits: 2 }) + '</b>');
+    $('#editGroupCreditAmount').text('₱' + Math.abs(Math.min(0, balance)).toLocaleString(undefined, { minimumFractionDigits: 2 }));
+    $('#editGroupCreditDisplay').toggle(balance < -0.005);
 
     if (isConsolidated) {
         // Show consolidated total with indicator

@@ -1,6 +1,6 @@
 require('dotenv').config();
 
-const { queryDatabasePromise } = require('../config/database');
+const { queryDatabasePromise, pool } = require('../config/database');
 
 async function tableExists(tableName) {
   const rows = await queryDatabasePromise(
@@ -142,28 +142,9 @@ async function runReceiptMigrations() {
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci
   `);
 
-  await ensureTable('payment_receipt', `
-    CREATE TABLE payment_receipt (
-      IDNo INT NOT NULL AUTO_INCREMENT,
-      RECEIPT_NO VARCHAR(50) NOT NULL,
-      ROOM_NO VARCHAR(50) NULL DEFAULT NULL,
-      RECEIPT_DATE DATETIME NOT NULL,
-      RECEIVED_FROM VARCHAR(200) NOT NULL,
-      AMOUNT_PAID DECIMAL(12,2) NOT NULL DEFAULT 0.00,
-      PAYMENT_METHOD VARCHAR(50) NOT NULL DEFAULT 'cash',
-      PAYMENT_METHOD_OTHER VARCHAR(100) NULL DEFAULT NULL,
-      PURPOSE TEXT NULL DEFAULT NULL,
-      RECEIVED_BY VARCHAR(200) NULL DEFAULT NULL,
-      ENCODED_BY INT NULL DEFAULT NULL,
-      ENCODED_DT DATETIME NULL DEFAULT NULL,
-      EDITED_BY INT NULL DEFAULT NULL,
-      EDITED_DT DATETIME NULL DEFAULT NULL,
-      ACTIVE TINYINT(1) NOT NULL DEFAULT 1,
-      PRIMARY KEY (IDNo),
-      KEY idx_payment_receipt_date (RECEIPT_DATE),
-      KEY idx_payment_receipt_no (RECEIPT_NO)
-    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci
-  `);
+  // a new database gets the receipt table as it is now (what is printed; the money is in payments): see
+  // runReceiptsIntoPaymentsMigration, which also turns an old one-table payment_receipt into this
+  await ensureTable('payment_receipt', PAYMENT_RECEIPT_TABLE);
 
   await ensureColumn(
     'payment_receipt',
@@ -346,7 +327,7 @@ async function runPaymentShiftMigrations() {
   // no FK on individual payment rows (there are 20+ INSERT sites for
   // `payments` across the codebase; stamping every one would be exactly
   // the "complicated" thing being avoided here). A shift's totals are
-  // instead computed by filtering existing payments/payment_receipt rows
+  // instead computed by filtering existing payments rows (receipts are payments too)
   // by PAYMENT_DATE/RECEIPT_DATE falling within [STARTED_AT, ENDED_AT].
   await queryDatabasePromise(`
     CREATE TABLE IF NOT EXISTS payment_shifts (
@@ -1403,7 +1384,8 @@ async function runPropertyMigrations() {
   // Own-column tables. NULL-able first so the ALTER is instant even on a
   // large `booking` table; backfilled below; NOT NULL tightening is a
   // deliberate separate follow-up (ensureColumn only supports ADD COLUMN).
-  const ownColumnTables = ['room', 'room_type', 'booking', 'customer', 'payment_receipt', 'payment_shifts', 'receipt_settings', 'expenses', 'expense_return_money', 'agency'];
+  // (payment_receipt is not here: a receipt's property is on its payments row)
+  const ownColumnTables = ['room', 'room_type', 'booking', 'customer', 'payment_shifts', 'receipt_settings', 'expenses', 'expense_return_money', 'agency'];
   for (const table of ownColumnTables) {
     if (!(await tableExists(table))) {
       console.warn(`⚠️ ${table} table not found, skipping PROPERTY_ID migration for it`);
@@ -1497,8 +1479,289 @@ async function runReopenedBookingRepair() {
   if (rows.length) console.log(`✅ Repaired ${rows.length} reopened booking(s) still marked as cancelled`);
 }
 
+// Receipts (Payment > Receipt): the money is a row of `payments`, so every peso received is in ONE table (as resto-sanwol
+// keeps every payment in payment_transactions), and what is printed on the receipt is a row of `payment_receipt` that points
+// to it (PAYMENT_ID). payments keeps no receipt-only columns.
+//   payments:        PAYMENT_TYPE = 'receipt', BOOKING_ID NULL, PROPERTY_ID (a booking's payments get their property from
+//                    the booking), AMOUNT_PAID, PAYMENT_METHOD, PAYMENT_DATE, REMARKS (the purpose), ENCODED_BY
+//   payment_receipt: PAYMENT_ID, RECEIPT_NO, ROOM_NO, RECEIVED_FROM, RECEIVED_BY, PAYMENT_METHOD_OTHER, SIGNATURE
+// The old payment_receipt (one table with the money and the paper) is renamed _old_payment_receipt and kept as the backup;
+// its active rows are moved over one time (startup_once 'receipts_split'). Its deleted rows (ACTIVE = 0) are not moved.
+// A database where the earlier version of this ran has the print columns on payments: they are moved, then dropped.
+const RECEIPT_PRINT_COLUMNS = ['RECEIPT_NO', 'ROOM_NO', 'RECEIVED_FROM', 'RECEIVED_BY', 'PAYMENT_METHOD_OTHER', 'SIGNATURE'];
+const PAYMENT_RECEIPT_TABLE = `
+  CREATE TABLE payment_receipt (
+    IDNo INT NOT NULL AUTO_INCREMENT,
+    PAYMENT_ID INT NOT NULL COMMENT 'FK -> payments.IDNo (PAYMENT_TYPE receipt): the money of this receipt',
+    RECEIPT_NO VARCHAR(50) NULL DEFAULT NULL COMMENT 'printed receipt number',
+    ROOM_NO VARCHAR(50) NULL DEFAULT NULL COMMENT 'room number as typed',
+    RECEIVED_FROM VARCHAR(200) NULL DEFAULT NULL COMMENT 'who paid',
+    RECEIVED_BY VARCHAR(200) NULL DEFAULT NULL COMMENT 'who received the money',
+    PAYMENT_METHOD_OTHER VARCHAR(100) NULL DEFAULT NULL COMMENT 'the method typed when PAYMENT_METHOD = other',
+    SIGNATURE MEDIUMTEXT NULL DEFAULT NULL COMMENT 'e-signature (PNG data URL) printed on the receipt',
+    PRIMARY KEY (IDNo),
+    UNIQUE KEY uq_payment_receipt_payment (PAYMENT_ID),
+    KEY idx_payment_receipt_no (RECEIPT_NO),
+    KEY idx_payment_receipt_room (ROOM_NO)
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci`;
+
+async function runReceiptsIntoPaymentsMigration() {
+  if (!(await tableExists('payments'))) return;
+
+  const typeRows = await queryDatabasePromise(
+    `SELECT COLUMN_TYPE FROM information_schema.COLUMNS
+      WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'payments' AND COLUMN_NAME = 'PAYMENT_TYPE'`
+  );
+  const columnType = String(typeRows[0]?.COLUMN_TYPE || '');
+  if (/^enum\(/i.test(columnType) && !/'receipt'/.test(columnType)) {
+    const values = columnType.slice(5, -1); // the existing values, as the database lists them
+    await queryDatabasePromise(`ALTER TABLE payments MODIFY PAYMENT_TYPE ENUM(${values}, 'receipt') NULL DEFAULT NULL`);
+    console.log("✅ payments.PAYMENT_TYPE: added 'receipt'");
+  }
+
+  const remarksRows = await queryDatabasePromise(
+    `SELECT CHARACTER_MAXIMUM_LENGTH AS len FROM information_schema.COLUMNS
+      WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'payments' AND COLUMN_NAME = 'REMARKS'`
+  );
+  if (remarksRows.length && Number(remarksRows[0].len) < 1000) {
+    await queryDatabasePromise('ALTER TABLE payments MODIFY REMARKS VARCHAR(1000) NULL DEFAULT NULL');
+    console.log('✅ payments.REMARKS: VARCHAR(1000) (a receipt keeps its purpose there)');
+  }
+
+  await ensureColumn('payments', 'PROPERTY_ID', "PROPERTY_ID INT NULL DEFAULT NULL COMMENT 'Only for a payment without a booking (receipt): FK -> property.IDNo'", 'ROOM_BOOKING_ID');
+  await ensureIndex('payments', 'idx_payments_property_type', 'PROPERTY_ID, PAYMENT_TYPE, PAYMENT_DATE');
+
+  // the old one-table payment_receipt becomes the backup; the new payment_receipt holds only what is printed
+  if ((await tableExists('payment_receipt')) && (await columnExists('payment_receipt', 'AMOUNT_PAID'))) {
+    if (await tableExists('_old_payment_receipt')) {
+      console.warn('⚠️ Receipts: both payment_receipt (old layout) and _old_payment_receipt exist - left as they are, check them by hand');
+      return;
+    }
+    await queryDatabasePromise('RENAME TABLE payment_receipt TO _old_payment_receipt');
+    console.log('✅ Receipts: old payment_receipt kept as _old_payment_receipt');
+  }
+  await ensureTable('payment_receipt', PAYMENT_RECEIPT_TABLE);
+
+  await queryDatabasePromise(`CREATE TABLE IF NOT EXISTS startup_once (
+    NAME VARCHAR(100) NOT NULL PRIMARY KEY,
+    RAN_AT DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    NOTE VARCHAR(1000) NULL
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci`);
+  const printOnPayments = await columnExists('payments', 'RECEIPT_NO');
+  const done = await queryDatabasePromise("SELECT 1 FROM startup_once WHERE NAME = 'receipts_split'");
+  if (!done.length) {
+    // the move and its "done" mark are one transaction: a failure moves nothing, and the next start tries again
+    const conn = await pool.promise().getConnection();
+    try {
+      await conn.beginTransaction();
+      let note;
+      if (printOnPayments) {
+        // receipts already in payments with their print columns: those columns go to payment_receipt
+        const [moved] = await conn.query(
+          `INSERT INTO payment_receipt (PAYMENT_ID, ${RECEIPT_PRINT_COLUMNS.join(', ')})
+           SELECT p.IDNo, ${RECEIPT_PRINT_COLUMNS.map((c) => `p.${c}`).join(', ')}
+             FROM payments p
+            WHERE p.PAYMENT_TYPE = 'receipt'
+              AND NOT EXISTS (SELECT 1 FROM payment_receipt pr WHERE pr.PAYMENT_ID = p.IDNo)
+            ORDER BY p.IDNo`
+        );
+        note = `${moved.affectedRows || 0} receipts: print columns moved from payments to payment_receipt`;
+      } else if (await tableExists('_old_payment_receipt')) {
+        // receipts only in the old table: each active one becomes a payment and its receipt row
+        const [olds] = await conn.query('SELECT * FROM _old_payment_receipt WHERE ACTIVE = 1 ORDER BY IDNo');
+        for (const r of olds) {
+          const [paid] = await conn.query(
+            `INSERT INTO payments (BOOKING_ID, PAYMENT_TYPE, PAYMENT_DATE, AMOUNT_PAID, PAYMENT_METHOD, REMARKS, ENCODED_BY, PROPERTY_ID)
+             VALUES (NULL, 'receipt', ?, ?, ?, ?, ?, ?)`,
+            [r.RECEIPT_DATE, r.AMOUNT_PAID, r.PAYMENT_METHOD, r.PURPOSE == null ? null : String(r.PURPOSE).slice(0, 1000), r.ENCODED_BY, r.PROPERTY_ID]
+          );
+          await conn.query(
+            `INSERT INTO payment_receipt (PAYMENT_ID, RECEIPT_NO, ROOM_NO, RECEIVED_FROM, RECEIVED_BY, PAYMENT_METHOD_OTHER, SIGNATURE)
+             VALUES (?, ?, ?, ?, ?, ?, ?)`,
+            [paid.insertId, r.RECEIPT_NO, r.ROOM_NO, r.RECEIVED_FROM, r.RECEIVED_BY, r.PAYMENT_METHOD_OTHER, r.SIGNATURE || null]
+          );
+        }
+        note = `${olds.length} active receipts moved from _old_payment_receipt (kept as backup)`;
+      } else {
+        note = 'no receipts to move';
+      }
+      await conn.query("INSERT INTO startup_once (NAME, NOTE) VALUES ('receipts_split', ?)", [note]);
+      await conn.commit();
+      console.log(`✅ Receipts: ${note}`);
+    } catch (error) {
+      await conn.rollback();
+      throw error;
+    } finally {
+      conn.release();
+    }
+  }
+
+  // the print columns on payments go only when every receipt has its payment_receipt row
+  if (printOnPayments) {
+    const [{ n }] = await queryDatabasePromise(
+      `SELECT COUNT(*) AS n FROM payments p
+        WHERE p.PAYMENT_TYPE = 'receipt' AND NOT EXISTS (SELECT 1 FROM payment_receipt pr WHERE pr.PAYMENT_ID = p.IDNo)`
+    );
+    if (Number(n) > 0) {
+      console.warn(`⚠️ Receipts: ${n} receipt payment(s) have no payment_receipt row - payments print columns kept`);
+      return;
+    }
+    for (const column of RECEIPT_PRINT_COLUMNS) {
+      if (await columnExists('payments', column)) {
+        await queryDatabasePromise(`ALTER TABLE payments DROP COLUMN \`${column}\``);
+        console.log(`✅ Dropped column: payments.${column} (now in payment_receipt)`);
+      }
+    }
+  }
+}
+
+// What the old one-off scripts in this folder created (add_*.sql, create_*.sql, run_*_migration.js - removed): the tables
+// and columns they made, written here as they are in the live database, so a new database still gets them at startup.
+// On a database that already has them this does nothing.
+async function runLegacyScriptsFold() {
+  await ensureColumn('booking', 'AGENCY_PAYER',
+    `AGENCY_PAYER VARCHAR(10) NULL DEFAULT NULL COMMENT 'Who pays for agency booking: agency or guest'`, 'AGENCY_ID');
+  if (await tableExists('vehicle')) {
+    await ensureColumn('vehicle', 'GPS_DEVICE_ID',
+      `GPS_DEVICE_ID VARCHAR(50) NULL DEFAULT NULL COMMENT 'GPS Tracker Device ID (IMEI) - Links vehicle to GPS tracker'`, 'REMARKS');
+    await ensureIndex('vehicle', 'idx_gps_device_id', 'GPS_DEVICE_ID');
+  }
+  await ensureTable('gps_locations', `
+    CREATE TABLE gps_locations (
+      id INT(11) NOT NULL AUTO_INCREMENT,
+      device_id VARCHAR(50) NOT NULL COMMENT 'GPS Tracker Device ID (IMEI)',
+      latitude DECIMAL(10,8) NOT NULL,
+      longitude DECIMAL(11,8) NOT NULL,
+      speed DECIMAL(6,2) DEFAULT NULL COMMENT 'Speed in km/h',
+      heading DECIMAL(5,2) DEFAULT NULL COMMENT 'Heading/Direction in degrees (0-360)',
+      timestamp DATETIME NOT NULL COMMENT 'GPS timestamp from device',
+      battery DECIMAL(5,2) DEFAULT NULL COMMENT 'Battery level percentage',
+      is_charging TINYINT(1) DEFAULT NULL,
+      satellite_count INT(11) DEFAULT NULL,
+      gsm_signal INT(11) DEFAULT NULL,
+      is_moving TINYINT(1) DEFAULT 0 COMMENT 'speed > 3 km/h AND distance >= 30m',
+      created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      PRIMARY KEY (id),
+      KEY idx_device_id (device_id),
+      KEY idx_timestamp (timestamp),
+      KEY idx_created_at (created_at),
+      KEY idx_device_timestamp (device_id, timestamp),
+      KEY idx_satellite_count (satellite_count),
+      KEY idx_gsm_signal (gsm_signal),
+      KEY idx_is_moving (is_moving)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='GPS Tracker Location Data'
+  `);
+  await ensureTable('user_sessions', `
+    CREATE TABLE user_sessions (
+      id INT(11) NOT NULL AUTO_INCREMENT,
+      user_id INT(11) NOT NULL,
+      token TEXT NOT NULL,
+      token_hash VARCHAR(255) NOT NULL,
+      socket_id VARCHAR(100) DEFAULT NULL,
+      created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      last_activity DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+      expires_at DATETIME NOT NULL,
+      active TINYINT(1) NOT NULL DEFAULT 1,
+      PRIMARY KEY (id),
+      UNIQUE KEY unique_token_hash (token_hash),
+      KEY idx_user_id (user_id),
+      KEY idx_active (active),
+      KEY idx_expires_at (expires_at),
+      KEY idx_user_active (user_id, active),
+      CONSTRAINT user_sessions_ibfk_1 FOREIGN KEY (user_id) REFERENCES user_info (IDno) ON DELETE CASCADE
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='Active User Sessions for 1-to-1 Login Restriction'
+  `);
+  await ensureTable('security_deposits', `
+    CREATE TABLE security_deposits (
+      IDNo INT(11) NOT NULL AUTO_INCREMENT,
+      BOOKING_ID INT(11) NOT NULL,
+      AMOUNT DECIMAL(12,2) NOT NULL,
+      DEDUCTION_AMOUNT DECIMAL(12,2) DEFAULT NULL,
+      CASH_REFUND_AMOUNT DECIMAL(12,2) DEFAULT NULL,
+      APPLIED_TO_BALANCE DECIMAL(12,2) DEFAULT NULL,
+      PAYMENT_METHOD VARCHAR(50) NOT NULL DEFAULT 'cash',
+      STATUS ENUM('held','refunded') NOT NULL DEFAULT 'held',
+      REMARKS VARCHAR(255) DEFAULT NULL,
+      ENCODED_BY INT(11) DEFAULT NULL,
+      COLLECTED_AT DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      REFUNDED_AT DATETIME DEFAULT NULL,
+      REFUNDED_BY INT(11) DEFAULT NULL,
+      ACTIVE TINYINT(1) NOT NULL DEFAULT 1,
+      PRIMARY KEY (IDNo),
+      KEY idx_security_deposits_booking (BOOKING_ID),
+      KEY idx_security_deposits_status (STATUS)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci
+  `);
+}
+
+// Schema cleanup (one time, startup_once 'schema_cleanup_1'): tables and columns no code reads or writes any more.
+// Nothing with data is lost: an EMPTY table / column is dropped, one that still has rows is only renamed to _old_<name>
+// (look at it, then drop it by hand). room_login is kept on purpose.
+// Pick-up / drop-off is a booking_service line now (services with SERVICE_CATEGORY 'Pick & Drop'), so booking_pick_drop,
+// payments.BOOKING_PICKDROP_ID and the old pick_drop_rates price list go.
+const CLEANUP_TABLES = ['drivers', 'viber_bot', 'viber_subscriber', 'room_inventory', 'inventory', 'booking_pick_drop', 'pbx_notifications', 'pick_drop_rates'];
+const CLEANUP_COLUMNS = [
+  // [table, column, SQL that is true when the column holds something]
+  ['payments', 'BOOKING_PICKDROP_ID', 'BOOKING_PICKDROP_ID IS NOT NULL'],
+  ['billing', 'DISCOUNT_REMARKS', "DISCOUNT_REMARKS IS NOT NULL AND DISCOUNT_REMARKS <> ''"],
+  ['billing', 'DISCOUNT_UPDATED_BY', 'DISCOUNT_UPDATED_BY IS NOT NULL'],
+  ['billing', 'DISCOUNT_UPDATED_AT', 'DISCOUNT_UPDATED_AT IS NOT NULL'],
+  ['room', 'REQ_CLEANING', 'REQ_CLEANING IS NOT NULL AND REQ_CLEANING <> 0'],
+  ['user_info', 'SALT', "SALT IS NOT NULL AND SALT <> ''"],
+  ['cleanup_notifications', 'request_timestamp', 'request_timestamp IS NOT NULL'],
+  ['cleanup_notifications', 'completed_timestamp', 'completed_timestamp IS NOT NULL'],
+  ['vehicle', 'EMPLOYEE_ID', 'EMPLOYEE_ID IS NOT NULL']
+];
+// second round (its own startup_once name, so a database where the first round already ran still gets it)
+const CLEANUP_COLUMNS_2 = [
+  // a booking has one billing, so BOOKING_ID already says it; no code reads or writes payments.BILLING_ID any more
+  ['payments', 'BILLING_ID', 'BILLING_ID IS NOT NULL']
+];
+
+async function runSchemaCleanup(onceName = 'schema_cleanup_1', tables = CLEANUP_TABLES, columns = CLEANUP_COLUMNS) {
+  await queryDatabasePromise(`CREATE TABLE IF NOT EXISTS startup_once (
+    NAME VARCHAR(100) NOT NULL PRIMARY KEY,
+    RAN_AT DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    NOTE VARCHAR(1000) NULL
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci`);
+  const done = await queryDatabasePromise('SELECT 1 FROM startup_once WHERE NAME = ?', [onceName]);
+  if (done.length) return;
+
+  const notes = [];
+  for (const table of tables) {
+    if (!(await tableExists(table))) continue;
+    const [{ n }] = await queryDatabasePromise(`SELECT COUNT(*) AS n FROM \`${table}\``);
+    if (Number(n) === 0) {
+      await queryDatabasePromise(`DROP TABLE \`${table}\``);
+      notes.push(`dropped ${table}`);
+    } else if (!(await tableExists(`_old_${table}`))) {
+      await queryDatabasePromise(`RENAME TABLE \`${table}\` TO \`_old_${table}\``);
+      notes.push(`renamed ${table} (${n} rows) to _old_${table}`);
+    }
+  }
+  for (const [table, column, filled] of columns) {
+    if (!(await columnExists(table, column))) continue;
+    const [{ n }] = await queryDatabasePromise(`SELECT COUNT(*) AS n FROM \`${table}\` WHERE ${filled}`);
+    if (Number(n) === 0) {
+      await queryDatabasePromise(`ALTER TABLE \`${table}\` DROP COLUMN \`${column}\``);
+      notes.push(`dropped ${table}.${column}`);
+    } else if (!(await columnExists(table, `_old_${column}`))) {
+      await queryDatabasePromise(`ALTER TABLE \`${table}\` RENAME COLUMN \`${column}\` TO \`_old_${column}\``);
+      notes.push(`renamed ${table}.${column} (${n} filled) to _old_${column}`);
+    }
+  }
+  await queryDatabasePromise('INSERT IGNORE INTO startup_once (NAME, NOTE) VALUES (?, ?)', [onceName, notes.join('; ').slice(0, 1000) || 'nothing to clean']);
+  if (notes.length) console.log(`✅ Schema cleanup: ${notes.join('; ')}`);
+}
+
 async function runStartupMigrations() {
   console.log('🔄 Running startup database migrations...');
+
+  try {
+    await runLegacyScriptsFold();
+  } catch (error) {
+    console.error('⚠️ Legacy tables/columns check failed (app keeps starting):', error.message);
+  }
 
   await runActivityLogMigrations();
   await runCustomerNationalityMigration();
@@ -1573,6 +1836,12 @@ async function runStartupMigrations() {
   await runBookingNotificationReadDefault();
   await runRemarksEditedByDefault();
   await runRoomMaintenanceStatusEnum();
+  // Receipts kept in payments (one table for every payment). Never stops the app from starting.
+  try {
+    await runReceiptsIntoPaymentsMigration();
+  } catch (error) {
+    console.error('⚠️ Receipts into payments migration failed (app keeps starting):', error.message);
+  }
   // Main Stay: its room list brought in line with the floor plan (tenant units / numbers that don't exist) and its 3D building turned on.
   // One time only (startup_once); never stops the app from starting.
   try {
@@ -1586,6 +1855,13 @@ async function runStartupMigrations() {
     await require('./seed_room_rates').importSeed();
   } catch (error) {
     console.error('⚠️ Default room rates failed (app keeps starting):', error.message);
+  }
+  // Last, after every seed above has run: unused tables / columns (empty ones dropped, ones with data renamed _old_).
+  try {
+    await runSchemaCleanup();
+    await runSchemaCleanup('schema_cleanup_2', [], CLEANUP_COLUMNS_2);
+  } catch (error) {
+    console.error('⚠️ Schema cleanup failed (app keeps starting):', error.message);
   }
 
   console.log('✅ Startup database migrations complete');

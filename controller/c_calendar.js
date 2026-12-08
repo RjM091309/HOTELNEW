@@ -4,6 +4,7 @@ const ReduceStayModel = require('../models/reduceStayModel');
 const RoomModel = require('../models/roomModel');
 const ActivityLogModel = require('../models/activityLogModel');
 const { logActivity } = require('../utils/activityLogger');
+const { quoteRoomTransfer } = require('../helpers/roomTransferCharge');
 
 // Best-effort "before" snapshot of a booking for the audit trail. Never throws.
 async function snapshotBooking(bookingId) {
@@ -130,6 +131,13 @@ class CalendarController {
         newRoomId = null 
       } = req.body;
       
+      // the price of the nights in the new room, as confirmed in the transfer window (empty = the price stays)
+      const rawRoomPrice = req.body.newRoomPrice;
+      const newRoomPrice = rawRoomPrice === undefined || rawRoomPrice === null || rawRoomPrice === '' ? null : Number(String(rawRoomPrice).replace(/,/g, ''));
+      if (newRoomPrice !== null && (!Number.isFinite(newRoomPrice) || newRoomPrice < 0)) {
+        return res.status(400).json({ success: false, message: 'The new room price is not a valid amount.' });
+      }
+
       // a booking that has to be settled (overdue guest / reservation never checked in) is not dragged or stretched around the restriction
       {
         const lock = await require('../helpers/overdueRooms').settleLock(id);
@@ -180,7 +188,8 @@ class CalendarController {
           isRoomTransfer: Boolean(isRoomTransfer),
           oldRoomNumber: oldRoomNumber || null,
           newRoomId: newRoomId || null,
-          userId: req.user?.userId || null
+          userId: req.user?.userId || null,
+          newRoomPrice
         },
         req.propertyId
       );
@@ -245,7 +254,8 @@ class CalendarController {
           data: {
             bookingId: id,
             isRoomTransfer: result.isRoomTransfer,
-            isExtended: Boolean(isExtended)
+            isExtended: Boolean(isExtended),
+            priceDifference: result.priceDifference || 0
           }
         });
       } else {
@@ -453,10 +463,31 @@ class CalendarController {
     }
   }
 
+  // What a room move costs (helpers/roomTransferCharge.js): the transfer window shows it and lets staff change the new price.
+  // Read only. POST { bookingId, newRoomId, transferDate }
+  static async transferQuote(req, res) {
+    try {
+      const { bookingId, newRoomId, transferDate, checkIn, checkOut } = req.body || {};
+      if (!Number(bookingId) || !Number(newRoomId)) return res.status(400).json({ success: false, message: 'Booking and new room are required.' });
+      const quote = await quoteRoomTransfer({ bookingId: Number(bookingId), newRoomId: Number(newRoomId), transferDate: transferDate || new Date(), propertyId: req.propertyId, checkIn: checkIn || null, checkOut: checkOut || null });
+      if (!quote) return res.status(404).json({ success: false, message: 'Booking or room not found.' });
+      res.json({ success: true, data: quote });
+    } catch (error) {
+      console.error('Error quoting room transfer:', error);
+      res.status(500).json({ success: false, message: 'Failed to work out the transfer price.' });
+    }
+  }
+
   // Transfer room
   static async transferRoom(req, res) {
     try {
       const { bookingId, oldRoomNumber, newRoomId, transferDate } = req.body;
+      // the price of the remaining nights in the new room, as confirmed in the transfer window (empty = the price stays)
+      const rawPrice = req.body.newRoomPrice;
+      const newRoomPrice = rawPrice === undefined || rawPrice === null || rawPrice === '' ? null : Number(String(rawPrice).replace(/,/g, ''));
+      if (newRoomPrice !== null && (!Number.isFinite(newRoomPrice) || newRoomPrice < 0)) {
+        return res.status(400).json({ success: false, message: 'The new room price is not a valid amount.' });
+      }
 
       if (!bookingId || !oldRoomNumber || !newRoomId || !transferDate) {
         return res.status(400).json({ 
@@ -480,7 +511,8 @@ class CalendarController {
         const ooo = await BookingModelOoo.findOutOfOrderRoom({ roomIds: [newRoomId], propertyId: req.propertyId });
         if (ooo) return res.status(409).json({ success: false, message: ooo.message || `Room ${ooo.roomNumber} is ${ooo.label || 'Out of order'}, so it cannot be booked. Set it to Available in Rooms first.` });
       }
-      const result = await CalendarModel.transferRoom(bookingId, oldRoomNumber, newRoomId, transferDate, req.propertyId, req.user?.userId || null);
+      const result = await CalendarModel.transferRoom(bookingId, oldRoomNumber, newRoomId, transferDate, req.propertyId, req.user?.userId || null, newRoomPrice);
+      if (!result.success) return res.status(409).json({ success: false, message: result.error || 'Room transfer failed.' });
 
       if (result.success) {
         await logActivity(req, {
@@ -490,13 +522,14 @@ class CalendarController {
           entityId: bookingId,
           description: `Booking #${bookingId} transferred from room ${oldRoomNumber} to room id ${newRoomId} on ${transferDate}`,
           oldData: beforeSnapshot,
-          newData: { bookingId, oldRoomNumber, newRoomId, transferDate }
+          newData: { bookingId, oldRoomNumber, newRoomId, transferDate, newRoomPrice, priceDifference: result.priceDifference }
         });
 
         // Calendar transfer successful
         res.json({
           success: true,
-          message: result.message
+          message: result.message,
+          priceDifference: result.priceDifference
         });
       } else {
         await logActivity(req, {

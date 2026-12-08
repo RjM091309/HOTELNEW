@@ -124,8 +124,18 @@
                                                 <span class="summary-label">Total Paid (Before Cancelled):</span>
                                                 <span class="summary-value paid-before-refund-amount" id="totalPaidBeforeRefund">0.00</span>
                                             </div>
+                                            <!-- Money received before any refund (only when something was refunded): Received - Refunded = Total Paid -->
+                                            <div class="summary-row" id="totalReceivedRow" style="display: none;">
+                                                <span class="summary-label">Total Received:</span>
+                                                <span class="summary-value" id="totalReceived">0.00</span>
+                                            </div>
+                                            <!-- Refund (Conditional - only show if there's a refund; already taken off Total Paid below) -->
+                                            <div class="summary-row" id="refundAmountRow" style="display: none;">
+                                                <span class="summary-label">Already Refunded:</span>
+                                                <span class="summary-value refund-amount" id="refundAmount">0.00</span>
+                                            </div>
                                             <div class="summary-row">
-                                                <span class="summary-label">Paid Amount:</span>
+                                                <span class="summary-label" id="paidAmountLabel">Total Paid:</span>
                                                 <span class="summary-value paid-amount" id="totalPaid">₹0.00</span>
                                             </div>
                                              <!-- Reservation Fee (Conditional) -->
@@ -138,11 +148,6 @@
                                                 <span class="summary-label">Discount:</span>
                                                 <span class="summary-value discount-amount" id="billingDiscountAmount"></span>
                                             </div>
-                                            <!-- Refund Amount (Conditional - only show if there's a refund) -->
-                                            <div class="summary-row" id="refundAmountRow" style="display: none;">
-                                                <span class="summary-label">Refund Amount:</span>
-                                                <span class="summary-value refund-amount" id="refundAmount">0.00</span>
-                                            </div>
                                             <div class="summary-row total-row">
                                                 <span class="summary-label">Total Amount:</span>
                                                 <span class="summary-value total-amount" id="totalAmount">₹0.00</span>
@@ -150,6 +155,11 @@
                                             <div class="summary-row">
                                                 <span class="summary-label">Balance:</span>
                                                 <span class="summary-value balance-amount" id="balanceAmount">₹0.00</span>
+                                            </div>
+                                            <!-- Paid above the bill and not given back yet: the group's credit -->
+                                            <div class="summary-row" id="guestCreditRow" style="display: none;">
+                                                <span class="summary-label">Guest Credit (refund due):</span>
+                                                <span class="summary-value" id="guestCreditAmount" style="color:#6a4fb3;font-weight:700;">0.00</span>
                                             </div>
                                         </div>
                                     </div>

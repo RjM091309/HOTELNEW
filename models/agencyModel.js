@@ -478,9 +478,9 @@ class AgencyModel {
 
         // Insert payment entry
         await conn.query(
-          `INSERT INTO payments (BOOKING_ID, BILLING_ID, AMOUNT_PAID, PAYMENT_METHOD, PAYMENT_TYPE, PAYMENT_DATE, ENCODED_BY, REMARKS, REFERENCE_NO)
-           VALUES (?, ?, ?, ?, ?, NOW(), ?, ?, ?)`,
-          [booking.bookingId, booking.billingId, applyAmount, paymentMethod, paymentType, encodedBy, remarks, referenceNo]
+          `INSERT INTO payments (BOOKING_ID, AMOUNT_PAID, PAYMENT_METHOD, PAYMENT_TYPE, PAYMENT_DATE, ENCODED_BY, REMARKS, REFERENCE_NO)
+           VALUES (?, ?, ?, ?, NOW(), ?, ?, ?)`,
+          [booking.bookingId, applyAmount, paymentMethod, paymentType, encodedBy, remarks, referenceNo]
         );
 
         const newPaid = booking.totalPaid + applyAmount;

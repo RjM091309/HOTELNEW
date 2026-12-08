@@ -182,7 +182,6 @@ async function payRoomLocked(conn, { id, amount, paymentMethod, paymentNotes, en
   let left = Math.min(own.balance, r2(want));
   const paying = left;
   const ledger = await getRoomLedger(id);
-  const mainBillingId = (ledger.rooms.find((x) => x.isMain) || {}).billingId || null;
   const ownBillingId = (ledger.rooms.find((x) => x.id === id) || {}).billingId || null;
   const o = await otherCharges(id);
 
@@ -192,8 +191,8 @@ async function payRoomLocked(conn, { id, amount, paymentMethod, paymentNotes, en
     // 1. the room (recorded on the main booking, for this room)
     if (left > 0 && own.room.remaining > 0) {
       const pay = Math.min(left, own.room.remaining);
-      await add(`INSERT INTO payments (BOOKING_ID, BILLING_ID, ROOM_BOOKING_ID, AMOUNT_PAID, PAYMENT_METHOD, PAYMENT_TYPE, PAYMENT_DATE, ENCODED_BY, REMARKS)
-                 VALUES (?, ?, ?, ?, ?, 'room', NOW(), ?, ?)`, [ledger.mainId, mainBillingId, id, pay, paymentMethod, encodedBy, notes]);
+      await add(`INSERT INTO payments (BOOKING_ID, ROOM_BOOKING_ID, AMOUNT_PAID, PAYMENT_METHOD, PAYMENT_TYPE, PAYMENT_DATE, ENCODED_BY, REMARKS)
+                 VALUES (?, ?, ?, ?, 'room', NOW(), ?, ?)`, [ledger.mainId, id, pay, paymentMethod, encodedBy, notes]);
       left = r2(left - pay);
     }
     // 2. extended nights
@@ -225,8 +224,8 @@ async function payRoomLocked(conn, { id, amount, paymentMethod, paymentNotes, en
     // 4. the penalty of an early check-out
     if (left > 0 && own.penalty.remaining > 0 && ownBillingId) {
       const pay = Math.min(left, own.penalty.remaining);
-      await add(`INSERT INTO payments (BOOKING_ID, BILLING_ID, AMOUNT_PAID, PAYMENT_METHOD, PAYMENT_TYPE, PAYMENT_DATE, ENCODED_BY, REMARKS)
-                 VALUES (?, ?, ?, ?, 'cancellation_fee', NOW(), ?, ?)`, [id, ownBillingId, pay, paymentMethod, encodedBy, notes]);
+      await add(`INSERT INTO payments (BOOKING_ID, AMOUNT_PAID, PAYMENT_METHOD, PAYMENT_TYPE, PAYMENT_DATE, ENCODED_BY, REMARKS)
+                 VALUES (?, ?, ?, 'cancellation_fee', NOW(), ?, ?)`, [id, pay, paymentMethod, encodedBy, notes]);
       left = r2(left - pay);
     }
     if (paymentNotes && String(paymentNotes).trim()) {

@@ -1031,10 +1031,13 @@ function buildEventTooltipHtml(event) {
   // How much was paid and what is still owed (a room of a one-bill group shows the GROUP's figures, from the main booking).
   if (!fig && !billLoading && status !== 'cancelled' && status !== 'maintenance' && p.billedTotal != null) {
     const owed = Number(p.outstandingBalance) || 0;
-    const paidSoFar = Math.max(0, (Number(p.billedTotal) || 0) - owed);
+    // the money really paid (not cut to the bill), as the Billing window and the Guest Bill show it
+    const paidSoFar = p.paidTotal != null ? Math.max(0, Number(p.paidTotal) || 0) : Math.max(0, (Number(p.billedTotal) || 0) - owed);
+    const overpaid = Math.max(0, paidSoFar - (Number(p.billedTotal) || 0));
     const scope = p.balanceIsGroup ? ' (group)' : '';
     if (paidSoFar > 0.009 || owed > 0.009) add('Paid' + scope, fmtMoney(paidSoFar), paidSoFar > 0.009 ? '#2f7d32' : null);
     if (owed > 0.009) add('Balance' + scope, fmtMoney(owed) + (Number(p.creditBalance) > 0.009 ? ' · on credit' : ''), '#c62828');
+    else if (overpaid > 0.009) add('Guest credit' + scope, fmtMoney(overpaid), '#6a4fb3');
   }
   if (p.hasPickup) add('Transport', '✈ Pick-up / Drop-off');
   if (isPoolVillaCalendar && p.guestsCount) add('Guests', `${p.guestsCount} person${Number(p.guestsCount) === 1 ? '' : 's'}`);

@@ -129,7 +129,7 @@ async function add(conn) {
     const rate = price(room.ROOM_TYPE_ID);
     const total = rate * nights;
     const fee = kind.paid === 'fee' ? 1000 : 0;
-    const billing = await insert('billing', {
+    await insert('billing', {
       BOOKING_ID: booking, ROOM_CHARGE: rate, ROOM_PRICE: rate, QTY: nights, RESERVATION_FEE: fee,
       PAYMENT_STATUS: cancelled ? 'cancelled' : { full: 'paid', none: 'unpaid', part: 'partial', fee: 'partial' }[kind.paid],
       PAYMENT_METHOD: 'cash', REMARKS: '', ENCODED_BY: user.id, ENCODED_DT: new Date(), ACTIVE: 1,
@@ -137,7 +137,7 @@ async function add(conn) {
     const money = { full: total, part: Math.round(total / 2), fee, none: 0 }[kind.paid];
     if (money) {
       await insert('payments', {
-        BOOKING_ID: booking, BILLING_ID: billing, AMOUNT_PAID: money, PAYMENT_METHOD: 'cash', PAYMENT_DATE: PAID_ON,
+        BOOKING_ID: booking, AMOUNT_PAID: money, PAYMENT_METHOD: 'cash', PAYMENT_DATE: PAID_ON,
         PAYMENT_TYPE: kind.paid === 'fee' ? 'reservation_fee' : 'room', REMARKS: 'Sample data', ENCODED_BY: user.id,
       });
     }

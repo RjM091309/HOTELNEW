@@ -199,9 +199,9 @@ class ReduceStayModel {
         const [target] = await run('SELECT IDNo FROM billing WHERE BOOKING_ID = ? AND ACTIVE = 1 ORDER BY IDNo LIMIT 1', [plan.billBookingId]);
         await run('UPDATE billing SET CHECKOUT_REFUND = COALESCE(CHECKOUT_REFUND, 0) + ? WHERE IDNo = ?', [refunded, target.IDNo]);
         await run(
-          `INSERT INTO payments (BOOKING_ID, BILLING_ID, AMOUNT_PAID, PAYMENT_METHOD, PAYMENT_TYPE, PAYMENT_DATE, ENCODED_BY, REMARKS)
-           VALUES (?, ?, ?, 'cash', 'refund', NOW(), ?, 'Reduced stay refund')`,
-          [plan.billBookingId, target.IDNo, -refunded, userId]);
+          `INSERT INTO payments (BOOKING_ID, AMOUNT_PAID, PAYMENT_METHOD, PAYMENT_TYPE, PAYMENT_DATE, ENCODED_BY, REMARKS)
+           VALUES (?, ?, 'cash', 'refund', NOW(), ?, 'Reduced stay refund')`,
+          [plan.billBookingId, -refunded, userId]);
       }
       // nothing left to pay after the nights came off
       const newTotal = mode === 'refund' ? plan.newTotal : plan.total;

@@ -63,6 +63,13 @@ function hideGuestSearchResults(prefix) {
   $('#' + prefix + 'ReceivedFromResults').hide().empty();
 }
 
+// guest names / confirmation numbers come from bookings: escaped before they go into the result list's HTML
+function escapeReceiptHtml(value) {
+  return String(value == null ? '' : value).replace(/[&<>"']/g, function (c) {
+    return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+  });
+}
+
 function formatGuestResultMeta(guest) {
   const parts = [];
   if (guest.ROOM_NUMBER) parts.push('Room ' + guest.ROOM_NUMBER);
@@ -91,8 +98,8 @@ function searchBookedGuests(prefix) {
         const meta = formatGuestResultMeta(guest);
         return `
           <div class="guest-result-item" data-prefix="${prefix}" data-index="${index}">
-            <div>${guest.GUEST_NAME || ''}</div>
-            ${meta ? `<div class="guest-result-meta">${meta}</div>` : ''}
+            <div>${escapeReceiptHtml(guest.GUEST_NAME)}</div>
+            ${meta ? `<div class="guest-result-meta">${escapeReceiptHtml(meta)}</div>` : ''}
           </div>
         `;
       }).join('');
@@ -389,12 +396,12 @@ function reloadReceiptsData() {
 
         receiptsTable.row.add([
           checkbox,
-          receipt.RECEIVED_FROM || '',
-          receipt.ROOM_NO || '',
-          formatReceiptDate(receipt.RECEIPT_DATE),
-          formatMoney(receipt.AMOUNT_PAID),
-          getMethodLabel(receipt.PAYMENT_METHOD, receipt.PAYMENT_METHOD_OTHER),
-          receipt.RECEIVED_BY || '',
+          escapeReceiptHtml(receipt.RECEIVED_FROM),
+          escapeReceiptHtml(receipt.ROOM_NO),
+          escapeReceiptHtml(formatReceiptDate(receipt.RECEIPT_DATE)),
+          escapeReceiptHtml(formatMoney(receipt.AMOUNT_PAID)),
+          escapeReceiptHtml(getMethodLabel(receipt.PAYMENT_METHOD, receipt.PAYMENT_METHOD_OTHER)),
+          escapeReceiptHtml(receipt.RECEIVED_BY),
           actions
         ]);
       });

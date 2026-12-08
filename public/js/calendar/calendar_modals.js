@@ -891,18 +891,18 @@ function populateBookingModal(roomId, start, end) {
   const startDate = new Date(start);
   const endDate = new Date(end); // FullCalendar end is the checkout day (exclusive)
   
-  const startFormatted = startDate.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
-  const endFormatted = endDate.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
-  
-  const startDay = new Date(startDate.getFullYear(), startDate.getMonth(), startDate.getDate());
-  const endDay = new Date(endDate.getFullYear(), endDate.getMonth(), endDate.getDate());
-  const diffInDays = Math.max(Math.round((endDay - startDay) / (1000 * 3600 * 24)), 1);
-  
-  // Display format: "Check-in to Check-out (Nights)"
-  const daterangeValue = `${startFormatted} to ${endFormatted} (${diffInDays} night/s)`;
-  $('#daterange').val(daterangeValue);
-  $('#diffindays').val(diffInDays);
-  window._addBookingSelectedDates = [startDay, endDay];
+  // the same as picking the dates in Add Booking itself (public/js/booking/add_booking.js): nights, weekend rate, total, Long-Term Stay
+  if (typeof window.applyAddBookingStayDates === 'function') {
+    window.applyAddBookingStayDates(startDate, endDate);
+  } else {
+    const startDay = new Date(startDate.getFullYear(), startDate.getMonth(), startDate.getDate());
+    const endDay = new Date(endDate.getFullYear(), endDate.getMonth(), endDate.getDate());
+    const diffInDays = Math.max(Math.round((endDay - startDay) / (1000 * 3600 * 24)), 1);
+    const fmt = (d) => d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+    $('#daterange').val(`${fmt(startDay)} to ${fmt(endDay)} (${diffInDays} night/s)`);
+    $('#diffindays').val(diffInDays);
+    window._addBookingSelectedDates = [startDay, endDay];
+  }
   
   // Get room details from calendar resources instead of AJAX call
   const resources = calendar.getResources();

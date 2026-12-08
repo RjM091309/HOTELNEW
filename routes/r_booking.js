@@ -4,6 +4,56 @@ const BookingController = require('../controller/c_booking');
 const FlightController = require('../controller/c_flight');
 const OverpayController = require('../controller/c_overpay');
 
+// A change to what a booking is billed or has paid (its services, a payment) made from anywhere - the Edit Booking window,
+// the room menu, Booking details - tells every open Calendar to reload, so its tooltip (Total / Paid / Balance) and colours
+// follow at once instead of showing the figures from when the page was loaded. Only the booking id is sent.
+const BILL_CHANGING_POSTS = new Set([
+  '/save-booking-services', '/update-service-status', '/remove-service', '/reduce-service',
+  '/add-service-to-group-rooms', '/remove-group-services', '/pay-service', '/process-payment'
+]);
+router.use((req, res, next) => {
+  if (req.method === 'POST' && BILL_CHANGING_POSTS.has(req.path)) {
+    res.on('finish', () => {
+      if (res.statusCode >= 400) return;
+      const io = req.app.get('io');
+      if (!io) return;
+      const body = req.body || {};
+      const bookingId = Number(body.bookingId || body.booking_id || body.BOOKING_ID) || null;
+      io.emit('calendar-booking-updated', { action: 'booking-billing-changed', data: { bookingId } });
+    });
+  }
+  next();
+});
+
+// A "Room transfer A → B" line (helpers/roomTransferCharge.js) is part of the room price, not an extra service: removing or
+// reducing it alone would leave the other transfer lines of the stay unbalanced (e.g. a move and the move back: only the
+// minus line left, so the bill drops by a whole room). It changes only through a move (moving back cancels it).
+const { queryDatabasePromise } = require('../config/database');
+const TRANSFER_LINE_MESSAGE = 'This is the room transfer price difference, not an extra service: it changes only by moving the room (moving the guest back cancels it).';
+async function blockRoomTransferLine(req, res, next) {
+  try {
+    const body = req.body || {};
+    if (body.isExtension === true || body.isExtension === 'true') return next();
+    const lineId = Number(body.bookingServiceId) || null;
+    const bookingId = Number(body.bookingId) || null;
+    let rows = [];
+    if (lineId) {
+      rows = await queryDatabasePromise(
+        "SELECT 1 FROM booking_service WHERE IDNo = ? AND SERVICE_ID = -1 AND CUSTOM_NAME LIKE 'Room transfer %' LIMIT 1", [lineId]);
+    } else if (bookingId && Number(body.serviceId) === -1) {
+      // no line id: the removal would take every custom line (-1) of the booking, the transfer lines too
+      rows = await queryDatabasePromise(
+        "SELECT 1 FROM booking_service WHERE BOOKING_ID = ? AND SERVICE_ID = -1 AND ACTIVE = 1 AND CUSTOM_NAME LIKE 'Room transfer %' LIMIT 1", [bookingId]);
+    }
+    if (rows.length) return res.status(409).json({ success: false, error: TRANSFER_LINE_MESSAGE, message: TRANSFER_LINE_MESSAGE });
+    next();
+  } catch (error) {
+    next(error);
+  }
+}
+router.post('/remove-service', blockRoomTransferLine);
+router.post('/reduce-service', blockRoomTransferLine);
+
 // Route to render the main booking page
 router.get('/', BookingController.renderBookingPage);
 

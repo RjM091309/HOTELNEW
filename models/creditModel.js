@@ -83,8 +83,7 @@ const creditModel = {
         CONCAT(COALESCE(
           bs.CUSTOM_NAME,
           svc.SERVICE_NAME,
-          CASE WHEN bp.TYPE = 'pick-up' THEN 'Pick-up' WHEN bp.TYPE = 'drop-off' THEN 'Drop-off' END,
-          CASE WHEN p.BILLING_ID IS NOT NULL THEN 'Room' END,
+          CASE WHEN p.PAYMENT_TYPE = 'room' THEN 'Room' END,
           CASE WHEN p.BOOKING_EXTENSION_ID IS NOT NULL THEN 'Room Extension' END,
           CASE WHEN p.PAYMENT_TYPE = 'cancellation_fee' THEN 'Penalty' END,
           'Payment'
@@ -96,7 +95,6 @@ const creditModel = {
       LEFT JOIN user_info su ON su.IDNo = p.SETTLED_BY
       LEFT JOIN booking_service bs ON bs.IDNo = p.BOOKING_SERVICE_ID
       LEFT JOIN services svc ON svc.IDNo = bs.SERVICE_ID
-      LEFT JOIN booking_pick_drop bp ON bp.IDNo = p.BOOKING_PICKDROP_ID
       WHERE ${EVAL_ID} = ? AND DATE(p.PAYMENT_DATE) = ? AND p.PAYMENT_METHOD IN ('credit', 'marker')
       ORDER BY p.PAYMENT_DATE ASC`,
       [bookingId, date]
@@ -109,6 +107,7 @@ const creditModel = {
       `SELECT COALESCE(SUM(p.AMOUNT_PAID), 0) AS total FROM payments p
        ${propertyId ? 'INNER JOIN booking b ON b.IDNo = p.BOOKING_ID' : ''}
        WHERE p.PAYMENT_METHOD IN ('credit', 'marker') AND p.SETTLED_DATE IS NULL
+         AND p.BOOKING_ID IS NOT NULL -- a receipt (Payment > Receipt) is not a guest's credit
        ${propertyId ? 'AND b.PROPERTY_ID = ?' : ''}`,
       propertyId ? [propertyId] : []
     );
@@ -145,7 +144,7 @@ const creditModel = {
     try {
       await conn.beginTransaction();
       const [rows] = await conn.query(
-        `SELECT p.IDNo, p.BOOKING_ID, p.BILLING_ID, p.BOOKING_EXTENSION_ID, p.BOOKING_SERVICE_ID, p.BOOKING_PICKDROP_ID,
+        `SELECT p.IDNo, p.BOOKING_ID, p.BOOKING_EXTENSION_ID, p.BOOKING_SERVICE_ID,
                 p.AMOUNT_PAID, p.PAYMENT_TYPE, p.REMARKS
            FROM payments p ${EVAL_JOINS}
           WHERE ${EVAL_ID} = ? AND p.PAYMENT_METHOD IN ('credit', 'marker') AND p.SETTLED_DATE IS NULL AND p.AMOUNT_PAID > 0
@@ -172,9 +171,9 @@ const creditModel = {
         } else {
           await conn.query(`UPDATE payments SET AMOUNT_PAID = AMOUNT_PAID - ? WHERE IDNo = ?`, [left, r.IDNo]);
           await conn.query(
-            `INSERT INTO payments (BOOKING_ID, BILLING_ID, BOOKING_EXTENSION_ID, BOOKING_SERVICE_ID, BOOKING_PICKDROP_ID, AMOUNT_PAID, PAYMENT_METHOD, PAYMENT_DATE, PAYMENT_TYPE, REMARKS, ENCODED_BY)
-             VALUES (?, ?, ?, ?, ?, ?, ?, NOW(), ?, ?, ?)`,
-            [r.BOOKING_ID, r.BILLING_ID, r.BOOKING_EXTENSION_ID, r.BOOKING_SERVICE_ID, r.BOOKING_PICKDROP_ID, left, method, r.PAYMENT_TYPE, remarks, userId]
+            `INSERT INTO payments (BOOKING_ID, BOOKING_EXTENSION_ID, BOOKING_SERVICE_ID, AMOUNT_PAID, PAYMENT_METHOD, PAYMENT_DATE, PAYMENT_TYPE, REMARKS, ENCODED_BY)
+             VALUES (?, ?, ?, ?, ?, NOW(), ?, ?, ?)`,
+            [r.BOOKING_ID, r.BOOKING_EXTENSION_ID, r.BOOKING_SERVICE_ID, left, method, r.PAYMENT_TYPE, remarks, userId]
           );
           left = 0;
         }

@@ -158,11 +158,13 @@
       </tr>
     </thead>
     <tbody>
-      <% payments.forEach(function(payment) { %>
+      <% payments.forEach(function(payment) {
+           // guest credit used for a service: money already paid, moved - only the row on the service is listed
+           if (String(payment.PAYMENT_METHOD || '').toLowerCase() === 'guest_credit' && Number(payment.AMOUNT_PAID) < 0) return; %>
       <tr>
         <td><%= payment.PAYMENT_DATE ? new Date(payment.PAYMENT_DATE).toLocaleString('en-US') : '-' %></td>
         <td><%= payment.PAYMENT_TYPE || '-' %></td>
-        <td><%= methodLabels[(payment.PAYMENT_METHOD || '').toLowerCase()] || payment.PAYMENT_METHOD || 'N/A' %></td>
+        <td><%= String(payment.PAYMENT_METHOD || '').toLowerCase() === 'guest_credit' ? 'Guest credit (already paid)' : (methodLabels[(payment.PAYMENT_METHOD || '').toLowerCase()] || payment.PAYMENT_METHOD || 'N/A') %></td>
         <td><%= Number(payment.AMOUNT_PAID || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) %></td>
         <td><%= payment.NAME || '-' %></td>
       </tr>

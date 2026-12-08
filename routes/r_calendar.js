@@ -86,6 +86,12 @@ router.get('/transfer-available-rooms',
   CalendarController.getTransferAvailableRooms
 );
 
+// the price difference of a room move, for the transfer window (read only)
+router.post('/api/transfer-quote',
+  CalendarSecurity.csrfProtection,
+  CalendarController.transferQuote
+);
+
 router.post('/transfer-room', 
   CalendarSecurity.validateRoomTransfer(), 
   CalendarSecurity.csrfProtection,
