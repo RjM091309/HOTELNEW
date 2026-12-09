@@ -22,6 +22,13 @@ function getRoleNameById(roleId) {
     return ROLE_ID_TO_NAME[String(roleId)] || 'Unknown';
 }
 
+// The role's name for table HTML: names come from pms_roles (added / renamed in the PMS), so escape them.
+function roleNameHtml(roleId) {
+    return String(getRoleNameById(roleId)).replace(/[&<>"']/g, function (c) {
+        return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+}
+
 // Cached rooms for room selector
 let cachedRooms = null;
 
@@ -480,7 +487,7 @@ function reloadData() {
                         
                         // User account info
                         const usernameDisplay = user ? user.USERNAME : '<span style="color: #888;">No account</span>';
-                        const roleDisplay = user ? getRoleNameById(user.PERMISSIONS) : '<span style="color: #888;">-</span>';
+                        const roleDisplay = user ? roleNameHtml(user.PERMISSIONS) : '<span style="color: #888;">-</span>';
                         
                         const actions = `
                             <div style="text-align: center;">

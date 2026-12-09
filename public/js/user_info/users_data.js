@@ -22,6 +22,13 @@ function getRoleNameById(roleId) {
     return ROLE_ID_TO_NAME[String(roleId)] || 'Unknown';
 }
 
+// The role's name for table HTML: names come from pms_roles (added / renamed in the PMS), so escape them.
+function roleNameHtml(roleId) {
+    return String(getRoleNameById(roleId)).replace(/[&<>"']/g, function (c) {
+        return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+}
+
 // ========================================
 // DATE FORMATTING
 // ========================================
@@ -204,7 +211,7 @@ function reloadData() {
                         `;
                         
                         // Create role display
-                        const roleDisplay = getRoleNameById(user.PERMISSIONS);
+                        const roleDisplay = roleNameHtml(user.PERMISSIONS);
                         
                         // Create status label (matching payment status design)
                         const status = `<span class="label label-sm ${getUserStatusLabel(user.ACTIVE)}">
@@ -814,7 +821,7 @@ function loadRoomUsersData() {
                         `;
                         
                         // Create role display
-                        const roleDisplay = getRoleNameById(user.PERMISSIONS);
+                        const roleDisplay = roleNameHtml(user.PERMISSIONS);
                         
                                                  // Get room number from cached rooms
                          let roomNumber = 'Unknown';
