@@ -2,6 +2,7 @@
 // USER INFO CONTROLLER
 // ========================================
 
+const RoleModel = require('../models/roleModel');
 const UserModel = require('../models/userModels');
 const bcrypt = require('bcryptjs');
 const fs = require('fs');
@@ -24,6 +25,7 @@ class UserController {
       const userId = user?.userId || null;
       const tabOrder = user?.TAB_ORDER || null;
 
+      const roles = await RoleModel.listRoles(); // pms_roles (Control Panel > Roles in the PMS)
       res.render('user_info/user-info-management', {
         title: 'User Information Management',
         subTitle: 'User Information Management',
@@ -32,7 +34,9 @@ class UserController {
         hideBreadcrumb: false,
         user,
         userId,
-        tabOrder
+        tabOrder,
+        roles,
+        roleNamesJson: RoleModel.scriptJson(RoleModel.namesOf(roles)) // escaped for the page's <script>
       });
 
     } catch (error) {

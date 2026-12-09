@@ -2,6 +2,7 @@
 // EMPLOYEE CONTROLLER
 // ========================================
 
+const RoleModel = require('../models/roleModel');
 const EmployeeModel = require('../models/employeeModel');
 const UserModel = require('../models/userModels');
 const { queryDatabasePromise } = require('../config/database');
@@ -52,6 +53,7 @@ class EmployeeController {
       const userId = user?.userId || null;
       const tabOrder = user?.TAB_ORDER || null;
 
+      const roles = await RoleModel.listRoles(); // pms_roles (Control Panel > Roles in the PMS)
       res.render('employee/employee-management', {
         title: 'Employee Management',
         subTitle: 'Employee Management',
@@ -60,7 +62,9 @@ class EmployeeController {
         hideBreadcrumb: false,
         user,
         userId,
-        tabOrder
+        tabOrder,
+        roles,
+        roleNamesJson: RoleModel.scriptJson(RoleModel.namesOf(roles)) // escaped for the page's <script>
       });
 
     } catch (error) {

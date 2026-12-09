@@ -253,15 +253,15 @@ async function userSnapshot(id) {
   if (!id) return null;
   try {
     const rows = await queryDatabasePromise(
-      `SELECT ui.FULLNAME, ui.USERNAME, ui.PERMISSIONS, ui.ACTIVE,
+      `SELECT ui.FULLNAME, ui.USERNAME, ui.PERMISSIONS, pr.name AS ROLE_NAME, ui.ACTIVE,
               (SELECT GROUP_CONCAT(p.NAME ORDER BY p.NAME SEPARATOR ', ') FROM property p WHERE FIND_IN_SET(p.IDNo, ui.PROPERTY_ID)) AS PROPERTIES
-         FROM user_info ui WHERE ui.IDno = ? LIMIT 1`, [id]);
+         FROM user_info ui LEFT JOIN pms_roles pr ON pr.id = ui.PERMISSIONS WHERE ui.IDno = ? LIMIT 1`, [id]);
     if (!rows || !rows[0]) return null;
     const u = rows[0];
     return {
       fullName: u.FULLNAME || '',
       username: u.USERNAME || '',
-      role: ROLE_NAMES[Number(u.PERMISSIONS)] || String(u.PERMISSIONS ?? ''),
+      role: u.ROLE_NAME || ROLE_NAMES[Number(u.PERMISSIONS)] || String(u.PERMISSIONS ?? ''), // pms_roles (renamed / added roles), else the built-in
       active: Number(u.ACTIVE) === 1 ? 'Yes' : 'No',
       properties: u.PROPERTIES || '(all / default)'
     };

@@ -1,3 +1,4 @@
+<% if (locals.roleNamesJson) { %><script>window.MSTAY_ROLE_NAMES = <%- locals.roleNamesJson %>;</script><% } %>
 <!-- ======================================== -->
 <!-- EMPLOYEE MANAGEMENT PAGE -->
 <!-- ======================================== -->
@@ -136,15 +137,9 @@
                                 </label>
                                 <label for="addUserRole" class="mdl-textfield__label">User Role</label>
                                 <ul data-mdl-for="addUserRole" class="mdl-menu mdl-menu--bottom-left mdl-js-menu">
-                                    <li class="mdl-menu__item" data-val="1">Admin</li>
-                                    <li class="mdl-menu__item" data-val="2">Frontdesk</li>
-                                    <li class="mdl-menu__item" data-val="3">Manager</li>
-                                    <li class="mdl-menu__item" data-val="4">Housekeeping</li>
-                                    <li class="mdl-menu__item" data-val="5">GuestRoom</li>
-                                    <li class="mdl-menu__item" data-val="6">GuestApp</li>
-                                    <li class="mdl-menu__item" data-val="7">DriverApp</li>
-                                    <li class="mdl-menu__item" data-val="8">SalesRoom</li>
-                                    <li class="mdl-menu__item" data-val="9">Guest Room Controller</li>
+                                    <% (locals.roles || []).filter(function (r) { return r.active; }).forEach(function (r) { %>
+                                    <li class="mdl-menu__item" data-val="<%= r.id %>"><%= r.name %></li>
+                                    <% }); %>
                                 </ul>
                             </div>
                         </div>
@@ -333,15 +328,9 @@
                                 </label>
                                 <label for="editUserRole" class="mdl-textfield__label">User Role</label>
                                 <ul data-mdl-for="editUserRole" class="mdl-menu mdl-menu--bottom-left mdl-js-menu">
-                                    <li class="mdl-menu__item" data-val="1">Admin</li>
-                                    <li class="mdl-menu__item" data-val="2">Frontdesk</li>
-                                    <li class="mdl-menu__item" data-val="3">Manager</li>
-                                    <li class="mdl-menu__item" data-val="4">Housekeeping</li>
-                                    <li class="mdl-menu__item" data-val="5">GuestRoom</li>
-                                    <li class="mdl-menu__item" data-val="6">GuestApp</li>
-                                    <li class="mdl-menu__item" data-val="7">DriverApp</li>
-                                    <li class="mdl-menu__item" data-val="8">SalesRoom</li>
-                                    <li class="mdl-menu__item" data-val="9">Guest Room Controller</li>
+                                    <% (locals.roles || []).filter(function (r) { return r.active; }).forEach(function (r) { %>
+                                    <li class="mdl-menu__item" data-val="<%= r.id %>"><%= r.name %></li>
+                                    <% }); %>
                                 </ul>
                             </div>
                         </div>

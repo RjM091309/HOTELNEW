@@ -5,7 +5,8 @@
 var dataTable;
 
 // Role ID to display name mapping
-const ROLE_ID_TO_NAME = {
+// the built-in names, then the roles of pms_roles the page was given (Control Panel > Roles in the PMS: added / renamed)
+const ROLE_ID_TO_NAME = Object.assign({
     '1': 'Admin',
     '2': 'Frontdesk',
     '3': 'Manager',
@@ -15,7 +16,7 @@ const ROLE_ID_TO_NAME = {
     '7': 'DriverApp',
     '8': 'SalesRoom',
     '9': 'Guest Room Controller'
-};
+}, window.MSTAY_ROLE_NAMES || {});
 
 function getRoleNameById(roleId) {
     return ROLE_ID_TO_NAME[String(roleId)] || 'Unknown';
