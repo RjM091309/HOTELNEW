@@ -25,18 +25,15 @@ class UserModel {
     return await queryDatabasePromise(query);
   }
 
-  // The properties an account may open (ids). Admin is not stored: it has every property.
+  // The properties an account may open (ids), from user_info.PROPERTY_ID ("1,2"). Admin is not stored: it has every property.
   static async getPropertyIds(userId) {
-    const rows = await queryDatabasePromise('SELECT PROPERTY_ID FROM user_property WHERE USER_ID = ?', [userId]);
-    return rows.map((r) => r.PROPERTY_ID);
+    const [own] = await queryDatabasePromise('SELECT PROPERTY_ID FROM user_info WHERE IDno = ?', [userId]);
+    return String((own && own.PROPERTY_ID) || '').split(',').map((x) => parseInt(x, 10)).filter((x) => Number.isInteger(x) && x > 0);
   }
 
   static async setPropertyIds(userId, ids) {
-    const clean = [...new Set((Array.isArray(ids) ? ids : []).map((x) => parseInt(x, 10)).filter((x) => Number.isInteger(x) && x > 0))];
-    await queryDatabasePromise('DELETE FROM user_property WHERE USER_ID = ?', [userId]);
-    if (clean.length) {
-      await queryDatabasePromise('INSERT INTO user_property (USER_ID, PROPERTY_ID) VALUES ' + clean.map(() => '(?, ?)').join(', '), clean.flatMap((p) => [userId, p]));
-    }
+    const clean = [...new Set((Array.isArray(ids) ? ids : []).map((x) => parseInt(x, 10)).filter((x) => Number.isInteger(x) && x > 0))].sort((a, b) => a - b);
+    await queryDatabasePromise('UPDATE user_info SET PROPERTY_ID = ? WHERE IDno = ?', [clean.length ? clean.join(',') : null, userId]);
     require('../middleware/m_auth').forgetUserProperties(userId);
     return clean;
   }

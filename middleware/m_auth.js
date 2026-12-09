@@ -11,7 +11,7 @@ const PropertyModel = require('../models/propertyModel');
 // no per-controller render() changes). Falls back to the default property
 // (Main Hotel) when the cookie is missing/invalid - never leaves
 // req.propertyId pointing at nothing while the property table has rows.
-// The properties an account may open: an Admin has all of them, everybody else only the ones given in User Info (user_property).
+// The properties an account may open: an Admin has all of them, everybody else only the ones given in User Info (user_info.PROPERTY_ID).
 // Cached for a short time per account (the list is changed rarely; saving it in User Info clears the cache).
 const propertyCache = new Map();
 function forgetUserProperties(userId) { if (userId == null) propertyCache.clear(); else propertyCache.delete(Number(userId)); }

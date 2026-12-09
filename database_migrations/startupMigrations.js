@@ -1360,21 +1360,25 @@ async function runPropertyMigrations() {
     // BUILDING_VIEW: 1 = the Dashboard shows this property's rooms as a 3D building (public/js/dashboard/building3d.js).
     const addedBuilding = await ensureColumn('property', 'BUILDING_VIEW', `BUILDING_VIEW TINYINT(1) NOT NULL DEFAULT 0`);
     if (addedBuilding) await queryDatabasePromise(`UPDATE property SET BUILDING_VIEW = 1 WHERE CODE = 'clark_central'`);
-    // user_property: which properties an account may open. Admin (PERMISSIONS = 1) always has all of them. Created once, and every
-    // existing non-admin account is given all the properties it could use before, so nobody is locked out; edit them in User Info.
-    const hadUserProperty = (await queryDatabasePromise(`SHOW TABLES LIKE 'user_property'`)).length > 0;
-    await queryDatabasePromise(`
-      CREATE TABLE IF NOT EXISTS user_property (
-        USER_ID INT NOT NULL,
-        PROPERTY_ID INT NOT NULL,
-        PRIMARY KEY (USER_ID, PROPERTY_ID)
-      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci
-    `);
-    if (!hadUserProperty) {
-      await queryDatabasePromise(
-        `INSERT IGNORE INTO user_property (USER_ID, PROPERTY_ID)
-         SELECT u.IDno, p.IDNo FROM user_info u CROSS JOIN property p WHERE u.PERMISSIONS <> 1 AND p.ACTIVE = 1`);
-      console.log('✅ Created user_property (existing non-admin accounts keep every property)');
+    // user_info.PROPERTY_ID: the properties an account may open, as ids separated by commas ("1,2"; NULL = not set). An Admin
+    // (PERMISSIONS = 1) always has all of them and stores none. It sits with the other *_ID columns right after IDno
+    // (referenceColumnOrder.js). Added once and filled from the user_property table used before (moved aside to
+    // _old_user_property by schema_cleanup_3 below), or, without that table, every non-admin account gets every active property
+    // so nobody is locked out; edit them in User Info.
+    const addedUserPropertyId = await ensureColumn('user_info', 'PROPERTY_ID', `PROPERTY_ID VARCHAR(255) NULL DEFAULT NULL`, 'ROOM_ID');
+    if (addedUserPropertyId) {
+      if (await tableExists('user_property')) {
+        await queryDatabasePromise(
+          `UPDATE user_info u
+             JOIN (SELECT USER_ID, GROUP_CONCAT(PROPERTY_ID ORDER BY PROPERTY_ID) AS IDS FROM user_property GROUP BY USER_ID) x ON x.USER_ID = u.IDno
+              SET u.PROPERTY_ID = x.IDS
+            WHERE u.PERMISSIONS <> 1`);
+        console.log('✅ Filled user_info.PROPERTY_ID from user_property');
+      } else {
+        await queryDatabasePromise(
+          `UPDATE user_info SET PROPERTY_ID = (SELECT GROUP_CONCAT(IDNo ORDER BY IDNo) FROM property WHERE ACTIVE = 1) WHERE PERMISSIONS <> 1`);
+        console.log('✅ Added user_info.PROPERTY_ID (non-admin accounts keep every property)');
+      }
     }
     // LOGO: path under /public used on receipts, billing, invoices and vouchers. NULL = no logo.
     const addedLogo = await ensureColumn('property', 'LOGO', `LOGO VARCHAR(255) NULL DEFAULT NULL`);
@@ -1893,6 +1897,8 @@ async function runStartupMigrations() {
   try {
     await runSchemaCleanup();
     await runSchemaCleanup('schema_cleanup_2', [], CLEANUP_COLUMNS_2);
+    // user_property: replaced by user_info.PROPERTY_ID (filled from it above); moved aside, its rows kept, once the column is there
+    if (await columnExists('user_info', 'PROPERTY_ID')) await runSchemaCleanup('schema_cleanup_3', ['user_property'], []);
   } catch (error) {
     console.error('⚠️ Schema cleanup failed (app keeps starting):', error.message);
   }

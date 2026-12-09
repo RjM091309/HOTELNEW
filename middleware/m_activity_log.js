@@ -254,7 +254,7 @@ async function userSnapshot(id) {
   try {
     const rows = await queryDatabasePromise(
       `SELECT ui.FULLNAME, ui.USERNAME, ui.PERMISSIONS, ui.ACTIVE,
-              (SELECT GROUP_CONCAT(p.NAME ORDER BY p.NAME SEPARATOR ', ') FROM user_property up JOIN property p ON p.IDNo = up.PROPERTY_ID WHERE up.USER_ID = ui.IDno) AS PROPERTIES
+              (SELECT GROUP_CONCAT(p.NAME ORDER BY p.NAME SEPARATOR ', ') FROM property p WHERE FIND_IN_SET(p.IDNo, ui.PROPERTY_ID)) AS PROPERTIES
          FROM user_info ui WHERE ui.IDno = ? LIMIT 1`, [id]);
     if (!rows || !rows[0]) return null;
     const u = rows[0];
